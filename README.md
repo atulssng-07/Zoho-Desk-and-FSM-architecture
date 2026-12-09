@@ -17,6 +17,7 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
 | 1.5 | AMC Contract | `amc_contracts`, `amc_contract_sites` | Added and edited here |
 | 1.7 | Ticket Category | `ticket_categories` | Added and edited here (top menu → Categories) |
+| 1.9 | Ticket (+ 1.11 timeline) | `tickets`, `ticket_assets`, `ticket_activities` | Logged and worked here (top menu → Tickets; also each customer's Tickets tab) |
 | 1.8 | SLA Policy | `sla_policies`, `sla_policy_rules`, `business_hours`, `holidays` | Added and edited here (top menu → SLA) |
 | 1.6 | Engineer + Skill | `engineers`, `engineer_skills`, `skills` | Added and edited here (top menu → Engineers) |
 
@@ -103,6 +104,17 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - **Saturday**: off in Business Hours by default. Tick "Sat" on a priority to count Saturday for that priority (e.g. urgent P2). Engineers can still be sent on Saturdays whenever needed.
 - **Business hours & holidays**: working days and opening/closing times per weekday (Mon–Fri 09:30–18:00 to start). Holidays are added here, or read from the ERPNext Holiday List named in `ERPNEXT_HOLIDAY_LISTS` (weekly offs skipped; holidays added here are never overwritten).
 - **SLA clock** (`server/src/sla/clock.ts`): counts only working time on working days, skipping holidays; 24x7 priorities count every hour. "Check due times" on a policy shows the response, resolution and L2 times for any start time.
+
+**Ticket** (top menu → Tickets)
+- Number `TKT-YYMM-####` (e.g. TKT-2612-0001), serial restarts each month, safe when two people save at once.
+- New ticket: find the customer by name, contact mobile or site name; then site (only this customer's active sites), contact, caller, affected assets (only this site's), category › sub-category (fills the default priority), subject (max 120), issue details.
+- **Coverage** is worked out: an affected asset in warranty → Warranty / Free (Warranty); else an AMC in force at the site that covers the category → AMC / Free (AMC); else Chargeable, which needs Visit charge or Quoted plus the Service Charge. Changing coverage by hand needs a reason, written to the timeline.
+- **SLA**: policy from the AMC, else the default. Response and resolution due times come from the creation time. Priority change (or an AMC change that changes the policy) recalculates them and is logged. The clock pauses only in On Hold: Customer. SLA status (On track / At risk at 75% / Breached / Met) is worked out live. Telegram alerts come in a later step.
+- **Duplicate warning**: an open ticket at the same site and category in the last 48 hours is shown; the agent can still log a new one.
+- **Status moves**: New → Acknowledged / In Progress / Visit Required / Resolved / Cancelled (leaving New sets First Responded At). Working statuses move between each other. Resolved needs resolution type and notes. Closed needs customer feedback first. Resolved, or Closed within 7 days, can be reopened (reason needed, Reopen Count +1); after 7 days log a new ticket with Related Ticket. Cancel needs a reason. Closed and Cancelled tickets can't be edited.
+- **Timeline** (1.11): ticket logged, status changes, assignments, coverage overrides, priority changes, charges, feedback, and notes / calls / WhatsApp / emails added by hand.
+- Blocked customers get a warning; tickets are still allowed.
+- Coming next: diagnostic questions (1.10), attachments (1.12), roles (1.13: who may close/cancel).
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -207,6 +219,7 @@ server/src/
   engineers/             1.6 Engineer and Skill master
   ticket-categories/     1.7 Ticket Category
   sla/                   1.8 SLA Policy, business hours, holidays, SLA clock
+  tickets/               1.9 Ticket and 1.11 timeline: rules, coverage, SLA, status moves
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -269,6 +282,15 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET | `/api/holidays?year=2026` | holidays of a year |
 | POST · DELETE | `/api/holidays`, `/api/holidays/:id` | add / remove a holiday |
 | POST | `/api/holidays/sync-erpnext` | read the ERPNext Holiday List(s) |
+| GET | `/api/tickets` | list (`q`, `status` = a status / open / closed, `priority`, `sla`, `customerId`, `siteId`, `agentId`, `page`) |
+| GET | `/api/tickets/find-customer?q=` | customers by name, contact mobile or site |
+| POST | `/api/tickets/coverage` | coverage, AMC options and warranty assets for the form |
+| GET | `/api/tickets/:id` | ticket with assets, SLA, timeline, allowed moves |
+| POST | `/api/tickets` | log a ticket (409 with `duplicates` unless `confirmDuplicate`) |
+| PUT | `/api/tickets/:id` | edit an open / resolved ticket |
+| POST | `/api/tickets/:id/status` | move status (`status`, `note`, `resolutionType`, `resolutionNotes`) |
+| POST | `/api/tickets/:id/feedback` | customer feedback (`rating` 1–5, `comment`) |
+| POST | `/api/tickets/:id/activities` | add a note / call / WhatsApp / email to the timeline |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
@@ -276,4 +298,4 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 
 ## Next
 
-- Module 1.9 Ticket.
+- Module 1.10 Diagnostic Questions.

@@ -19,6 +19,18 @@ import {
   saveBusinessHours,
   updatePolicy,
 } from './sla/sla.service.js';
+import {
+  addActivity,
+  changeStatus,
+  coverageFor,
+  createTicket,
+  findCustomers,
+  getTicketDetail,
+  listTickets,
+  recordFeedback,
+  updateTicket,
+} from './tickets/tickets.service.js';
+import { CHARGE_TYPES, COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
 import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
 import { createSkill, listSkills, updateSkill } from './engineers/skills.service.js';
@@ -182,6 +194,12 @@ export function apiRoutes(
       amcContractTypes: AMC_CONTRACT_TYPES,
       engineerStatuses: ENGINEER_STATUSES,
       priorities: PRIORITIES,
+      ticketSources: TICKET_SOURCES,
+      ticketStatuses: TICKET_STATUSES,
+      coverages: COVERAGES,
+      chargeTypes: CHARGE_TYPES,
+      resolutionTypes: RESOLUTION_TYPES,
+      slaStatuses: SLA_STATUSES,
       today: todayIn(config.timezone),
     });
   });
@@ -400,6 +418,63 @@ export function apiRoutes(
 
   api.post('/holidays/sync-erpnext', async (_req, res) => {
     res.json(await syncHolidays(db, config.erpnext, erpnextFetch, erpnextSleep));
+  });
+
+  // 1.9 Ticket (+ 1.11 timeline)
+  const ticketListSchema = z.object({
+    q: z.string().max(100).optional(),
+    status: z.union([z.enum(TICKET_STATUSES), z.literal('open'), z.literal('closed')]).optional().or(z.literal('').transform(() => undefined)),
+    priority: z.enum(PRIORITIES).optional().or(z.literal('').transform(() => undefined)),
+    sla: z.enum(SLA_STATUSES).optional().or(z.literal('').transform(() => undefined)),
+    customerId: optionalId,
+    siteId: optionalId,
+    agentId: optionalId,
+    page: z.coerce.number().int().min(1).max(100_000).default(1),
+  });
+  const ctx = (req: Request) => ({ userId: req.user!.id, timezone: config.timezone, today: today() });
+  const tid = (req: Request) => id(req, 'ticketId', 'Ticket');
+
+  api.get('/tickets', async (req, res) => {
+    const parsed = ticketListSchema.safeParse(req.query);
+    if (!parsed.success) throw badQuery(parsed.error);
+    res.json(await listTickets(db, { ...parsed.data, pageSize: 25 }, config.timezone));
+  });
+
+  api.get('/tickets/find-customer', async (req, res) => {
+    res.json(await findCustomers(db, String(req.query.q ?? '').slice(0, 100)));
+  });
+
+  // What coverage, AMC and charge a new ticket would get (shown while filling the form)
+  api.post('/tickets/coverage', async (req, res) => {
+    const b = z
+      .object({ customerId: z.number().int().positive(), siteId: z.number().int().positive(), categoryId: z.number().int().positive(), assetIds: z.array(z.number().int().positive()).max(200).default([]), amcId: z.number().int().positive().nullable().optional() })
+      .safeParse(req.body);
+    if (!b.success) throw invalid({ form: 'Choose customer, site and category first.' });
+    res.json(await coverageFor(db, b.data, today()));
+  });
+
+  api.get('/tickets/:ticketId', async (req, res) => {
+    res.json(await getTicketDetail(db, tid(req), config.timezone));
+  });
+
+  api.post('/tickets', async (req, res) => {
+    res.status(201).json(await createTicket(db, req.body, ctx(req)));
+  });
+
+  api.put('/tickets/:ticketId', async (req, res) => {
+    res.json(await updateTicket(db, tid(req), req.body, ctx(req)));
+  });
+
+  api.post('/tickets/:ticketId/status', async (req, res) => {
+    res.json(await changeStatus(db, tid(req), req.body, ctx(req)));
+  });
+
+  api.post('/tickets/:ticketId/feedback', async (req, res) => {
+    res.json(await recordFeedback(db, tid(req), req.body, ctx(req)));
+  });
+
+  api.post('/tickets/:ticketId/activities', async (req, res) => {
+    res.status(201).json(await addActivity(db, tid(req), req.body, ctx(req)));
   });
 
   return api;

@@ -99,10 +99,14 @@ export async function getCustomerWithContacts(db: Db, id: number) {
     .select({ amcTotal: count() })
     .from(amcContracts)
     .where(and(eq(amcContracts.customerId, id), isNull(amcContracts.deletedAt)));
+  const [{ openTickets } = { openTickets: 0 }] = (
+    await db.execute<{ openTickets: number }>(sql`select count(*)::int as "openTickets" from tickets where customer_id = ${id} and deleted_at is null
+      and status in ('New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material')`)
+  ).rows;
   return {
     customer,
     contacts: rows,
     sites: siteRows.map((s) => ({ ...s, assetsCount: counts.get(s.id) ?? 0 })),
-    counts: { contacts: rows.length, sites: siteRows.length, assets: assetsTotal, amc: amcTotal },
+    counts: { contacts: rows.length, sites: siteRows.length, assets: assetsTotal, amc: amcTotal, openTickets },
   };
 }

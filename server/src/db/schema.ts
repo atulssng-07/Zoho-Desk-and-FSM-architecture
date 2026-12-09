@@ -486,6 +486,113 @@ export const holidays = pgTable(
   (t) => [check('holidays_source_check', sql`${t.source} in ('manual', 'erpnext')`)],
 );
 
+export const TICKET_SOURCES = ['Phone', 'WhatsApp', 'Email', 'Walk-in', 'Portal', 'Internal'] as const;
+export const TICKET_STATUSES = [
+  'New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled',
+] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+export const COVERAGES = ['Warranty', 'AMC', 'Chargeable'] as const;
+export type Coverage = (typeof COVERAGES)[number];
+export const CHARGE_TYPES = ['Free (AMC)', 'Free (Warranty)', 'Visit charge', 'Quoted'] as const;
+export type ChargeType = (typeof CHARGE_TYPES)[number];
+export const RESOLUTION_TYPES = ['Fixed remotely', 'Fixed on site', 'Duplicate', 'Out of scope', 'Cancelled by customer'] as const;
+export const SLA_STATUSES = ['On track', 'At risk', 'Breached', 'Met'] as const;
+export type SlaStatus = (typeof SLA_STATUSES)[number];
+
+const inList = (col: AnyPgColumn, list: readonly string[]) => sql`${col} in (${sql.raw(list.map((v) => `'${v}'`).join(', '))})`;
+
+/** 1.9 Ticket: the main record. */
+export const tickets = pgTable(
+  'tickets',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    ticketNo: varchar('ticket_no', { length: 20 }).notNull().unique(),
+    source: varchar('source', { length: 20 }).notNull(),
+    customerId: bigint('customer_id', { mode: 'number' }).notNull().references(() => customers.id, { onDelete: 'restrict' }),
+    siteId: bigint('site_id', { mode: 'number' }).notNull().references(() => sites.id, { onDelete: 'restrict' }),
+    contactId: bigint('contact_id', { mode: 'number' }).notNull().references(() => contacts.id, { onDelete: 'restrict' }),
+    callerName: varchar('caller_name', { length: 140 }).notNull().default(''),
+    callerMobile: varchar('caller_mobile', { length: 20 }).notNull().default(''),
+    affectedCount: integer('affected_count'),
+    categoryId: bigint('category_id', { mode: 'number' }).notNull().references(() => ticketCategories.id, { onDelete: 'restrict' }),
+    subcategoryId: bigint('subcategory_id', { mode: 'number' }).notNull().references(() => ticketCategories.id, { onDelete: 'restrict' }),
+    subject: varchar('subject', { length: 120 }).notNull(),
+    description: text('description').notNull(),
+    amcId: bigint('amc_id', { mode: 'number' }).references(() => amcContracts.id, { onDelete: 'restrict' }),
+    coverage: varchar('coverage', { length: 20 }).$type<Coverage>().notNull(),
+    coverageOverridden: boolean('coverage_overridden').notNull().default(false),
+    priority: varchar('priority', { length: 2 }).$type<Priority>().notNull(),
+    slaPolicyId: bigint('sla_policy_id', { mode: 'number' }).notNull().references(() => slaPolicies.id, { onDelete: 'restrict' }),
+    responseDueAt: timestamp('response_due_at', { withTimezone: true }).notNull(),
+    resolutionDueAt: timestamp('resolution_due_at', { withTimezone: true }).notNull(),
+    firstResponseAt: timestamp('first_response_at', { withTimezone: true }),
+    slaStatus: varchar('sla_status', { length: 20 }).$type<SlaStatus>().notNull().default('On track'),
+    // Time spent in "On Hold: Customer" (office minutes for office-hours priorities); the clock pauses
+    slaPausedMinutes: integer('sla_paused_minutes').notNull().default(0),
+    holdStartedAt: timestamp('hold_started_at', { withTimezone: true }),
+    status: varchar('status', { length: 30 }).$type<TicketStatus>().notNull().default('New'),
+    agentId: integer('agent_id').references(() => users.id, { onDelete: 'restrict' }),
+    chargeType: varchar('charge_type', { length: 20 }).$type<ChargeType>().notNull(),
+    serviceCharge: numeric('service_charge', { precision: 12, scale: 2, mode: 'number' }),
+    visitNeeded: boolean('visit_needed').notNull().default(false),
+    resolutionType: varchar('resolution_type', { length: 30 }),
+    resolutionNotes: text('resolution_notes').notNull().default(''),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    reopenCount: integer('reopen_count').notNull().default(0),
+    feedbackRating: integer('feedback_rating'),
+    feedbackComment: text('feedback_comment').notNull().default(''),
+    feedbackAt: timestamp('feedback_at', { withTimezone: true }),
+    parentTicketId: bigint('parent_ticket_id', { mode: 'number' }).references((): AnyPgColumn => tickets.id, { onDelete: 'restrict' }),
+    fsmWoId: varchar('fsm_wo_id', { length: 60 }).notNull().default(''),
+    ...audit,
+  },
+  (t) => [
+    index('tickets_customer_idx').on(t.customerId),
+    index('tickets_site_idx').on(t.siteId),
+    index('tickets_status_idx').on(t.status),
+    index('tickets_agent_idx').on(t.agentId),
+    index('tickets_created_idx').on(t.createdAt),
+    check('tickets_source_check', inList(t.source, TICKET_SOURCES)),
+    check('tickets_status_check', inList(t.status, TICKET_STATUSES)),
+    check('tickets_coverage_check', inList(t.coverage, COVERAGES)),
+    check('tickets_charge_check', inList(t.chargeType, CHARGE_TYPES)),
+    check('tickets_priority_check', sql`${t.priority} in ('P1', 'P2', 'P3', 'P4')`),
+    check('tickets_sla_status_check', inList(t.slaStatus, SLA_STATUSES)),
+    check('tickets_rating_check', sql`${t.feedbackRating} is null or ${t.feedbackRating} between 1 and 5`),
+    check('tickets_affected_check', sql`${t.affectedCount} is null or ${t.affectedCount} >= 0`),
+    check('tickets_charge_value_check', sql`${t.serviceCharge} is null or ${t.serviceCharge} >= 0`),
+    check('tickets_not_own_parent', sql`${t.parentTicketId} is null or ${t.parentTicketId} <> ${t.id}`),
+  ],
+);
+
+/** Assets affected by a ticket (only the ticket site's assets). */
+export const ticketAssets = pgTable(
+  'ticket_assets',
+  {
+    ticketId: bigint('ticket_id', { mode: 'number' }).notNull().references(() => tickets.id, { onDelete: 'cascade' }),
+    assetId: bigint('asset_id', { mode: 'number' }).notNull().references(() => assets.id, { onDelete: 'restrict' }),
+  },
+  (t) => [primaryKey({ columns: [t.ticketId, t.assetId] }), index('ticket_assets_asset_idx').on(t.assetId)],
+);
+
+export const ACTIVITY_TYPES = ['Note', 'Call', 'WhatsApp', 'Email', 'Status change', 'Assignment', 'System'] as const;
+
+/** 1.11 Ticket Activity: the timeline. Status changes, assignments and overrides write here. */
+export const ticketActivities = pgTable(
+  'ticket_activities',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    ticketId: bigint('ticket_id', { mode: 'number' }).notNull().references(() => tickets.id, { onDelete: 'cascade' }),
+    activityType: varchar('activity_type', { length: 20 }).notNull(),
+    message: text('message').notNull(),
+    isPublic: boolean('is_public').notNull().default(false),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('ticket_activities_ticket_idx').on(t.ticketId, t.createdAt), check('ticket_activities_type_check', inList(t.activityType, ACTIVITY_TYPES))],
+);
+
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
 export const syncLogs = pgTable(
   'sync_logs',
@@ -519,3 +626,4 @@ export type TicketCategory = typeof ticketCategories.$inferSelect;
 export type SlaPolicy = typeof slaPolicies.$inferSelect;
 export type SlaRule = typeof slaPolicyRules.$inferSelect;
 export type BusinessHour = typeof businessHours.$inferSelect;
+export type Ticket = typeof tickets.$inferSelect;

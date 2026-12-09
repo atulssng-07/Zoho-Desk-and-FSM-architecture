@@ -269,7 +269,7 @@ describe('lists and counts', () => {
     await add();
     await addAsset();
     const res = await api.get(base).expect(200);
-    expect(res.body.counts).toEqual({ contacts: 0, sites: 2, assets: 1, amc: 1 });
+    expect(res.body.counts).toEqual({ contacts: 0, sites: 2, assets: 1, amc: 1, openTickets: 0 });
   });
 
   it('options for the asset form list only contracts in force or past, never drafts', async () => {

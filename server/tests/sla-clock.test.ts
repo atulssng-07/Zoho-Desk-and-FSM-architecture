@@ -43,3 +43,18 @@ describe('SLA clock', () => {
     expect(() => addSlaHours(ist('2026-12-07T10:00'), 1, { businessHoursOnly: true, includeSaturday: false }, none)).toThrow(/No working days/);
   });
 });
+
+import { slaMinutesBetween } from '../src/sla/clock.js';
+
+describe('SLA minutes between', () => {
+  const rule = { businessHoursOnly: true, includeSaturday: false };
+  it('counts only office minutes', () => {
+    expect(slaMinutesBetween(ist('2026-12-07T10:00'), ist('2026-12-07T12:30'), rule, cal())).toBe(150);
+    expect(slaMinutesBetween(ist('2026-12-11T17:00'), ist('2026-12-14T10:30'), rule, cal())).toBe(120);
+    expect(slaMinutesBetween(ist('2026-12-07T19:00'), ist('2026-12-08T08:00'), rule, cal())).toBe(0);
+  });
+  it('24x7 counts every minute; reversed times give 0', () => {
+    expect(slaMinutesBetween(ist('2026-12-11T22:00'), ist('2026-12-12T02:00'), { businessHoursOnly: false, includeSaturday: false }, cal())).toBe(240);
+    expect(slaMinutesBetween(ist('2026-12-12T02:00'), ist('2026-12-11T22:00'), rule, cal())).toBe(0);
+  });
+});

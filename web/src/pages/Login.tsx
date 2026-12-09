@@ -7,7 +7,7 @@ export function Login() {
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from ?? '/customers';
+  const from = (location.state as { from?: string } | null)?.from ?? '/tickets';
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

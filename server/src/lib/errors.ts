@@ -4,6 +4,7 @@ export class HttpError extends Error {
     public readonly status: number,
     message: string,
     public readonly fields?: Record<string, string>,
+    public readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }

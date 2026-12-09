@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.js';
 import { writeContact } from '../customers/contacts.service.js';
 import { createDatabase } from '../db/client.js';
-import { amcContractSites, amcContracts, assets, contacts, customers, engineerSkills, engineers, sites, skills, slaPolicies, slaPolicyRules, users, zones } from '../db/schema.js';
+import { amcContractSites, amcContracts, assets, contacts, customers, engineerSkills, engineers, sites, skills, slaPolicies, slaPolicyRules, tickets, users, zones } from '../db/schema.js';
 import { todayIn } from '../assets/assets.service.js';
 
 type DemoContact = [name: string, designation: string, mobile: string, email: string, primary: boolean, fromErpnext: boolean];
@@ -63,6 +63,8 @@ try {
       const removedEngineers = await tx.delete(engineers).where(like(engineers.erpnextEmployeeId, 'DEMO-EMP-%')).returning({ id: engineers.id });
       console.log(`Removed ${removedEngineers.length} demo engineers.`);
       if (demoIds.length) {
+        const removedTickets = await tx.delete(tickets).where(inArray(tickets.customerId, demoIds)).returning({ id: tickets.id });
+        if (removedTickets.length) console.log(`Removed ${removedTickets.length} tickets of demo customers.`);
         await tx.update(assets).set({ parentAssetId: null, amcId: null }).where(inArray(assets.customerId, demoIds));
         const demoAmc = (await tx.select({ id: amcContracts.id }).from(amcContracts).where(inArray(amcContracts.customerId, demoIds))).map((c) => c.id);
         if (demoAmc.length) {
@@ -76,8 +78,17 @@ try {
         await tx.delete(contacts).where(inArray(contacts.customerId, demoIds));
         await tx.delete(customers).where(inArray(customers.id, demoIds));
       }
-      const removedSla = await tx.delete(slaPolicies).where(eq(slaPolicies.policyName, 'Demo Standard')).returning({ id: slaPolicies.id });
-      if (removedSla.length) console.log('Removed the Demo Standard SLA policy.');
+      // The demo SLA policy goes only if no real ticket or AMC uses it
+      const [demoSla] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(eq(slaPolicies.policyName, 'Demo Standard')).limit(1);
+      if (demoSla) {
+        const [used] = await tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.slaPolicyId, demoSla.id)).limit(1);
+        const [usedAmc] = await tx.select({ id: amcContracts.id }).from(amcContracts).where(eq(amcContracts.slaPolicyId, demoSla.id)).limit(1);
+        if (used || usedAmc) console.log('Kept the Demo Standard SLA policy: real tickets or AMC contracts use it. Rename it on the SLA screen.');
+        else {
+          await tx.delete(slaPolicies).where(eq(slaPolicies.id, demoSla.id));
+          console.log('Removed the Demo Standard SLA policy.');
+        }
+      }
       console.log(`Removed ${demoIds.length} demo customers with their sites, assets and AMC contracts.`);
       return;
     }

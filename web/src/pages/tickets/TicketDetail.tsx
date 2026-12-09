@@ -1,0 +1,397 @@
+/** 1.9 Ticket page: details, SLA, status moves, feedback and the timeline (1.11). */
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router';
+import { api, ApiError, formatDate, formatDateTime, formatMoney, getMeta, PRIORITY_BADGE, SLA_BADGE, STATUS_BADGE, type Meta, type Ticket } from '../../api';
+
+const MOVE_LABEL: Record<string, string> = {
+  Acknowledged: 'Acknowledge',
+  'In Progress': 'In Progress',
+  'Visit Required': 'Visit Required',
+  'On Hold: Customer': 'Hold: Customer',
+  'On Hold: Material': 'Hold: Material',
+  Resolved: 'Resolve',
+  Closed: 'Close',
+  Cancelled: 'Cancel ticket',
+};
+
+export function TicketDetail() {
+  const { ticketId } = useParams();
+  const [t, setT] = useState<Ticket | null>(null);
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [move, setMove] = useState<string | null>(null);
+  const [moveForm, setMoveForm] = useState({ note: '', resolutionType: '', resolutionNotes: '' });
+  const [moveFields, setMoveFields] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState({ rating: '', comment: '' });
+  const [feedbackError, setFeedbackError] = useState('');
+  const [note, setNote] = useState({ activityType: 'Note', message: '' });
+  const [noteError, setNoteError] = useState('');
+
+  const load = useCallback(
+    () =>
+      api<Ticket>('GET', `/tickets/${ticketId}`)
+        .then(setT)
+        .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the ticket.')),
+    [ticketId],
+  );
+  useEffect(() => {
+    void load();
+    getMeta().then(setMeta).catch(() => undefined);
+  }, [load]);
+
+  const startMove = (to: string) => {
+    setMove(to);
+    setMoveForm({ note: '', resolutionType: '', resolutionNotes: '' });
+    setMoveFields({});
+    setError('');
+  };
+
+  const doMove = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMoveFields({});
+    setError('');
+    try {
+      await api('POST', `/tickets/${ticketId}/status`, { status: move, ...moveForm, resolutionType: moveForm.resolutionType || null });
+      setMessage(`Status changed to ${move}.`);
+      setMove(null);
+      await load();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setMoveFields(err.fields);
+        if (!Object.keys(err.fields).length) setError(err.message);
+      } else setError('Could not reach the server.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveFeedback = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedbackError('');
+    try {
+      await api('POST', `/tickets/${ticketId}/feedback`, feedback);
+      setMessage('Feedback recorded. The ticket can now be closed.');
+      await load();
+    } catch (err) {
+      setFeedbackError(err instanceof ApiError ? err.fields.rating ?? err.message : 'Could not reach the server.');
+    }
+  };
+
+  const addNote = async (e: FormEvent) => {
+    e.preventDefault();
+    setNoteError('');
+    try {
+      await api('POST', `/tickets/${ticketId}/activities`, note);
+      setNote({ activityType: note.activityType, message: '' });
+      await load();
+    } catch (err) {
+      setNoteError(err instanceof ApiError ? err.fields.message ?? err.message : 'Could not reach the server.');
+    }
+  };
+
+  if (!t) return error ? <div className="alert alert-error">{error}</div> : <p className="loading">Loading…</p>;
+
+  const open = !['Resolved', 'Closed', 'Cancelled'].includes(t.status);
+  const editable = !['Closed', 'Cancelled'].includes(t.status);
+  const reopen = (to: string) => (t.status === 'Resolved' || t.status === 'Closed') && to === 'In Progress';
+  const moves = t.allowedMoves.filter((m) => !(t.status === 'Closed' && !t.canReopen));
+  const r = (k: string) =>
+    moveFields[k] ? (
+      <p className="error" id={`${k}-error`}>
+        {moveFields[k]}
+      </p>
+    ) : null;
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="muted">
+            <Link to="/tickets" className="link">
+              ← Tickets
+            </Link>
+          </p>
+          <h1>
+            <span className="mono">{t.ticketNo}</span> {t.subject}
+          </h1>
+          <div className="row-actions">
+            <span className={STATUS_BADGE[t.status] ?? 'badge'}>{t.status}</span>
+            <span className={PRIORITY_BADGE[t.priority] ?? 'badge'}>{t.priority}</span>
+            <span className={SLA_BADGE[t.slaStatus] ?? 'badge'}>SLA: {t.slaStatus}</span>
+            {t.reopenCount > 0 && <span className="badge badge-amber">Reopened {t.reopenCount}×</span>}
+          </div>
+        </div>
+        {editable && (
+          <Link to={`/tickets/${t.id}/edit`} className="btn btn-secondary">
+            Edit ticket
+          </Link>
+        )}
+      </div>
+
+      {message && (
+        <div className="alert alert-success" role="status">
+          {message}
+        </div>
+      )}
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+        </div>
+      )}
+      {t.customer?.status === 'Blocked' && (
+        <div className="alert alert-warn" role="status">
+          This customer is <b>Blocked</b> in ERPNext.
+        </div>
+      )}
+
+      {/* Status moves */}
+      {moves.length > 0 && (
+        <div className="card move-bar">
+          <span className="muted small">Move to:</span>
+          {moves.map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={`btn btn-small ${m === 'Cancelled' ? 'btn-danger' : m === 'Resolved' || m === 'Closed' ? '' : 'btn-secondary'}`}
+              onClick={() => startMove(m)}
+              disabled={m === 'Closed' && !t.feedbackAt}
+              title={m === 'Closed' && !t.feedbackAt ? 'Record feedback first' : undefined}
+            >
+              {reopen(m) ? 'Reopen' : MOVE_LABEL[m] ?? m}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {move && (
+        <form className="card form" onSubmit={doMove} noValidate>
+          <h2 className="section-title">{reopen(move) ? 'Reopen ticket' : `${t.status} → ${move}`}</h2>
+          {move === 'Resolved' && (
+            <>
+              <div className="field">
+                <label htmlFor="resolutionType">
+                  Resolution Type <span className="req">*</span>
+                </label>
+                <select id="resolutionType" value={moveForm.resolutionType} onChange={(e) => setMoveForm({ ...moveForm, resolutionType: e.target.value })} aria-invalid={!!moveFields.resolutionType}>
+                  <option value="">Choose…</option>
+                  {(meta?.resolutionTypes ?? []).map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+                {r('resolutionType')}
+              </div>
+              <div className="field">
+                <label htmlFor="resolutionNotes">
+                  Resolution Notes <span className="req">*</span>
+                </label>
+                <textarea id="resolutionNotes" rows={3} value={moveForm.resolutionNotes} onChange={(e) => setMoveForm({ ...moveForm, resolutionNotes: e.target.value })} aria-invalid={!!moveFields.resolutionNotes} />
+                {r('resolutionNotes')}
+              </div>
+            </>
+          )}
+          <div className="field">
+            <label htmlFor="moveNote">
+              {move === 'Cancelled' ? 'Reason for cancelling' : reopen(move) ? 'What is still wrong?' : 'Note (optional)'}
+              {(move === 'Cancelled' || reopen(move)) && <span className="req"> *</span>}
+            </label>
+            <textarea id="moveNote" rows={2} value={moveForm.note} onChange={(e) => setMoveForm({ ...moveForm, note: e.target.value })} aria-invalid={!!moveFields.note} />
+            {r('note')}
+          </div>
+          {move === 'On Hold: Customer' && <p className="hint">The SLA clock pauses until the ticket moves on.</p>}
+          {move === 'On Hold: Material' && <p className="hint">The SLA clock keeps running (counts against us).</p>}
+          <div className="form-actions">
+            <button type="submit" className={`btn ${move === 'Cancelled' ? 'btn-danger' : ''}`} disabled={busy}>
+              {busy ? 'Saving…' : reopen(move) ? 'Reopen' : `Move to ${move}`}
+            </button>
+            <button type="button" className="link-btn" onClick={() => setMove(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Feedback, needed before closing */}
+      {t.status === 'Resolved' && (
+        <form className="card form" onSubmit={saveFeedback} noValidate>
+          <h2 className="section-title">Customer feedback {t.feedbackAt ? '(recorded)' : '(needed before closing)'}</h2>
+          {t.feedbackAt ? (
+            <p>
+              {'★'.repeat(t.feedbackRating ?? 0)}
+              {'☆'.repeat(5 - (t.feedbackRating ?? 0))} {t.feedbackComment && <span className="muted">– {t.feedbackComment}</span>}
+            </p>
+          ) : null}
+          <div className="inline-add">
+            <select aria-label="Rating" value={feedback.rating} onChange={(e) => setFeedback({ ...feedback, rating: e.target.value })}>
+              <option value="">Rating…</option>
+              {[5, 4, 3, 2, 1].map((n) => (
+                <option key={n} value={n}>
+                  {n} – {['Very poor', 'Poor', 'OK', 'Good', 'Excellent'][n - 1]}
+                </option>
+              ))}
+            </select>
+            <input type="text" maxLength={2000} placeholder="Customer's words (optional)" aria-label="Feedback comment" value={feedback.comment} onChange={(e) => setFeedback({ ...feedback, comment: e.target.value })} />
+            <button type="submit" className="btn btn-small">
+              {t.feedbackAt ? 'Update feedback' : 'Save feedback'}
+            </button>
+            {feedbackError && <p className="error">{feedbackError}</p>}
+          </div>
+        </form>
+      )}
+
+      <div className="detail-grid">
+        <div className="card">
+          <h2 className="section-title">Issue</h2>
+          <dl className="kv">
+            <dt>Customer</dt>
+            <dd>
+              <Link to={`/customers/${t.customerId}`}>{t.customer?.customerName}</Link>
+            </dd>
+            <dt>Site</dt>
+            <dd>
+              {t.site?.siteName} <span className="muted small">{t.site?.siteCode}, {t.site?.city}</span>
+              {t.site?.accessNotes && <div className="muted small">Access: {t.site.accessNotes}</div>}
+            </dd>
+            <dt>Contact</dt>
+            <dd>
+              {t.contact?.contactName} {t.contact?.mobile && <a href={`tel:${t.contact.mobile}`}>{t.contact.mobile}</a>}
+            </dd>
+            {(t.callerName || t.callerMobile) && (
+              <>
+                <dt>Caller</dt>
+                <dd>
+                  {t.callerName} {t.callerMobile && <a href={`tel:${t.callerMobile}`}>{t.callerMobile}</a>}
+                </dd>
+              </>
+            )}
+            <dt>Category</dt>
+            <dd>
+              {t.categoryName} › {t.subcategoryName}
+            </dd>
+            <dt>Source</dt>
+            <dd>{t.source}</dd>
+            {t.affectedCount !== null && (
+              <>
+                <dt>Devices / users affected</dt>
+                <dd>{t.affectedCount}</dd>
+              </>
+            )}
+            <dt>Assets</dt>
+            <dd>
+              {t.assets.length === 0 && <span className="muted">—</span>}
+              {t.assets.map((a) => (
+                <div key={a.id}>
+                  <Link to={`/customers/${t.customerId}/assets/${a.id}/edit`} className="mono">
+                    {a.assetCode}
+                  </Link>{' '}
+                  {a.category} · {a.brand} {a.modelNo} {a.locationDetail && <span className="muted small">– {a.locationDetail}</span>}
+                </div>
+              ))}
+            </dd>
+          </dl>
+          <p className="pre">{t.description}</p>
+        </div>
+
+        <div className="card">
+          <h2 className="section-title">SLA and coverage</h2>
+          <dl className="kv">
+            <dt>SLA policy</dt>
+            <dd>{t.slaPolicyName}</dd>
+            <dt>First response due</dt>
+            <dd>
+              {formatDateTime(t.responseDueAt)}
+              {t.firstResponseAt ? <div className="muted small">Responded {formatDateTime(t.firstResponseAt)}</div> : null}
+            </dd>
+            <dt>Resolution due</dt>
+            <dd>
+              {formatDateTime(t.resolutionDueAt)}
+              {t.slaPausedMinutes > 0 && <div className="muted small">Includes {t.slaPausedMinutes} min paused (On Hold: Customer)</div>}
+              {t.holdStartedAt && <div className="muted small">Clock paused since {formatDateTime(t.holdStartedAt)}</div>}
+            </dd>
+            <dt>Coverage</dt>
+            <dd>
+              {t.coverage} {t.coverageOverridden && <span className="badge badge-amber">changed by hand</span>}
+            </dd>
+            <dt>AMC</dt>
+            <dd>{t.amcNo ? <Link to={`/customers/${t.customerId}/amc/${t.amcId}`}>{t.amcNo}</Link> : <span className="muted">—</span>}</dd>
+            <dt>Charge</dt>
+            <dd>
+              {t.chargeType}
+              {t.serviceCharge !== null && <> · {formatMoney(t.serviceCharge)}</>}
+            </dd>
+            <dt>Agent</dt>
+            <dd>{t.agentName ?? <span className="muted">Not assigned</span>}</dd>
+            <dt>Site visit</dt>
+            <dd>{t.visitNeeded ? 'Needed' : 'No'}</dd>
+            <dt>Logged</dt>
+            <dd>{formatDateTime(t.createdAt)}</dd>
+            {t.resolvedAt && (
+              <>
+                <dt>Resolved</dt>
+                <dd>
+                  {formatDateTime(t.resolvedAt)} · {t.resolutionType}
+                  <div className="muted small">{t.resolutionNotes}</div>
+                </dd>
+              </>
+            )}
+            {t.closedAt && (
+              <>
+                <dt>Closed</dt>
+                <dd>{formatDate(t.closedAt.slice(0, 10))}</dd>
+              </>
+            )}
+            {t.parentTicketId && (
+              <>
+                <dt>Related ticket</dt>
+                <dd>
+                  <Link to={`/tickets/${t.parentTicketId}`}>{t.parentTicketNo}</Link>
+                </dd>
+              </>
+            )}
+            {t.fsmWoId && (
+              <>
+                <dt>Zoho FSM WO</dt>
+                <dd>{t.fsmWoId}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+      </div>
+
+      {/* Timeline */}
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2 className="section-title">Timeline</h2>
+        <form className="inline-add" onSubmit={addNote} noValidate style={{ marginBottom: 12 }}>
+          <select aria-label="Activity type" value={note.activityType} onChange={(e) => setNote({ ...note, activityType: e.target.value })}>
+            {['Note', 'Call', 'WhatsApp', 'Email'].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <input type="text" maxLength={5000} placeholder="Add a note, or what was said on the call…" aria-label="Note" value={note.message} onChange={(e) => setNote({ ...note, message: e.target.value })} />
+          <button type="submit" className="btn btn-small">
+            Add
+          </button>
+          {noteError && <p className="error">{noteError}</p>}
+        </form>
+        <ul className="timeline">
+          {t.timeline.map((a) => (
+            <li key={a.id} className={`tl-${a.activityType.replace(/\s+/g, '-').toLowerCase()}`}>
+              <div className="tl-head">
+                <span className="badge badge-grey">{a.activityType}</span>
+                <span className="muted small">
+                  {formatDateTime(a.createdAt)} · {a.userName || a.username || 'System'}
+                </span>
+              </div>
+              <div className="pre">{a.message}</div>
+            </li>
+          ))}
+        </ul>
+        {!open && t.status === 'Closed' && !t.canReopen && (
+          <p className="hint">Closed more than 7 days ago. A repeat complaint is a new ticket with Related Ticket = {t.ticketNo}.</p>
+        )}
+      </div>
+    </>
+  );
+}

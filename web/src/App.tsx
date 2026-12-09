@@ -7,6 +7,10 @@ import { ContactForm } from './pages/ContactForm';
 import { EngineerForm } from './pages/EngineerForm';
 import { EngineerList } from './pages/EngineerList';
 import { SkillList } from './pages/SkillList';
+import { CustomerTickets } from './pages/customer/CustomerTickets';
+import { TicketDetail } from './pages/tickets/TicketDetail';
+import { TicketForm } from './pages/tickets/TicketForm';
+import { TicketList } from './pages/tickets/TicketList';
 import { SlaCalendar } from './pages/SlaCalendar';
 import { SlaPolicyForm } from './pages/SlaPolicyForm';
 import { SlaPolicyList } from './pages/SlaPolicyList';
@@ -65,12 +69,13 @@ function Layout({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="topbar">
-        <Link to="/customers" className="brand">
+        <Link to="/tickets" className="brand">
           HelpDesk Pro
         </Link>
         {user && (
           <>
             <nav>
+              <NavLink to="/tickets">Tickets</NavLink>
               <NavLink to="/customers" end={false}>
                 Customers
               </NavLink>
@@ -144,6 +149,7 @@ export function App() {
             <Route path="amc" element={<CustomerAmc />} />
             <Route path="amc/new" element={<AmcForm />} />
             <Route path="amc/:amcId" element={<AmcForm />} />
+            <Route path="tickets" element={<CustomerTickets />} />
           </Route>
           <Route path="/sites" element={page(<SiteList />)} />
           <Route path="/assets" element={page(<AssetList />)} />
@@ -151,6 +157,10 @@ export function App() {
           <Route path="/engineers/new" element={page(<EngineerForm />)} />
           <Route path="/engineers/:engineerId/edit" element={page(<EngineerForm />)} />
           <Route path="/skills" element={page(<SkillList />)} />
+          <Route path="/tickets" element={page(<TicketList />)} />
+          <Route path="/tickets/new" element={page(<TicketForm />)} />
+          <Route path="/tickets/:ticketId" element={page(<TicketDetail />)} />
+          <Route path="/tickets/:ticketId/edit" element={page(<TicketForm />)} />
           <Route path="/sla" element={page(<SlaPolicyList />)} />
           <Route path="/sla/new" element={page(<SlaPolicyForm />)} />
           <Route path="/sla/:policyId/edit" element={page(<SlaPolicyForm />)} />
@@ -158,7 +168,7 @@ export function App() {
           <Route path="/ticket-categories" element={page(<TicketCategoryList />)} />
           <Route path="/ticket-categories/new" element={page(<TicketCategoryForm />)} />
           <Route path="/ticket-categories/:categoryId/edit" element={page(<TicketCategoryForm />)} />
-          <Route path="*" element={<Navigate to="/customers" replace />} />
+          <Route path="*" element={<Navigate to="/tickets" replace />} />
         </Routes>
       </Layout>
     </AuthContext.Provider>

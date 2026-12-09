@@ -86,3 +86,25 @@ export function addSlaHours(start: Date, hours: number, rule: ClockRule, cal: Ca
   }
   throw new Error('No working days set up in Business Hours, so the SLA due time cannot be worked out.');
 }
+
+/** SLA minutes that pass between two moments (office minutes, or all minutes for 24x7). */
+export function slaMinutesBetween(from: Date, to: Date, rule: ClockRule, cal: Calendar): number {
+  if (to <= from) return 0;
+  if (!rule.businessHoursOnly) return Math.floor((to.getTime() - from.getTime()) / MINUTE);
+
+  let total = 0;
+  let { iso, dayOfWeek } = localDay(from, cal.timezone);
+  for (let i = 0; i < 3700; i++) {
+    const dayStart = atLocal(iso, '00:00', cal.timezone);
+    if (dayStart >= to) break;
+    const win = windowOf(iso, dayOfWeek, rule, cal);
+    if (win) {
+      const start = Math.max(win[0].getTime(), from.getTime());
+      const end = Math.min(win[1].getTime(), to.getTime());
+      if (end > start) total += end - start;
+    }
+    iso = nextDate(iso);
+    dayOfWeek = (dayOfWeek + 1) % 7;
+  }
+  return Math.floor(total / MINUTE);
+}

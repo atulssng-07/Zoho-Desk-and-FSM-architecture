@@ -5,6 +5,7 @@ export class ApiError extends Error {
     message: string,
     public status: number,
     public fields: Record<string, string> = {},
+    public data: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -22,7 +23,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/auth/login')) window.dispatchEvent(new Event('hdp:logged-out'));
-    throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status, data.fields);
+    throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status, data.fields ?? {}, data);
   }
   return data as T;
 }
@@ -109,7 +110,7 @@ export type CustomerDetailData = {
   customer: Customer;
   contacts: Contact[];
   sites: SiteRow[];
-  counts: { contacts: number; sites: number; assets: number; amc: number };
+  counts: { contacts: number; sites: number; assets: number; amc: number; openTickets: number };
 };
 
 export type Meta = {
@@ -121,6 +122,12 @@ export type Meta = {
   amcContractTypes: string[];
   engineerStatuses: EngineerStatus[];
   priorities: string[];
+  ticketSources: string[];
+  ticketStatuses: string[];
+  coverages: string[];
+  chargeTypes: string[];
+  resolutionTypes: string[];
+  slaStatuses: string[];
   today: string;
 };
 
@@ -312,3 +319,101 @@ export type BusinessHour = { dayOfWeek: number; isWorking: boolean; startTime: s
 export type Holiday = { id: number; holidayDate: string; description: string; source: 'manual' | 'erpnext' };
 
 export const formatHours = (h: number) => `${h} h`;
+
+// ---- 1.9 Ticket --------------------------------------------------------------
+
+export type SlaStatus = 'On track' | 'At risk' | 'Breached' | 'Met';
+
+export type TicketRow = {
+  id: number;
+  ticketNo: string;
+  subject: string;
+  status: string;
+  priority: string;
+  coverage: string;
+  customerId: number;
+  customerName: string;
+  siteName: string;
+  categoryName: string;
+  agentName: string | null;
+  createdAt: string;
+  resolutionDueAt: string;
+  slaStatus: SlaStatus;
+};
+export type TicketList = { items: TicketRow[]; page: number; pageSize: number; total: number; pages: number };
+
+export type TimelineEntry = { id: number; activityType: string; message: string; isPublic: boolean; createdAt: string; userName: string | null; username: string | null };
+
+export type Ticket = {
+  id: number;
+  ticketNo: string;
+  source: string;
+  customerId: number;
+  siteId: number;
+  contactId: number;
+  callerName: string;
+  callerMobile: string;
+  affectedCount: number | null;
+  categoryId: number;
+  subcategoryId: number;
+  subject: string;
+  description: string;
+  amcId: number | null;
+  coverage: string;
+  coverageOverridden: boolean;
+  priority: string;
+  slaPolicyId: number;
+  responseDueAt: string;
+  resolutionDueAt: string;
+  firstResponseAt: string | null;
+  slaStatus: SlaStatus;
+  slaPausedMinutes: number;
+  holdStartedAt: string | null;
+  status: string;
+  agentId: number | null;
+  chargeType: string;
+  serviceCharge: number | null;
+  visitNeeded: boolean;
+  resolutionType: string | null;
+  resolutionNotes: string;
+  resolvedAt: string | null;
+  closedAt: string | null;
+  reopenCount: number;
+  feedbackRating: number | null;
+  feedbackComment: string;
+  feedbackAt: string | null;
+  parentTicketId: number | null;
+  fsmWoId: string;
+  createdAt: string;
+  // detail extras
+  customer: { id: number; customerName: string; status: string } | null;
+  site: { id: number; siteCode: string; siteName: string; city: string; accessNotes: string } | null;
+  contact: { id: number; contactName: string; mobile: string; designation: string } | null;
+  categoryName: string;
+  subcategoryName: string;
+  slaPolicyName: string;
+  amcNo: string | null;
+  agentName: string | null;
+  parentTicketNo: string | null;
+  assetIds: number[];
+  assets: { id: number; assetCode: string; category: string; brand: string; modelNo: string; locationDetail: string; warrantyEnd: string | null }[];
+  timeline: TimelineEntry[];
+  allowedMoves: string[];
+  canReopen: boolean;
+};
+
+export type CoverageInfo = {
+  autoCoverage: string;
+  amcId: number | null;
+  amcOptions: { id: number; contractNo: string; categories: string[]; covers: boolean; slaPolicyId: number | null }[];
+  warrantyAssets: string[];
+};
+
+export type CustomerHit = { id: number; customerName: string; status: string; erpnextId: string };
+
+export const SLA_BADGE: Record<string, string> = { 'On track': 'badge', 'At risk': 'badge badge-amber', Breached: 'badge badge-red', Met: 'badge badge-blue' };
+export const PRIORITY_BADGE: Record<string, string> = { P1: 'badge badge-red', P2: 'badge badge-amber', P3: 'badge badge-blue', P4: 'badge badge-grey' };
+export const STATUS_BADGE: Record<string, string> = {
+  New: 'badge badge-teal', Acknowledged: 'badge', 'In Progress': 'badge', 'Visit Required': 'badge badge-blue',
+  'On Hold: Customer': 'badge badge-amber', 'On Hold: Material': 'badge badge-amber', Resolved: 'badge badge-blue', Closed: 'badge badge-grey', Cancelled: 'badge badge-grey',
+};

@@ -108,6 +108,9 @@ export function CustomerLayout() {
         <NavLink to={`${base}/amc`}>
           AMC Contracts <span className="count">{counts.amc}</span>
         </NavLink>
+        <NavLink to={`${base}/tickets`}>
+          Tickets {counts.openTickets > 0 && <span className="count">{counts.openTickets} open</span>}
+        </NavLink>
       </nav>
 
       <Outlet context={{ data, reload, act, busy } satisfies CustomerContext} />
