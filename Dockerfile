@@ -1,22 +1,20 @@
-FROM python:3.13-slim
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
-
+# --- Build: compile the server (TypeScript) and the React screens ---
+FROM node:22-slim AS build
 WORKDIR /app
-
-COPY requirements.txt requirements-dev.txt ./
-# Dev packages are only for running the tests inside the container
-ARG INSTALL_DEV=true
-RUN if [ "$INSTALL_DEV" = "true" ]; then pip install -r requirements-dev.txt; else pip install -r requirements.txt; fi
-
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY . .
-RUN DJANGO_DEBUG=true python manage.py collectstatic --noinput \
-    && useradd --create-home --uid 1000 helpdesk \
-    && chown -R helpdesk:helpdesk /app
-USER helpdesk
+RUN npm run build
 
-COPY --chown=helpdesk:helpdesk docker/entrypoint.sh /entrypoint.sh
-ENTRYPOINT ["sh", "/entrypoint.sh"]
-CMD ["gunicorn", "helpdesk.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "120"]
+# --- Run: only what production needs ---
+FROM node:22-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY --from=build /app/dist ./dist
+COPY drizzle ./drizzle
+USER node
+EXPOSE 3000
+# Apply any new database migrations, then start
+CMD ["sh", "-c", "node dist/server/src/scripts/migrate.js && node dist/server/src/server.js"]

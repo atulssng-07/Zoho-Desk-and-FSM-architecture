@@ -1,0 +1,111 @@
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { hashPassword } from '../src/auth/auth.js';
+import { loadConfig, type Config } from '../src/config.js';
+import { createDatabase } from '../src/db/client.js';
+import { contacts, customers, users } from '../src/db/schema.js';
+import type { FetchFn } from '../src/erpnext/client.js';
+import { writeContact } from '../src/customers/contacts.service.js';
+import { TEST_DATABASE_URL, assertTestDatabase } from './test-db.js';
+
+assertTestDatabase(TEST_DATABASE_URL);
+export const { db, pool } = createDatabase(TEST_DATABASE_URL);
+
+export async function resetDb() {
+  await pool.query('truncate contacts, customers, sync_logs, users restart identity cascade');
+}
+
+export function testConfig(env: Record<string, string> = {}): Config {
+  return loadConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: TEST_DATABASE_URL,
+    ERPNEXT_URL: 'https://erp.test',
+    ERPNEXT_API_KEY: 'key',
+    ERPNEXT_API_SECRET: 'secret',
+    ...env,
+  });
+}
+
+/** A fake ERPNext: tests set what it answers and read what it was asked. */
+export function fakeErpnext() {
+  const state = {
+    customers: [] as Record<string, unknown>[],
+    contacts: [] as Record<string, unknown>[],
+    status: 200,
+    calls: [] as { url: URL; headers: Record<string, string> }[],
+  };
+  const fetch: FetchFn = async (url, init) => {
+    const u = new URL(url);
+    state.calls.push({ url: u, headers: (init?.headers ?? {}) as Record<string, string> });
+    if (state.status !== 200) return new Response(JSON.stringify({ exc: 'Server error' }), { status: state.status });
+
+    const all = u.pathname.endsWith('/Customer') ? state.customers : u.pathname.endsWith('/Contact') ? state.contacts : null;
+    if (!all) return new Response('{}', { status: 404 });
+    const start = Number(u.searchParams.get('limit_start'));
+    const size = Number(u.searchParams.get('limit_page_length'));
+    return Response.json({ data: all.slice(start, start + size) });
+  };
+  const callsTo = (doctype: string) => state.calls.filter((c) => c.url.pathname.endsWith(`/${doctype}`));
+  return { state, fetch, callsTo };
+}
+
+export const noWait = async () => undefined;
+
+export function testApp(env: Record<string, string> = {}) {
+  const erp = fakeErpnext();
+  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent' });
+  return { app, erp };
+}
+
+export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true) {
+  const [user] = await db
+    .insert(users)
+    .values({ username: username.toLowerCase(), fullName: 'Test Coordinator', passwordHash: await hashPassword(password), isActive })
+    .returning();
+  return user!;
+}
+
+/** A supertest agent that is logged in and sends the required header. */
+export async function loggedIn(app: ReturnType<typeof testApp>['app']) {
+  const user = await makeUser();
+  const agent = request.agent(app);
+  await agent
+    .post('/api/auth/login')
+    .set('X-Requested-With', 'HelpDeskPro')
+    .send({ username: 'coordinator', password: 'test-pass-123' })
+    .expect(200);
+  const h = { 'X-Requested-With': 'HelpDeskPro' };
+  return {
+    user,
+    get: (url: string) => agent.get(url),
+    post: (url: string, body?: object) => agent.post(url).set(h).send(body ?? {}),
+    put: (url: string, body?: object) => agent.put(url).set(h).send(body ?? {}),
+    del: (url: string) => agent.delete(url).set(h),
+  };
+}
+
+let counter = 0;
+export async function makeCustomer(values: Partial<typeof customers.$inferInsert> = {}) {
+  counter++;
+  const [row] = await db
+    .insert(customers)
+    .values({ customerName: `Customer ${counter}`, erpnextId: `CUST-${String(counter).padStart(4, '0')}`, ...values })
+    .returning();
+  return row!;
+}
+
+export async function makeContact(customerId: number, values: Partial<Parameters<typeof writeContact>[1]> = {}) {
+  counter++;
+  return writeContact(db, {
+    contactName: `Person ${counter}`,
+    customerId,
+    designation: '',
+    mobile: `9${String(counter).padStart(9, '0')}`,
+    whatsapp: '',
+    email: '',
+    isPrimary: false,
+    ...values,
+  });
+}
+
+export { contacts, customers };

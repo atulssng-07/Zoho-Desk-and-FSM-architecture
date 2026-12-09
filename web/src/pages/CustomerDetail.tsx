@@ -1,0 +1,187 @@
+/** 1.1 Customer detail (read-only) with its 1.2 Contacts. */
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { api, ApiError, formatDateTime, MOBILE_RE, type Contact, type Customer } from '../api';
+
+export function CustomerDetail() {
+  const { customerId } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [data, setData] = useState<{ customer: Customer; contacts: Contact[] } | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api<{ customer: Customer; contacts: Contact[] }>('GET', `/customers/${customerId}`)
+      .then(setData)
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the customer.'));
+  }, [customerId]);
+
+  useEffect(load, [load]);
+
+  /** Run an action, then reload and show its message at the top. */
+  const act = async (call: () => Promise<unknown>, success: string) => {
+    setBusy(true);
+    try {
+      await call();
+      navigate(location.pathname, { replace: true, state: { flash: { type: 'success', text: success } } });
+    } catch (err) {
+      navigate(location.pathname, {
+        replace: true,
+        state: { flash: { type: 'error', text: err instanceof ApiError ? err.message : 'Something went wrong.' } },
+      });
+    } finally {
+      setBusy(false);
+      load();
+    }
+  };
+
+  if (error) {
+    return (
+      <>
+        <p>
+          <Link to="/customers" className="link">
+            ← All customers
+          </Link>
+        </p>
+        <div className="alert alert-error" role="alert">
+          {error}
+        </div>
+      </>
+    );
+  }
+  if (!data) return <p className="loading">Loading…</p>;
+
+  const { customer, contacts } = data;
+  const blocked = customer.status === 'Blocked';
+  const base = `/customers/${customer.id}/contacts`;
+
+  return (
+    <>
+      <p>
+        <Link to="/customers" className="link">
+          ← All customers
+        </Link>
+      </p>
+
+      <div className="page-head">
+        <div>
+          <h1>{customer.customerName}</h1>
+          <p className="muted">Read-only. Synced from ERPNext{customer.lastSyncedAt ? ` on ${formatDateTime(customer.lastSyncedAt)}` : ''}.</p>
+        </div>
+        <span className={`badge badge-lg${blocked ? ' badge-red' : ''}`}>{customer.status}</span>
+      </div>
+
+      {blocked && (
+        <div className="alert alert-warning" role="alert">
+          This customer is disabled in ERPNext. Tickets can still be logged, but check with accounts first.
+        </div>
+      )}
+
+      <section className="card">
+        <h2>Customer details</h2>
+        <dl className="details">
+          <dt>ERPNext Customer ID</dt>
+          <dd className="mono">{customer.erpnextId}</dd>
+          <dt>Customer Group</dt>
+          <dd>{customer.customerGroup || '—'}</dd>
+          <dt>GSTIN</dt>
+          <dd className="mono">{customer.gstin || '—'}</dd>
+          <dt>Billing Address</dt>
+          <dd className="pre">{customer.billingAddress || '—'}</dd>
+        </dl>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Contacts ({contacts.length})</h2>
+          <Link to={`${base}/new`} className="btn">
+            Add contact
+          </Link>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Designation</th>
+                <th>Mobile</th>
+                <th>WhatsApp</th>
+                <th>Email</th>
+                <th>Source</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {contacts.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="empty">
+                    No contacts yet. Add one, or add it in ERPNext and sync.
+                  </td>
+                </tr>
+              )}
+              {contacts.map((c) => {
+                const fromErp = !!c.erpnextId;
+                return (
+                  <tr key={c.id}>
+                    <td>
+                      {c.contactName} {c.isPrimary && <span className="badge badge-teal">Primary</span>}
+                    </td>
+                    <td>{c.designation || '—'}</td>
+                    <td className="mono">
+                      {c.mobile || '—'}{' '}
+                      {!MOBILE_RE.test(c.mobile) && (
+                        <span className="badge badge-red" title={`Fix this number in ${fromErp ? 'ERPNext' : 'HelpDesk Pro'}`}>
+                          Invalid
+                        </span>
+                      )}
+                    </td>
+                    <td className="mono">{c.whatsapp || '—'}</td>
+                    <td>{c.email || '—'}</td>
+                    <td>{fromErp ? 'ERPNext' : 'HelpDesk Pro'}</td>
+                    <td className="actions">
+                      <div className="row-actions">
+                        {!c.isPrimary && (
+                          <button
+                            type="button"
+                            className="link-btn"
+                            disabled={busy}
+                            onClick={() => act(() => api('POST', `${'/customers/' + customer.id}/contacts/${c.id}/primary`), `${c.contactName} is now the primary contact.`)}
+                          >
+                            Make primary
+                          </button>
+                        )}
+                        {!fromErp && (
+                          <>
+                            <Link to={`${base}/${c.id}/edit`} className="link">
+                              Edit
+                            </Link>
+                            <button
+                              type="button"
+                              className="link-btn text-error"
+                              disabled={busy}
+                              onClick={() => {
+                                if (window.confirm(`Remove ${c.contactName}?`)) {
+                                  void act(() => api('DELETE', `/customers/${customer.id}/contacts/${c.id}`), 'Contact removed.');
+                                }
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}

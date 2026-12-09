@@ -1,0 +1,81 @@
+import connectPgSimple from 'connect-pg-simple';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import session from 'express-session';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import type pg from 'pg';
+import type { Config } from './config.js';
+import type { Db } from './db/client.js';
+import type { FetchFn } from './erpnext/client.js';
+import { HttpError } from './lib/errors.js';
+import { apiRoutes } from './routes.js';
+
+export type AppDeps = {
+  db: Db;
+  pool: pg.Pool;
+  config: Config;
+  erpnextFetch?: FetchFn; // tests pass a fake ERPNext here
+  erpnextSleep?: (ms: number) => Promise<void>; // tests skip the retry wait
+  webDist?: string; // built React screens
+};
+
+export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web' }: AppDeps) {
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.trustProxy) app.set('trust proxy', 1);
+
+  app.use(express.json({ limit: '100kb' }));
+
+  const PgStore = connectPgSimple(session);
+  app.use(
+    session({
+      name: 'hdp.sid',
+      secret: config.sessionSecret,
+      resave: false,
+      saveUninitialized: false,
+      rolling: true,
+      store: config.env === 'test' ? undefined : new PgStore({ pool, createTableIfMissing: true }),
+      cookie: { httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, maxAge: 8 * 60 * 60 * 1000 },
+    }),
+  );
+
+  // Cross-site request guard: every change must come from our own screens,
+  // which add this header. Another site's form or link cannot set it.
+  app.use('/api', (req, _res, next) => {
+    if (req.method !== 'GET' && req.get('X-Requested-With') !== 'HelpDeskPro') {
+      throw new HttpError(403, 'Request blocked: missing X-Requested-With header.');
+    }
+    next();
+  });
+
+  app.get('/api/health', async (_req, res) => {
+    await pool.query('select 1');
+    res.json({ ok: true });
+  });
+
+  app.use('/api', apiRoutes(db, config, erpnextFetch, erpnextSleep));
+  app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
+
+  // React screens (production build). In development, Vite serves them.
+  const webDir = path.resolve(webDist);
+  if (existsSync(path.join(webDir, 'index.html'))) {
+    app.use(express.static(webDir, { index: false, maxAge: '1h' }));
+    app.get('/{*page}', (_req, res) => res.sendFile(path.join(webDir, 'index.html')));
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message, ...(err.fields ? { fields: err.fields } : {}) });
+      return;
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'The request body is not valid JSON.' });
+      return;
+    }
+    console.error(err);
+    res.status(500).json({ error: 'Something went wrong on the server. It has been logged.' });
+  });
+
+  return app;
+}

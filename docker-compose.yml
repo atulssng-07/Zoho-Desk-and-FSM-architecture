@@ -4,24 +4,23 @@ services:
     image: helpdesk-pro
     env_file: .env
     environment:
-      RUN_MIGRATIONS: "true"
+      DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "${APP_PORT:-8000}:3000"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   # Pulls changes from ERPNext every SYNC_INTERVAL_MINUTES (default 15).
-  # A failed run is logged and retried at the next interval.
+  # A failed run is logged in sync_logs and tried again next time.
   scheduler:
     build: .
     image: helpdesk-pro
     env_file: .env
-    command: >
-      sh -c 'while true; do
-        python manage.py erpnext_sync || echo "ERPNext sync failed, see Sync logs in admin";
-        sleep $$(( $${SYNC_INTERVAL_MINUTES:-15} * 60 ));
-      done'
+    environment:
+      DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
+    command: ["sh", "-c", "sleep 20 && node dist/server/src/scripts/sync-erpnext.js --every ${SYNC_INTERVAL_MINUTES:-15}"]
     depends_on:
       - web
     restart: unless-stopped
@@ -34,6 +33,11 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
 
 volumes:

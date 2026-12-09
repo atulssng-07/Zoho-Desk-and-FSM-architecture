@@ -1,0 +1,17 @@
+/**
+ * Runs once before all tests: rebuilds the test database from the
+ * migrations, so tests always see exactly what production gets.
+ */
+import { createDatabase, runMigrations } from '../src/db/client.js';
+import { TEST_DATABASE_URL, assertTestDatabase } from './test-db.js';
+
+export default async function setup() {
+  assertTestDatabase(TEST_DATABASE_URL);
+  const { db, pool } = createDatabase(TEST_DATABASE_URL);
+  try {
+    await pool.query('drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;');
+    await runMigrations(db);
+  } finally {
+    await pool.end();
+  }
+}
