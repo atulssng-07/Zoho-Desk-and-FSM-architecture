@@ -5,7 +5,8 @@ import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
-import { CUSTOMER_STATUSES, SITE_STATUSES } from './db/schema.js';
+import { ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, SITE_STATUSES } from './db/schema.js';
+import { assetsOfSite, createAsset, getAssetDetail, listAssets, removeAsset, todayIn, updateAsset } from './assets/assets.service.js';
 import type { FetchFn } from './erpnext/client.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
@@ -33,6 +34,18 @@ const siteListSchema = z.object({
   zoneId: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),
   status: z.enum(SITE_STATUSES).optional().or(z.literal('').transform(() => undefined)),
   customerId: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+});
+
+const optionalId = z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined));
+
+const assetListSchema = z.object({
+  q: z.string().max(100).optional(),
+  customerId: optionalId,
+  siteId: optionalId,
+  category: z.enum(ASSET_CATEGORIES).optional().or(z.literal('').transform(() => undefined)),
+  status: z.enum(ASSET_STATUSES).optional().or(z.literal('').transform(() => undefined)),
+  warranty: z.enum(['in', 'expired', 'none']).optional().or(z.literal('').transform(() => undefined)),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
 });
 
@@ -123,7 +136,44 @@ export function apiRoutes(
 
   // Lists the screens need for drop-downs
   api.get('/meta', (_req, res) => {
-    res.json({ states: INDIAN_STATES, siteStatuses: SITE_STATUSES, geofenceDefault: GEOFENCE_DEFAULT });
+    res.json({
+      states: INDIAN_STATES,
+      siteStatuses: SITE_STATUSES,
+      geofenceDefault: GEOFENCE_DEFAULT,
+      assetCategories: ASSET_CATEGORIES,
+      assetStatuses: ASSET_STATUSES,
+      today: todayIn(config.timezone),
+    });
+  });
+
+  // 1.4 Asset: all assets (search/filter) and per customer
+  const today = () => todayIn(config.timezone);
+
+  api.get('/assets', async (req, res) => {
+    const parsed = assetListSchema.safeParse(req.query);
+    if (!parsed.success) throw badQuery(parsed.error);
+    res.json(await listAssets(db, { ...parsed.data, pageSize: 25 }, today()));
+  });
+
+  api.get('/customers/:customerId/sites/:siteId/assets', async (req, res) => {
+    res.json(await assetsOfSite(db, id(req, 'customerId', 'Customer'), id(req, 'siteId', 'Site')));
+  });
+
+  api.get('/customers/:customerId/assets/:assetId', async (req, res) => {
+    res.json(await getAssetDetail(db, id(req, 'customerId', 'Customer'), id(req, 'assetId', 'Asset'), today()));
+  });
+
+  api.post('/customers/:customerId/assets', async (req, res) => {
+    res.status(201).json(await createAsset(db, id(req, 'customerId', 'Customer'), req.body, req.user!.id, today()));
+  });
+
+  api.put('/customers/:customerId/assets/:assetId', async (req, res) => {
+    res.json(await updateAsset(db, id(req, 'customerId', 'Customer'), id(req, 'assetId', 'Asset'), req.body, req.user!.id, today()));
+  });
+
+  api.delete('/customers/:customerId/assets/:assetId', async (req, res) => {
+    await removeAsset(db, id(req, 'customerId', 'Customer'), id(req, 'assetId', 'Asset'), req.user!.id);
+    res.status(204).end();
   });
 
   // Zones: a saved list any logged-in user can add to

@@ -174,3 +174,12 @@ fieldset.gps legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
 .inline-add input { flex: 1; min-width: 140px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 14px; }
 .inline-add .error { width: 100%; }
 .btn-small { padding: 6px 12px; font-size: 13px; }
+
+.sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.badge-amber { background: var(--amber-light); color: var(--amber); }
+.filter-chip { font-size: 14px; margin: 0 0 12px; }
+.plain-list { margin: 0; padding-left: 18px; }
+.plain-list li { margin: 4px 0; }
+.field input[type=date] { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit; font-size: 14px; }
+select:disabled { background: #f5f7fa; color: var(--muted); }
+td.mono, td.mono a { white-space: nowrap; }

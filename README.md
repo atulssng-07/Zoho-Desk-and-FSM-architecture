@@ -13,6 +13,8 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | 1.1 | Customer (parent) | `customers` | Read-only. Synced from ERPNext every 15 min |
 | 1.2 | Contact (child of Customer) | `contacts` | Synced from ERPNext + added here. ERPNext contacts are read-only |
 | 1.3 | Site (child of Customer) | `sites` | Added and edited here |
+| – | Zone | `zones` | Saved list; users add zones from the site form |
+| 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
 | – | Login users | `users` | Username + password (roles come with module 1.13) |
 | – | Sync log | `sync_logs` | One row per ERPNext sync run |
 
@@ -44,6 +46,17 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - A contact can be linked to one of its customer's Active sites.
 - Removing a site is a soft delete, refused while contacts are linked to it (mark it Inactive instead).
 - Zone is chosen from a saved list (`zones` table). Anyone logged in can add a zone with **+ Add zone** on the site form; it is saved for everyone. Starting list: Dehradun, Rishikesh-Haridwar, Kumaon, Delhi NCR, Mumbai, Gujarat, Other. Zone names are unique (any letter case). A zone used by a site cannot be deleted.
+
+**Asset**
+- Code `AST-00001`, `AST-00002`… given by the database; never reused.
+- Site must be an Active site of the same customer. Category from the fixed list (CCTV, Fire Alarm, Network, Access Control, PA, AV, Server/IT, Other — spec question 6). Brand and model required.
+- Serial number unique per brand across all customers (any letter case); the message says where it is already registered.
+- Parent asset (e.g. a camera's NVR) must be on the same site, and can't be the asset itself or one of its own children.
+- IP address checked (IPv4 or IPv6). Installation date can't be in the future; warranty end can't be before installation.
+- Warranty status (In warranty / Expired) is worked out from warranty end and today's date in India.
+- An asset with child assets can't move site or be removed. A site with assets can't be removed.
+- Assets page: search code, serial, brand, model, IP, location; filter by category, status, warranty, site.
+- `amc_id` column is ready; it links to AMC Contract in module 1.5.
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -129,7 +142,7 @@ createdb helpdesk_test        # once
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/helpdesk_test npm test
 ```
 
-75 tests cover login, the customer screens' API, every contact and site rule and the sync, with a fake ERPNext. They run on a real PostgreSQL database, rebuilt from the migrations before every run. They refuse to run on any database whose name doesn't end in `_test`, so real data is never touched.
+98 tests cover login, the customer screens' API, every contact, site, zone and asset rule, and the sync, with a fake ERPNext. They run on a real PostgreSQL database, rebuilt from the migrations before every run. They refuse to run on any database whose name doesn't end in `_test`, so real data is never touched.
 
 `npm run typecheck` checks all TypeScript.
 
@@ -141,7 +154,9 @@ server/src/
   app.ts, routes.ts      Express app and API routes
   auth/                  login, sessions, password hashing
   customers/             1.1 Customer, 1.2 Contact: rules and queries
-  sites/                 1.3 Site: rules, queries, states and zones
+  sites/                 1.3 Site: rules, queries, states
+  zones/                 saved zone list
+  assets/                1.4 Asset: rules, queries, warranty
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -171,11 +186,17 @@ web/src/                 React screens (Vite)
 | POST | `/api/customers/:id/sites` | add site |
 | PUT | `/api/customers/:id/sites/:siteId` | edit site |
 | DELETE | `/api/customers/:id/sites/:siteId` | remove (soft delete; 409 if contacts linked) |
-| GET | `/api/meta` | states, statuses for drop-downs |
+| GET | `/api/assets?q=&customerId=&siteId=&category=&status=&warranty=in\|expired\|none&page=` | all assets, 25 per page |
+| GET | `/api/customers/:id/assets/:assetId` | one asset + warranty status, parent, children |
+| POST | `/api/customers/:id/assets` | add asset |
+| PUT | `/api/customers/:id/assets/:assetId` | edit asset |
+| DELETE | `/api/customers/:id/assets/:assetId` | remove (soft delete; 409 if child assets) |
+| GET | `/api/customers/:id/sites/:siteId/assets` | a site's assets (parent choices) |
+| GET | `/api/meta` | states, statuses, asset categories, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
 | GET | `/api/health` | open; checks the database |
 
 ## Next
 
-- Module 1.4 Asset (installed equipment at a site).
+- Module 1.5 AMC Contract (links to assets via `amc_id`).

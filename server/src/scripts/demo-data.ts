@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.js';
 import { writeContact } from '../customers/contacts.service.js';
 import { createDatabase } from '../db/client.js';
-import { contacts, customers, sites, zones } from '../db/schema.js';
+import { assets, contacts, customers, sites, zones } from '../db/schema.js';
 
 type DemoContact = [name: string, designation: string, mobile: string, email: string, primary: boolean, fromErpnext: boolean];
 const DEMO: [string, string, string, string, string, 'Active' | 'Blocked', DemoContact[]][] = [
@@ -41,6 +41,16 @@ const DEMO_SITES: DemoSite[] = [
   { customer: 'DEMO-0004', siteName: 'Plant 1', address: 'Selaqui Industrial Area', city: 'Dehradun', pincode: '248011', zone: 'Dehradun', latitude: 30.3626, longitude: 77.8577, status: 'Inactive' },
 ];
 
+type DemoAsset = { site: string; key: string; parent?: string; category: 'CCTV' | 'Network' | 'Fire Alarm' | 'AV'; brand: string; modelNo: string; serialNo: string; locationDetail: string; ipAddress?: string; installedOn?: string; warrantyEnd?: string; status?: 'Active' | 'Under repair' };
+const DEMO_ASSETS: DemoAsset[] = [
+  { site: 'Main Campus', key: 'nvr', category: 'CCTV', brand: 'Hikvision', modelNo: 'DS-7616NI-K2', serialNo: 'DEMO-NVR-001', locationDetail: 'Server room, Admin block', ipAddress: '192.168.1.10', installedOn: '2025-03-15', warrantyEnd: '2028-03-14' },
+  { site: 'Main Campus', key: 'cam1', parent: 'nvr', category: 'CCTV', brand: 'Hikvision', modelNo: 'DS-2CD1023G0', serialNo: 'DEMO-CAM-001', locationDetail: 'Main gate', ipAddress: '192.168.1.64', installedOn: '2025-03-15', warrantyEnd: '2026-03-14' },
+  { site: 'Main Campus', key: 'cam2', parent: 'nvr', category: 'CCTV', brand: 'Hikvision', modelNo: 'DS-2CD1023G0', serialNo: 'DEMO-CAM-002', locationDetail: 'Library entrance', ipAddress: '192.168.1.65', installedOn: '2025-03-15', warrantyEnd: '2026-03-14', status: 'Under repair' },
+  { site: 'Main Campus', key: 'sw1', category: 'Network', brand: 'Cisco', modelNo: 'C1000-24P', serialNo: 'DEMO-SW-001', locationDetail: 'Rack 1, Admin block', ipAddress: '192.168.1.2', installedOn: '2025-03-10', warrantyEnd: '2030-03-09' },
+  { site: 'Academic Block', key: 'fa1', category: 'Fire Alarm', brand: 'Honeywell', modelNo: 'Notifier NFS2-640', serialNo: 'DEMO-FA-001', locationDetail: 'Ground floor reception' },
+  { site: 'Hotel Building', key: 'av1', category: 'AV', brand: 'Crestron', modelNo: 'CP4N', serialNo: 'DEMO-AV-001', locationDetail: 'Conference hall', installedOn: '2026-01-20', warrantyEnd: '2027-01-19' },
+];
+
 const { values } = parseArgs({ options: { remove: { type: 'boolean', default: false } } });
 const { db, pool } = createDatabase(loadConfig().databaseUrl);
 
@@ -50,12 +60,14 @@ try {
 
     if (values.remove) {
       if (demoIds.length) {
+        await tx.update(assets).set({ parentAssetId: null }).where(inArray(assets.customerId, demoIds));
+        await tx.delete(assets).where(inArray(assets.customerId, demoIds));
         await tx.update(contacts).set({ siteId: null }).where(inArray(contacts.customerId, demoIds));
         await tx.delete(sites).where(inArray(sites.customerId, demoIds));
         await tx.delete(contacts).where(inArray(contacts.customerId, demoIds));
         await tx.delete(customers).where(inArray(customers.id, demoIds));
       }
-      console.log(`Removed ${demoIds.length} demo customers and their sites.`);
+      console.log(`Removed ${demoIds.length} demo customers with their sites and assets.`);
       return;
     }
 
@@ -110,7 +122,27 @@ try {
       }
     }
 
-    console.log(`Loaded ${DEMO.length} demo customers and ${DEMO_SITES.length} sites. Remove with: npm run demo-data -- --remove`);
+    const assetIds = new Map<string, number>();
+    for (const a of DEMO_ASSETS) {
+      const [site] = await tx
+        .select({ id: sites.id, customerId: sites.customerId })
+        .from(sites)
+        .where(and(eq(sites.siteName, a.site), inArray(sites.customerId, (await tx.select({ id: customers.id }).from(customers).where(like(customers.erpnextId, 'DEMO-%'))).map((c) => c.id))))
+        .limit(1);
+      const row = {
+        customerId: site!.customerId, siteId: site!.id, category: a.category, brand: a.brand, modelNo: a.modelNo,
+        serialNo: a.serialNo, locationDetail: a.locationDetail, ipAddress: a.ipAddress ?? '',
+        installedOn: a.installedOn ?? null, warrantyEnd: a.warrantyEnd ?? null, status: a.status ?? ('Active' as const),
+        parentAssetId: a.parent ? assetIds.get(a.parent) ?? null : null, deletedAt: null,
+      };
+      const [existing] = await tx.select({ id: assets.id }).from(assets).where(eq(assets.serialNo, a.serialNo)).limit(1);
+      const [saved] = existing
+        ? await tx.update(assets).set(row).where(eq(assets.id, existing.id)).returning({ id: assets.id })
+        : await tx.insert(assets).values(row).returning({ id: assets.id });
+      assetIds.set(a.key, saved!.id);
+    }
+
+    console.log(`Loaded ${DEMO.length} demo customers, ${DEMO_SITES.length} sites and ${DEMO_ASSETS.length} assets. Remove with: npm run demo-data -- --remove`);
   });
 } finally {
   await pool.end();

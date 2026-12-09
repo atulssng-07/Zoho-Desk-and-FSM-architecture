@@ -5,6 +5,7 @@ import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from 'driz
 import type { Db } from '../db/client.js';
 import { contacts, customers, type CustomerStatus } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
+import { assetCountsBySite } from '../assets/assets.service.js';
 import { sitesOfCustomer } from '../sites/sites.service.js';
 
 export type CustomerListQuery = { q?: string; status?: CustomerStatus; page: number; pageSize: number };
@@ -88,5 +89,7 @@ export async function getCustomerWithContacts(db: Db, id: number) {
     .from(contacts)
     .where(and(eq(contacts.customerId, id), isNull(contacts.deletedAt)))
     .orderBy(desc(contacts.isPrimary), asc(contacts.contactName), asc(contacts.id));
-  return { customer, contacts: rows, sites: await sitesOfCustomer(db, id) };
+  const siteRows = await sitesOfCustomer(db, id);
+  const counts = await assetCountsBySite(db, siteRows.map((s) => s.id));
+  return { customer, contacts: rows, sites: siteRows.map((s) => ({ ...s, assetsCount: counts.get(s.id) ?? 0 })) };
 }

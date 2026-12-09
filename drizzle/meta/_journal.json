@@ -29,6 +29,13 @@
       "when": 1796802794465,
       "tag": "0003_sites_zone_id",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796802999556,
+      "tag": "0004_assets",
+      "breakpoints": true
     }
   ]
 }

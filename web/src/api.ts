@@ -79,6 +79,7 @@ export type SiteRow = {
   zone: string;
   status: SiteStatus;
   contactName?: string | null;
+  assetsCount?: number;
   customerId?: number;
   customerName?: string;
   state?: string;
@@ -106,7 +107,65 @@ export type SiteList = { items: SiteRow[]; page: number; pageSize: number; total
 
 export type CustomerDetailData = { customer: Customer; contacts: Contact[]; sites: SiteRow[] };
 
-export type Meta = { states: string[]; siteStatuses: SiteStatus[]; geofenceDefault: number };
+export type Meta = {
+  states: string[];
+  siteStatuses: SiteStatus[];
+  geofenceDefault: number;
+  assetCategories: string[];
+  assetStatuses: string[];
+  today: string;
+};
+
+export type WarrantyStatus = 'In warranty' | 'Expired' | null;
+
+export type AssetRow = {
+  id: number;
+  assetCode: string;
+  category: string;
+  brand: string;
+  modelNo: string;
+  serialNo: string;
+  locationDetail: string;
+  ipAddress: string;
+  warrantyEnd: string | null;
+  warrantyStatus: WarrantyStatus;
+  status: string;
+  customerId: number;
+  customerName: string;
+  siteId: number;
+  siteCode: string;
+  siteName: string;
+  parentCode: string | null;
+};
+
+export type AssetList = { items: AssetRow[]; page: number; pageSize: number; total: number; pages: number };
+
+export type AssetBrief = { id: number; assetCode: string; category: string; brand: string; modelNo: string; locationDetail: string };
+
+export type Asset = {
+  id: number;
+  assetCode: string;
+  customerId: number;
+  siteId: number;
+  category: string;
+  erpnextItemCode: string;
+  brand: string;
+  modelNo: string;
+  serialNo: string;
+  locationDetail: string;
+  parentAssetId: number | null;
+  ipAddress: string;
+  installedOn: string | null;
+  erpnextSo: string;
+  warrantyEnd: string | null;
+  status: string;
+  warrantyStatus: WarrantyStatus;
+  parent: AssetBrief | null;
+  children: AssetBrief[];
+};
+
+export const formatDate = (iso: string | null) =>
+  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
 export type Zone = { id: number; name: string; isActive: boolean };
 export const getZones = () => api<Zone[]>('GET', '/zones');

@@ -14,7 +14,7 @@
 import { and, asc, count, eq, ilike, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { contacts, customers, sites, SITE_STATUSES, zones, type Site } from '../db/schema.js';
+import { assets, contacts, customers, sites, SITE_STATUSES, zones, type Site } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { getCustomer } from '../customers/customers.service.js';
 import { getZone } from '../zones/zones.service.js';
@@ -248,9 +248,19 @@ export async function updateSite(db: Db, customerId: number, id: number, raw: un
   });
 }
 
-/** Soft delete. Refused while contacts still point to this site. */
+/** Soft delete. Refused while contacts or assets still point to this site. */
 export async function removeSite(db: Db, customerId: number, id: number, userId: number) {
   await getSite(db, customerId, id);
+  const [{ assetCount } = { assetCount: 0 }] = await db
+    .select({ assetCount: count() })
+    .from(assets)
+    .where(and(eq(assets.siteId, id), isNull(assets.deletedAt)));
+  if (assetCount > 0) {
+    throw new HttpError(
+      409,
+      `${assetCount} asset${assetCount === 1 ? ' is' : 's are'} registered at this site. Move or remove them first, or mark the site Inactive instead.`,
+    );
+  }
   const [{ linked } = { linked: 0 }] = await db
     .select({ linked: count() })
     .from(contacts)

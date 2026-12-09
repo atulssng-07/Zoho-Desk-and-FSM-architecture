@@ -12,6 +12,7 @@ import {
   bigserial,
   boolean,
   check,
+  date,
   index,
   integer,
   numeric,
@@ -174,6 +175,67 @@ export const sites = pgTable(
   ],
 );
 
+export const ASSET_CATEGORIES = ['CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other'] as const;
+export type AssetCategory = (typeof ASSET_CATEGORIES)[number];
+export const ASSET_STATUSES = ['Active', 'Under repair', 'Replaced', 'Scrapped'] as const;
+export type AssetStatus = (typeof ASSET_STATUSES)[number];
+
+// AST-00001, AST-00002 ... never reused
+export const assetCodeSeq = pgSequence('asset_code_seq', { startWith: 1 });
+
+/** 1.4 Asset: equipment Dreamzcraft installed or maintains at a site. */
+export const assets = pgTable(
+  'assets',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    assetCode: varchar('asset_code', { length: 20 })
+      .notNull()
+      .unique()
+      .default(sql`'AST-' || lpad(nextval('asset_code_seq')::text, 5, '0')`),
+    customerId: bigint('customer_id', { mode: 'number' })
+      .notNull()
+      .references(() => customers.id, { onDelete: 'restrict' }),
+    siteId: bigint('site_id', { mode: 'number' })
+      .notNull()
+      .references(() => sites.id, { onDelete: 'restrict' }),
+    category: varchar('category', { length: 40 }).$type<AssetCategory>().notNull(),
+    erpnextItemCode: varchar('erpnext_item_code', { length: 140 }).notNull().default(''),
+    brand: varchar('brand', { length: 80 }).notNull(),
+    modelNo: varchar('model_no', { length: 80 }).notNull(),
+    serialNo: varchar('serial_no', { length: 80 }).notNull().default(''),
+    locationDetail: varchar('location_detail', { length: 200 }).notNull().default(''),
+    parentAssetId: bigint('parent_asset_id', { mode: 'number' }).references((): AnyPgColumn => assets.id, {
+      onDelete: 'restrict',
+    }),
+    ipAddress: varchar('ip_address', { length: 45 }).notNull().default(''),
+    installedOn: date('installed_on', { mode: 'string' }),
+    erpnextSo: varchar('erpnext_so', { length: 140 }).notNull().default(''),
+    warrantyEnd: date('warranty_end', { mode: 'string' }),
+    // Becomes a link to AMC Contract when module 1.5 is built
+    amcId: bigint('amc_id', { mode: 'number' }),
+    status: varchar('status', { length: 20 }).$type<AssetStatus>().notNull().default('Active'),
+    ...audit,
+  },
+  (t) => [
+    index('assets_customer_idx').on(t.customerId),
+    index('assets_site_idx').on(t.siteId),
+    index('assets_parent_idx').on(t.parentAssetId),
+    index('assets_category_idx').on(t.category),
+    index('assets_ip_idx').on(t.ipAddress),
+    // The same serial number of the same brand cannot be registered twice
+    uniqueIndex('assets_serial_per_brand')
+      .on(sql`lower(${t.brand})`, sql`lower(${t.serialNo})`)
+      .where(sql`${t.serialNo} <> '' and ${t.deletedAt} is null`),
+    check('assets_status_check', sql`${t.status} in ('Active', 'Under repair', 'Replaced', 'Scrapped')`),
+    check(
+      'assets_category_check',
+      sql`${t.category} in ('CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other')`,
+    ),
+    check('assets_warranty_after_install', sql`${t.warrantyEnd} is null or ${t.installedOn} is null or ${t.warrantyEnd} >= ${t.installedOn}`),
+    check('assets_not_own_parent', sql`${t.parentAssetId} is null or ${t.parentAssetId} <> ${t.id}`),
+  ],
+);
+
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
 export const syncLogs = pgTable(
   'sync_logs',
@@ -199,3 +261,4 @@ export type Contact = typeof contacts.$inferSelect;
 export type SyncLog = typeof syncLogs.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type Zone = typeof zones.$inferSelect;
+export type Asset = typeof assets.$inferSelect;

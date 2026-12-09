@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, type User } from './api';
+import { AssetForm } from './pages/AssetForm';
+import { AssetList } from './pages/AssetList';
 import { ContactForm } from './pages/ContactForm';
 import { CustomerDetail } from './pages/CustomerDetail';
 import { CustomerList } from './pages/CustomerList';
@@ -60,6 +62,7 @@ function Layout({ children }: { children: ReactNode }) {
                 Customers
               </NavLink>
               <NavLink to="/sites">Sites</NavLink>
+              <NavLink to="/assets">Assets</NavLink>
             </nav>
             <span className="spacer" />
             <div className="user">
@@ -118,6 +121,9 @@ export function App() {
           <Route path="/sites" element={page(<SiteList />)} />
           <Route path="/customers/:customerId/sites/new" element={page(<SiteForm />)} />
           <Route path="/customers/:customerId/sites/:siteId/edit" element={page(<SiteForm />)} />
+          <Route path="/assets" element={page(<AssetList />)} />
+          <Route path="/customers/:customerId/assets/new" element={page(<AssetForm />)} />
+          <Route path="/customers/:customerId/assets/:assetId/edit" element={page(<AssetForm />)} />
           <Route path="*" element={<Navigate to="/customers" replace />} />
         </Routes>
       </Layout>

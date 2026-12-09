@@ -109,6 +109,7 @@ export function CustomerDetail() {
                 <th>City</th>
                 <th>Zone</th>
                 <th>Site contact</th>
+                <th className="num">Assets</th>
                 <th>Status</th>
                 <th>
                   <span className="sr-only">Actions</span>
@@ -118,7 +119,7 @@ export function CustomerDetail() {
             <tbody>
               {sites.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="empty">
+                  <td colSpan={8} className="empty">
                     No sites yet. Add the customer's locations so service calls and engineer visits can be planned.
                   </td>
                 </tr>
@@ -130,11 +131,19 @@ export function CustomerDetail() {
                   <td>{s.city}</td>
                   <td>{s.zone}</td>
                   <td>{s.contactName || '—'}</td>
+                  <td className="num">
+                    <Link to={`/assets?siteId=${s.id}`}>{s.assetsCount ?? 0}</Link>
+                  </td>
                   <td>
                     <span className={`badge${s.status === 'Inactive' ? ' badge-grey' : ''}`}>{s.status}</span>
                   </td>
                   <td className="actions">
                     <div className="row-actions">
+                      {s.status === 'Active' && (
+                        <Link to={`/customers/${customer.id}/assets/new?siteId=${s.id}`} className="link">
+                          Add asset
+                        </Link>
+                      )}
                       <Link to={`/customers/${customer.id}/sites/${s.id}/edit`} className="link">
                         Edit
                       </Link>
