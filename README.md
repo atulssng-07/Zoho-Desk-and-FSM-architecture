@@ -45,6 +45,15 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - Passwords are stored as bcrypt hashes. A wrong username and a wrong password get the same answer.
 - Every change must carry the `X-Requested-With: HelpDeskPro` header, which another website cannot send, so cross-site requests are blocked.
 
+## See it running from GitHub (Codespaces)
+
+1. On this repo's GitHub page: **Code → Codespaces → Create codespace on main**.
+2. Wait 3–5 minutes for the first setup (it installs, builds and loads demo data).
+3. A browser tab opens on port 3000. If not: **Ports** tab → port 3000 → globe icon.
+4. Log in with **demo / demo-pass-123**.
+
+To start it again later: GitHub → your avatar → **Your codespaces** → open it. Run tests inside it with `npm test`.
+
 ## Install on the office server (Docker)
 
 Needs Docker with the compose plugin.
