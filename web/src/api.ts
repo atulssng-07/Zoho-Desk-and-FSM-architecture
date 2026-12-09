@@ -105,7 +105,12 @@ export type Site = {
 
 export type SiteList = { items: SiteRow[]; page: number; pageSize: number; total: number; pages: number };
 
-export type CustomerDetailData = { customer: Customer; contacts: Contact[]; sites: SiteRow[] };
+export type CustomerDetailData = {
+  customer: Customer;
+  contacts: Contact[];
+  sites: SiteRow[];
+  counts: { contacts: number; sites: number; assets: number; amc: number };
+};
 
 export type Meta = {
   states: string[];
@@ -113,8 +118,46 @@ export type Meta = {
   geofenceDefault: number;
   assetCategories: string[];
   assetStatuses: string[];
+  amcContractTypes: string[];
   today: string;
 };
+
+export type AmcStatus = 'Draft' | 'Upcoming' | 'Active' | 'Expiring' | 'Expired' | 'Renewed';
+
+export type AmcRow = {
+  id: number;
+  contractNo: string;
+  contractType: string;
+  startDate: string;
+  endDate: string;
+  contractValue: number;
+  categories: string[];
+  pmVisitsPerYear: number;
+  partsCovered: boolean;
+  status: AmcStatus;
+  daysLeft: number;
+  siteNames: string[];
+  assetsCount: number;
+};
+
+export type AmcDetail = AmcRow & {
+  customerId: number;
+  erpnextSo: string;
+  renewalAlertDays: number;
+  notes: string;
+  isDraft: boolean;
+  renewedFromId: number | null;
+  renewedById: number | null;
+  renewedFromNo: string | null;
+  renewedByNo: string | null;
+  siteIds: number[];
+  sites: { id: number; siteCode: string; siteName: string; status: string }[];
+  assets: { id: number; assetCode: string; category: string; brand: string; modelNo: string; serialNo: string; status: string; siteName: string }[];
+};
+
+export type AmcOption = { id: number; contractNo: string; status: AmcStatus; startDate: string; endDate: string; categories: string[]; siteIds: number[] };
+
+export const formatMoney = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 export type WarrantyStatus = 'In warranty' | 'Expired' | null;
 
@@ -136,6 +179,8 @@ export type AssetRow = {
   siteCode: string;
   siteName: string;
   parentCode: string | null;
+  amcId: number | null;
+  amcNo: string | null;
 };
 
 export type AssetList = { items: AssetRow[]; page: number; pageSize: number; total: number; pages: number };
@@ -162,6 +207,8 @@ export type Asset = {
   warrantyStatus: WarrantyStatus;
   parent: AssetBrief | null;
   children: AssetBrief[];
+  amcId: number | null;
+  amcNo: string | null;
 };
 
 export const formatDate = (iso: string | null) =>

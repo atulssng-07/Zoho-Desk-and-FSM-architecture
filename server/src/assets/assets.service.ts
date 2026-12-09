@@ -20,9 +20,10 @@ import { alias } from 'drizzle-orm/pg-core';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { ASSET_CATEGORIES, ASSET_STATUSES, assets, customers, sites, type Asset } from '../db/schema.js';
+import { ASSET_CATEGORIES, ASSET_STATUSES, amcContracts, assets, customers, sites, type Asset } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { getCustomer } from '../customers/customers.service.js';
+import { checkAmcForAsset } from '../amc/amc.service.js';
 
 export type WarrantyStatus = 'In warranty' | 'Expired' | null;
 
@@ -47,6 +48,8 @@ export type AssetListQuery = {
   category?: string;
   status?: string;
   warranty?: 'in' | 'expired' | 'none';
+  amcId?: number;
+  amc?: 'yes' | 'no';
   page: number;
   pageSize: number;
 };
@@ -72,6 +75,9 @@ export async function listAssets(db: Db, query: AssetListQuery, today: string) {
   if (query.warranty === 'in') conditions.push(sql`${assets.warrantyEnd} >= ${today}::date`);
   if (query.warranty === 'expired') conditions.push(sql`${assets.warrantyEnd} < ${today}::date`);
   if (query.warranty === 'none') conditions.push(isNull(assets.warrantyEnd));
+  if (query.amcId) conditions.push(eq(assets.amcId, query.amcId));
+  if (query.amc === 'yes') conditions.push(sql`${assets.amcId} is not null`);
+  if (query.amc === 'no') conditions.push(isNull(assets.amcId));
   const where = and(...conditions);
 
   const base = () =>
@@ -93,11 +99,14 @@ export async function listAssets(db: Db, query: AssetListQuery, today: string) {
         siteCode: sites.siteCode,
         siteName: sites.siteName,
         parentCode: parent.assetCode,
+        amcId: assets.amcId,
+        amcNo: amcContracts.contractNo,
       })
       .from(assets)
       .innerJoin(sites, eq(sites.id, assets.siteId))
       .innerJoin(customers, eq(customers.id, assets.customerId))
-      .leftJoin(parent, eq(parent.id, assets.parentAssetId));
+      .leftJoin(parent, eq(parent.id, assets.parentAssetId))
+      .leftJoin(amcContracts, eq(amcContracts.id, assets.amcId));
 
   const [{ total } = { total: 0 }] = await db
     .select({ total: count() })
@@ -146,7 +155,10 @@ export async function getAssetDetail(db: Db, customerId: number, id: number, tod
     .from(assets)
     .where(and(eq(assets.parentAssetId, id), isNull(assets.deletedAt)))
     .orderBy(asc(assets.assetCode));
-  return { ...asset, warrantyStatus: warrantyStatus(asset.warrantyEnd, today), parent: parent ?? null, children };
+  const [amc] = asset.amcId
+    ? await db.select({ contractNo: amcContracts.contractNo }).from(amcContracts).where(eq(amcContracts.id, asset.amcId))
+    : [];
+  return { ...asset, warrantyStatus: warrantyStatus(asset.warrantyEnd, today), parent: parent ?? null, children, amcNo: amc?.contractNo ?? null };
 }
 
 async function childCount(db: Db, id: number): Promise<number> {
@@ -173,6 +185,7 @@ const inputSchema = z.object({
   erpnextSo: z.string().default(''),
   warrantyEnd: z.string().nullable().default(''),
   status: z.string().default('Active'),
+  amcId: z.union([z.number(), z.string()]).nullable().optional(),
 });
 
 const toId = (v: unknown): number | null => {
@@ -281,10 +294,21 @@ async function validate(db: Db, customerId: number, raw: unknown, today: string,
     }
   }
 
+  // AMC contract: must cover this site and category
+  const amcId = toId(i.amcId);
+  if (amcId !== null) {
+    if (Number.isNaN(amcId)) f.amcId = 'Choose an AMC contract from the list.';
+    else if (site && !f.siteId && !f.category) {
+      const problem = await checkAmcForAsset(db, customerId, amcId, site.id, i.category, today, current?.amcId);
+      if (problem) f.amcId = problem;
+    }
+  }
+
   if (Object.keys(f).length) throw invalid(f);
 
   return {
     siteId: site!.id,
+    amcId,
     category: i.category as Asset['category'],
     erpnextItemCode,
     brand,

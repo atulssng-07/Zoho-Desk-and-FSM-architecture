@@ -15,7 +15,7 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate assets, sites, contacts, customers, zones, sync_logs, users restart identity cascade');
+  await pool.query('truncate amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users restart identity cascade');
   await pool.query('alter sequence site_code_seq restart with 1');
   await pool.query('alter sequence asset_code_seq restart with 1');
   await pool.query(

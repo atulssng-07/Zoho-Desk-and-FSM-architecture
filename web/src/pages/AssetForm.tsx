@@ -1,7 +1,7 @@
 /** 1.4 Asset: add or edit, inside its customer. ?siteId= preselects the site. */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { api, ApiError, formatDate, getMeta, type Asset, type AssetBrief, type CustomerDetailData, type Meta } from '../api';
+import { api, ApiError, formatDate, getMeta, type AmcOption, type Asset, type AssetBrief, type CustomerDetailData, type Meta } from '../api';
 import { useGoWithFlash } from '../App';
 import { WarrantyBadge } from './AssetList';
 
@@ -19,11 +19,12 @@ type Form = {
   erpnextSo: string;
   warrantyEnd: string;
   status: string;
+  amcId: string;
 };
 
 const EMPTY: Form = {
   siteId: '', category: '', erpnextItemCode: '', brand: '', modelNo: '', serialNo: '', locationDetail: '',
-  parentAssetId: '', ipAddress: '', installedOn: '', erpnextSo: '', warrantyEnd: '', status: 'Active',
+  parentAssetId: '', ipAddress: '', installedOn: '', erpnextSo: '', warrantyEnd: '', status: 'Active', amcId: '',
 };
 
 export function AssetForm() {
@@ -31,12 +32,13 @@ export function AssetForm() {
   const [search] = useSearchParams();
   const editing = !!assetId;
   const go = useGoWithFlash();
-  const detailUrl = `/customers/${customerId}`;
+  const detailUrl = `/customers/${customerId}/assets`;
 
   const [detail, setDetail] = useState<CustomerDetailData | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [asset, setAsset] = useState<Asset | null>(null);
   const [siteAssets, setSiteAssets] = useState<AssetBrief[]>([]);
+  const [amcOptions, setAmcOptions] = useState<AmcOption[]>([]);
   const [form, setForm] = useState<Form>({ ...EMPTY, siteId: search.get('siteId') ?? '' });
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
@@ -46,11 +48,13 @@ export function AssetForm() {
     Promise.all([
       api<CustomerDetailData>('GET', `/customers/${customerId}`),
       getMeta(),
+      api<AmcOption[]>('GET', `/customers/${customerId}/amc-options`),
       editing ? api<Asset>('GET', `/customers/${customerId}/assets/${assetId}`) : Promise.resolve(null),
     ])
-      .then(([d, m, a]) => {
+      .then(([d, m, amcs, a]) => {
         setDetail(d);
         setMeta(m);
+        setAmcOptions(amcs);
         if (a) {
           setAsset(a);
           setForm({
@@ -58,6 +62,7 @@ export function AssetForm() {
             modelNo: a.modelNo, serialNo: a.serialNo, locationDetail: a.locationDetail,
             parentAssetId: a.parentAssetId ? String(a.parentAssetId) : '', ipAddress: a.ipAddress,
             installedOn: a.installedOn ?? '', erpnextSo: a.erpnextSo, warrantyEnd: a.warrantyEnd ?? '', status: a.status,
+            amcId: a.amcId ? String(a.amcId) : '',
           });
         }
       })
@@ -85,6 +90,7 @@ export function AssetForm() {
       ...form,
       siteId: form.siteId ? Number(form.siteId) : null,
       parentAssetId: form.parentAssetId ? Number(form.parentAssetId) : null,
+      amcId: form.amcId ? Number(form.amcId) : null,
     };
     try {
       if (editing) await api('PUT', `/customers/${customerId}/assets/${assetId}`, body);
@@ -138,22 +144,19 @@ export function AssetForm() {
   const liveWarranty = form.warrantyEnd && meta ? (form.warrantyEnd >= meta.today ? 'In warranty' : 'Expired') : null;
   const sites = detail?.sites.filter((s) => s.status === 'Active' || String(s.id) === String(asset?.siteId ?? '')) ?? [];
   const parentChoices = siteAssets.filter((a) => String(a.id) !== assetId);
+  // Contracts covering the chosen site + category and in force (or the asset's current one)
+  const inForce = (status: string) => status === 'Active' || status === 'Expiring' || status === 'Upcoming';
+  const amcChoices = amcOptions.filter(
+    (c) =>
+      String(c.id) === String(asset?.amcId ?? '') ||
+      (inForce(c.status) && c.siteIds.includes(Number(form.siteId)) && c.categories.includes(form.category)),
+  );
 
   return (
     <>
-      <p>
-        <Link to={detailUrl} className="link">
-          ← {detail?.customer.customerName ?? 'Customer'}
-        </Link>
-      </p>
       <div className="page-head">
         <div>
-          <h1>{editing ? `Asset ${asset?.assetCode ?? ''}` : 'Add asset'}</h1>
-          {detail && (
-            <p className="muted">
-              Customer: <strong>{detail.customer.customerName}</strong> ({detail.customer.erpnextId})
-            </p>
-          )}
+          <h2 className="section-title">{editing ? `Asset ${asset?.assetCode ?? ''}` : 'Add asset'}</h2>
         </div>
         {editing && asset && (
           <button type="button" className="link-btn text-error" onClick={remove}>
@@ -278,7 +281,25 @@ export function AssetForm() {
           </div>
         </div>
 
-        <p className="hint">AMC Contract link arrives with module 1.5.</p>
+        <div className="field">
+          <label htmlFor="amcId">AMC Contract</label>
+          <select value={form.amcId} onChange={(e) => set('amcId', e.target.value)} disabled={!form.siteId || !form.category} {...a11y('amcId')}>
+            <option value="">— Not under AMC —</option>
+            {amcChoices.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.contractNo} · {formatDate(c.startDate)} – {formatDate(c.endDate)} · {c.status}
+              </option>
+            ))}
+          </select>
+          <p className="hint">
+            {!form.siteId || !form.category
+              ? 'Choose the site and category first.'
+              : amcChoices.length
+                ? 'Only contracts covering this site and category are listed.'
+                : 'No contract in force covers this site and category.'}
+          </p>
+          {err('amcId')}
+        </div>
 
         <div className="form-actions">
           <button type="submit" className="btn" disabled={busy || !detail}>

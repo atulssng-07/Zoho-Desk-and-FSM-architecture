@@ -10,7 +10,8 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.js';
 import { writeContact } from '../customers/contacts.service.js';
 import { createDatabase } from '../db/client.js';
-import { assets, contacts, customers, sites, zones } from '../db/schema.js';
+import { amcContractSites, amcContracts, assets, contacts, customers, sites, zones } from '../db/schema.js';
+import { todayIn } from '../assets/assets.service.js';
 
 type DemoContact = [name: string, designation: string, mobile: string, email: string, primary: boolean, fromErpnext: boolean];
 const DEMO: [string, string, string, string, string, 'Active' | 'Blocked', DemoContact[]][] = [
@@ -60,14 +61,20 @@ try {
 
     if (values.remove) {
       if (demoIds.length) {
-        await tx.update(assets).set({ parentAssetId: null }).where(inArray(assets.customerId, demoIds));
+        await tx.update(assets).set({ parentAssetId: null, amcId: null }).where(inArray(assets.customerId, demoIds));
+        const demoAmc = (await tx.select({ id: amcContracts.id }).from(amcContracts).where(inArray(amcContracts.customerId, demoIds))).map((c) => c.id);
+        if (demoAmc.length) {
+          await tx.update(amcContracts).set({ renewedById: null, renewedFromId: null }).where(inArray(amcContracts.id, demoAmc));
+          await tx.delete(amcContractSites).where(inArray(amcContractSites.contractId, demoAmc));
+          await tx.delete(amcContracts).where(inArray(amcContracts.id, demoAmc));
+        }
         await tx.delete(assets).where(inArray(assets.customerId, demoIds));
         await tx.update(contacts).set({ siteId: null }).where(inArray(contacts.customerId, demoIds));
         await tx.delete(sites).where(inArray(sites.customerId, demoIds));
         await tx.delete(contacts).where(inArray(contacts.customerId, demoIds));
         await tx.delete(customers).where(inArray(customers.id, demoIds));
       }
-      console.log(`Removed ${demoIds.length} demo customers with their sites and assets.`);
+      console.log(`Removed ${demoIds.length} demo customers with their sites, assets and AMC contracts.`);
       return;
     }
 
@@ -142,7 +149,37 @@ try {
       assetIds.set(a.key, saved!.id);
     }
 
-    console.log(`Loaded ${DEMO.length} demo customers, ${DEMO_SITES.length} sites and ${DEMO_ASSETS.length} assets. Remove with: npm run demo-data -- --remove`);
+    // AMC contracts, dated around today: one active, one expiring soon, one expired
+    const today = todayIn();
+    const day = (n: number) => new Date(Date.parse(today) + n * 86_400_000).toISOString().slice(0, 10);
+    // Exactly one year: start -> start + 1 year - 1 day, and back
+    const yearAfter = (start: string) => { const d = new Date(`${start}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + 1); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+    const yearBefore = (end: string) => { const d = new Date(`${end}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() - 1); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+    const DEMO_AMC = [
+      { no: 'AMC-DEMO-001', customer: 'DEMO-0001', type: 'Comprehensive' as const, start: day(-90), end: yearAfter(day(-90)), value: 185000, categories: ['CCTV', 'Network'], sites: ['Main Campus', 'Hostel Block'], pm: 4, parts: true },
+      { no: 'AMC-DEMO-002', customer: 'DEMO-0002', type: 'Non-comprehensive' as const, start: yearBefore(day(20)), end: day(20), value: 48000, categories: ['Fire Alarm'], sites: ['Academic Block'], pm: 2, parts: false },
+      { no: 'AMC-DEMO-003', customer: 'DEMO-0003', type: 'Labour only' as const, start: yearBefore(day(-36)), end: day(-36), value: 30000, categories: ['AV'], sites: ['Hotel Building'], pm: 2, parts: false },
+    ];
+    for (const a of DEMO_AMC) {
+      const [customer] = await tx.select({ id: customers.id }).from(customers).where(eq(customers.erpnextId, a.customer)).limit(1);
+      const siteRows = await tx.select({ id: sites.id }).from(sites).where(and(eq(sites.customerId, customer!.id), inArray(sites.siteName, a.sites)));
+      const values = {
+        customerId: customer!.id, contractType: a.type, startDate: a.start, endDate: a.end, contractValue: a.value,
+        categories: a.categories, pmVisitsPerYear: a.pm, partsCovered: a.parts, isDraft: false, deletedAt: null,
+      };
+      const [existing] = await tx.select({ id: amcContracts.id }).from(amcContracts).where(eq(amcContracts.contractNo, a.no)).limit(1);
+      const [c] = existing
+        ? await tx.update(amcContracts).set(values).where(eq(amcContracts.id, existing.id)).returning({ id: amcContracts.id })
+        : await tx.insert(amcContracts).values({ ...values, contractNo: a.no }).returning({ id: amcContracts.id });
+      await tx.delete(amcContractSites).where(eq(amcContractSites.contractId, c!.id));
+      await tx.insert(amcContractSites).values(siteRows.map((s) => ({ contractId: c!.id, siteId: s.id })));
+      await tx
+        .update(assets)
+        .set({ amcId: c!.id })
+        .where(and(eq(assets.customerId, customer!.id), inArray(assets.siteId, siteRows.map((s) => s.id)), inArray(assets.category, a.categories as ('CCTV' | 'Network' | 'Fire Alarm' | 'AV')[])));
+    }
+
+    console.log(`Loaded ${DEMO.length} demo customers, ${DEMO_SITES.length} sites, ${DEMO_ASSETS.length} assets and ${DEMO_AMC.length} AMC contracts. Remove with: npm run demo-data -- --remove`);
   });
 } finally {
   await pool.end();

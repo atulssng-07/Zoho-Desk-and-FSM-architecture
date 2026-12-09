@@ -3,7 +3,7 @@
  */
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { contacts, customers, type CustomerStatus } from '../db/schema.js';
+import { amcContracts, assets, contacts, customers, type CustomerStatus } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { assetCountsBySite } from '../assets/assets.service.js';
 import { sitesOfCustomer } from '../sites/sites.service.js';
@@ -91,5 +91,18 @@ export async function getCustomerWithContacts(db: Db, id: number) {
     .orderBy(desc(contacts.isPrimary), asc(contacts.contactName), asc(contacts.id));
   const siteRows = await sitesOfCustomer(db, id);
   const counts = await assetCountsBySite(db, siteRows.map((s) => s.id));
-  return { customer, contacts: rows, sites: siteRows.map((s) => ({ ...s, assetsCount: counts.get(s.id) ?? 0 })) };
+  const [{ assetsTotal } = { assetsTotal: 0 }] = await db
+    .select({ assetsTotal: count() })
+    .from(assets)
+    .where(and(eq(assets.customerId, id), isNull(assets.deletedAt)));
+  const [{ amcTotal } = { amcTotal: 0 }] = await db
+    .select({ amcTotal: count() })
+    .from(amcContracts)
+    .where(and(eq(amcContracts.customerId, id), isNull(amcContracts.deletedAt)));
+  return {
+    customer,
+    contacts: rows,
+    sites: siteRows.map((s) => ({ ...s, assetsCount: counts.get(s.id) ?? 0 })),
+    counts: { contacts: rows.length, sites: siteRows.length, assets: assetsTotal, amc: amcTotal },
+  };
 }

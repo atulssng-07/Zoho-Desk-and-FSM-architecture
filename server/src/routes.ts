@@ -5,8 +5,18 @@ import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
-import { ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, SITE_STATUSES } from './db/schema.js';
+import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, SITE_STATUSES } from './db/schema.js';
 import { assetsOfSite, createAsset, getAssetDetail, listAssets, removeAsset, todayIn, updateAsset } from './assets/assets.service.js';
+import {
+  contractsForAsset,
+  createContract,
+  getContractDetail,
+  linkMatchingAssets,
+  listContracts,
+  removeContract,
+  renewContract,
+  updateContract,
+} from './amc/amc.service.js';
 import type { FetchFn } from './erpnext/client.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
@@ -46,6 +56,8 @@ const assetListSchema = z.object({
   category: z.enum(ASSET_CATEGORIES).optional().or(z.literal('').transform(() => undefined)),
   status: z.enum(ASSET_STATUSES).optional().or(z.literal('').transform(() => undefined)),
   warranty: z.enum(['in', 'expired', 'none']).optional().or(z.literal('').transform(() => undefined)),
+  amcId: optionalId,
+  amc: z.enum(['yes', 'no']).optional().or(z.literal('').transform(() => undefined)),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
 });
 
@@ -142,6 +154,7 @@ export function apiRoutes(
       geofenceDefault: GEOFENCE_DEFAULT,
       assetCategories: ASSET_CATEGORIES,
       assetStatuses: ASSET_STATUSES,
+      amcContractTypes: AMC_CONTRACT_TYPES,
       today: todayIn(config.timezone),
     });
   });
@@ -174,6 +187,45 @@ export function apiRoutes(
   api.delete('/customers/:customerId/assets/:assetId', async (req, res) => {
     await removeAsset(db, id(req, 'customerId', 'Customer'), id(req, 'assetId', 'Asset'), req.user!.id);
     res.status(204).end();
+  });
+
+  // 1.5 AMC Contract: always inside its customer
+  const amcBase = '/customers/:customerId/amc';
+  const cid = (req: Request) => id(req, 'customerId', 'Customer');
+  const amcId = (req: Request) => id(req, 'amcId', 'AMC contract');
+
+  api.get(amcBase, async (req, res) => {
+    res.json(await listContracts(db, cid(req), today()));
+  });
+
+  // Contracts an asset can be linked to (in force, with their sites and categories)
+  api.get('/customers/:customerId/amc-options', async (req, res) => {
+    res.json(await contractsForAsset(db, cid(req), today()));
+  });
+
+  api.get(`${amcBase}/:amcId`, async (req, res) => {
+    res.json(await getContractDetail(db, cid(req), amcId(req), today()));
+  });
+
+  api.post(amcBase, async (req, res) => {
+    res.status(201).json(await createContract(db, cid(req), req.body, req.user!.id, today()));
+  });
+
+  api.put(`${amcBase}/:amcId`, async (req, res) => {
+    res.json(await updateContract(db, cid(req), amcId(req), req.body, req.user!.id, today()));
+  });
+
+  api.delete(`${amcBase}/:amcId`, async (req, res) => {
+    await removeContract(db, cid(req), amcId(req), req.user!.id);
+    res.status(204).end();
+  });
+
+  api.post(`${amcBase}/:amcId/renew`, async (req, res) => {
+    res.status(201).json(await renewContract(db, cid(req), amcId(req), req.user!.id, today()));
+  });
+
+  api.post(`${amcBase}/:amcId/link-assets`, async (req, res) => {
+    res.json(await linkMatchingAssets(db, cid(req), amcId(req), req.user!.id, today()));
   });
 
   // Zones: a saved list any logged-in user can add to

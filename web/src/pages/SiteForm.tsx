@@ -34,7 +34,7 @@ export function SiteForm() {
   const { customerId, siteId } = useParams();
   const editing = !!siteId;
   const go = useGoWithFlash();
-  const detailUrl = `/customers/${customerId}`;
+  const detailUrl = `/customers/${customerId}/sites`;
 
   const [detail, setDetail] = useState<CustomerDetailData | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -141,17 +141,7 @@ export function SiteForm() {
 
   return (
     <>
-      <p>
-        <Link to={detailUrl} className="link">
-          ← {detail?.customer.customerName ?? 'Customer'}
-        </Link>
-      </p>
-      <h1>{editing ? `Edit site ${siteCode}` : 'Add site'}</h1>
-      {detail && (
-        <p className="muted">
-          Customer: <strong>{detail.customer.customerName}</strong> ({detail.customer.erpnextId})
-        </p>
-      )}
+      <h2 className="section-title">{editing ? `Edit site ${siteCode}` : 'Add site'}</h2>
 
       {error && (
         <div className="alert alert-error" role="alert" style={{ marginTop: 16 }}>

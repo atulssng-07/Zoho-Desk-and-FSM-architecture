@@ -15,6 +15,9 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | 1.3 | Site (child of Customer) | `sites` | Added and edited here |
 | – | Zone | `zones` | Saved list; users add zones from the site form |
 | 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
+| 1.5 | AMC Contract | `amc_contracts`, `amc_contract_sites` | Added and edited here |
+
+**Everything is organised by customer.** Open a customer to see tabs: **Details & Contacts**, **Sites**, **Assets**, **AMC Contracts**, each showing only that customer's records. "All Sites" and "All Assets" in the top menu search across every customer.
 | – | Login users | `users` | Username + password (roles come with module 1.13) |
 | – | Sync log | `sync_logs` | One row per ERPNext sync run |
 
@@ -56,7 +59,18 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - Warranty status (In warranty / Expired) is worked out from warranty end and today's date in India.
 - An asset with child assets can't move site or be removed. A site with assets can't be removed.
 - Assets page: search code, serial, brand, model, IP, location; filter by category, status, warranty, site.
-- `amc_id` column is ready; it links to AMC Contract in module 1.5.
+- AMC Contract: only contracts in force that cover the asset's site and category can be chosen. An asset keeps its contract after it expires.
+
+**AMC Contract** (inside the customer → AMC Contracts tab)
+- Number `AMC-2026-001`, `AMC-2026-002`… restarting each year, never reused, safe when two people save at once.
+- Fields: contract type (Comprehensive / Non-comprehensive / Labour only), start and end date, value (₹ excl. GST), sites covered, categories covered, PM visits per year, parts covered, ERPNext SO, renewal alert days, notes.
+- Status is worked out, never typed: **Draft**, **Upcoming**, **Active**, **Expiring** (within renewal-alert days of the end), **Expired**, **Renewed**. Days left shown.
+- Checks: at least one site and category; end on or after start, at most 5 years; Labour only can't cover parts; two contracts in force can't cover the same site + category for overlapping dates (the message names the other contract).
+- Save as **Draft** or **Save & make active**. A contract in force can't go back to Draft; only Drafts can be removed.
+- **Renew** makes a Draft copy starting the day after the old one ends. When it's made active, the old one becomes Renewed and its assets move to the new one.
+- **Link matching assets** links every in-use asset at the covered sites, in the covered categories, that has no AMC yet.
+- Sites or categories can't be removed from a contract while linked assets need them.
+- `sla_policy_id` is ready for module 1.8; signed-contract upload comes with module 1.12 (Attachments).
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -142,7 +156,7 @@ createdb helpdesk_test        # once
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/helpdesk_test npm test
 ```
 
-98 tests cover login, the customer screens' API, every contact, site, zone and asset rule, and the sync, with a fake ERPNext. They run on a real PostgreSQL database, rebuilt from the migrations before every run. They refuse to run on any database whose name doesn't end in `_test`, so real data is never touched.
+119 tests cover login, the customer screens' API, every contact, site, zone, asset and AMC rule, and the sync, with a fake ERPNext. They run on a real PostgreSQL database, rebuilt from the migrations before every run. They refuse to run on any database whose name doesn't end in `_test`, so real data is never touched.
 
 `npm run typecheck` checks all TypeScript.
 
@@ -157,13 +171,14 @@ server/src/
   sites/                 1.3 Site: rules, queries, states
   zones/                 saved zone list
   assets/                1.4 Asset: rules, queries, warranty
+  amc/                   1.5 AMC Contract: rules, status, renewal
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
   scripts/               migrate, create-user, demo-data, sync-erpnext
 server/tests/            Vitest + Supertest
 drizzle/                 SQL migrations (generated, committed)
-web/src/                 React screens (Vite)
+web/src/                 React screens (Vite); web/src/pages/customer/ = the customer tabs
 ```
 
 ## API
@@ -174,7 +189,7 @@ web/src/                 React screens (Vite)
 | POST | `/api/auth/logout` | |
 | GET | `/api/auth/me` | logged-in user |
 | GET | `/api/customers?q=&status=&page=` | list, 25 per page |
-| GET | `/api/customers/:id` | customer + contacts + sites |
+| GET | `/api/customers/:id` | customer + contacts + sites + counts for the tabs |
 | POST | `/api/customers/:id/contacts` | add contact (422 with `fields` on errors) |
 | PUT | `/api/customers/:id/contacts/:contactId` | edit contact (409 if from ERPNext) |
 | DELETE | `/api/customers/:id/contacts/:contactId` | remove (soft delete) |
@@ -192,11 +207,19 @@ web/src/                 React screens (Vite)
 | PUT | `/api/customers/:id/assets/:assetId` | edit asset |
 | DELETE | `/api/customers/:id/assets/:assetId` | remove (soft delete; 409 if child assets) |
 | GET | `/api/customers/:id/sites/:siteId/assets` | a site's assets (parent choices) |
-| GET | `/api/meta` | states, statuses, asset categories, today's date |
+| GET | `/api/customers/:id/amc` | the customer's AMC contracts with status |
+| GET | `/api/customers/:id/amc/:amcId` | one contract + sites + covered assets |
+| POST | `/api/customers/:id/amc` | add contract (`isDraft` true/false) |
+| PUT | `/api/customers/:id/amc/:amcId` | edit / make active |
+| DELETE | `/api/customers/:id/amc/:amcId` | remove (Drafts only) |
+| POST | `/api/customers/:id/amc/:amcId/renew` | create the Draft renewal |
+| POST | `/api/customers/:id/amc/:amcId/link-assets` | link matching unlinked assets |
+| GET | `/api/customers/:id/amc-options` | contracts an asset can be linked to |
+| GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
 | GET | `/api/health` | open; checks the database |
 
 ## Next
 
-- Module 1.5 AMC Contract (links to assets via `amc_id`).
+- Module 1.6 Engineer and Skill.

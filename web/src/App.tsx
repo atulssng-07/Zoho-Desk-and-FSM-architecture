@@ -4,7 +4,12 @@ import { api, type User } from './api';
 import { AssetForm } from './pages/AssetForm';
 import { AssetList } from './pages/AssetList';
 import { ContactForm } from './pages/ContactForm';
-import { CustomerDetail } from './pages/CustomerDetail';
+import { AmcForm } from './pages/customer/AmcForm';
+import { CustomerAmc } from './pages/customer/CustomerAmc';
+import { CustomerAssets } from './pages/customer/CustomerAssets';
+import { CustomerLayout } from './pages/customer/CustomerLayout';
+import { CustomerOverview } from './pages/customer/CustomerOverview';
+import { CustomerSites } from './pages/customer/CustomerSites';
 import { CustomerList } from './pages/CustomerList';
 import { Login } from './pages/Login';
 import { SiteForm } from './pages/SiteForm';
@@ -61,8 +66,8 @@ function Layout({ children }: { children: ReactNode }) {
               <NavLink to="/customers" end={false}>
                 Customers
               </NavLink>
-              <NavLink to="/sites">Sites</NavLink>
-              <NavLink to="/assets">Assets</NavLink>
+              <NavLink to="/sites">All Sites</NavLink>
+              <NavLink to="/assets">All Assets</NavLink>
             </nav>
             <span className="spacer" />
             <div className="user">
@@ -115,15 +120,22 @@ export function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/customers" element={page(<CustomerList />)} />
-          <Route path="/customers/:customerId" element={page(<CustomerDetail />)} />
-          <Route path="/customers/:customerId/contacts/new" element={page(<ContactForm />)} />
-          <Route path="/customers/:customerId/contacts/:contactId/edit" element={page(<ContactForm />)} />
+          <Route path="/customers/:customerId" element={page(<CustomerLayout />)}>
+            <Route index element={<CustomerOverview />} />
+            <Route path="contacts/new" element={<ContactForm />} />
+            <Route path="contacts/:contactId/edit" element={<ContactForm />} />
+            <Route path="sites" element={<CustomerSites />} />
+            <Route path="sites/new" element={<SiteForm />} />
+            <Route path="sites/:siteId/edit" element={<SiteForm />} />
+            <Route path="assets" element={<CustomerAssets />} />
+            <Route path="assets/new" element={<AssetForm />} />
+            <Route path="assets/:assetId/edit" element={<AssetForm />} />
+            <Route path="amc" element={<CustomerAmc />} />
+            <Route path="amc/new" element={<AmcForm />} />
+            <Route path="amc/:amcId" element={<AmcForm />} />
+          </Route>
           <Route path="/sites" element={page(<SiteList />)} />
-          <Route path="/customers/:customerId/sites/new" element={page(<SiteForm />)} />
-          <Route path="/customers/:customerId/sites/:siteId/edit" element={page(<SiteForm />)} />
           <Route path="/assets" element={page(<AssetList />)} />
-          <Route path="/customers/:customerId/assets/new" element={page(<AssetForm />)} />
-          <Route path="/customers/:customerId/assets/:assetId/edit" element={page(<AssetForm />)} />
           <Route path="*" element={<Navigate to="/customers" replace />} />
         </Routes>
       </Layout>

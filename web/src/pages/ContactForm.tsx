@@ -88,17 +88,7 @@ export function ContactForm() {
 
   return (
     <>
-      <p>
-        <Link to={detailUrl} className="link">
-          ← {customer?.customerName ?? 'Customer'}
-        </Link>
-      </p>
-      <h1>{editing ? 'Edit contact' : 'Add contact'}</h1>
-      {customer && (
-        <p className="muted">
-          Customer: <strong>{customer.customerName}</strong> ({customer.erpnextId})
-        </p>
-      )}
+      <h2 className="section-title">{editing ? 'Edit contact' : 'Add contact'}</h2>
 
       {error && (
         <div className="alert alert-error" role="alert" style={{ marginTop: 16 }}>

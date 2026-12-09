@@ -36,6 +36,13 @@
       "when": 1796802999556,
       "tag": "0004_assets",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796806245273,
+      "tag": "0005_amc_contracts",
+      "breakpoints": true
     }
   ]
 }

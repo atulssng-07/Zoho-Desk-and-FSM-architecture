@@ -13,6 +13,7 @@ import {
   boolean,
   check,
   date,
+  primaryKey,
   index,
   integer,
   numeric,
@@ -211,8 +212,8 @@ export const assets = pgTable(
     installedOn: date('installed_on', { mode: 'string' }),
     erpnextSo: varchar('erpnext_so', { length: 140 }).notNull().default(''),
     warrantyEnd: date('warranty_end', { mode: 'string' }),
-    // Becomes a link to AMC Contract when module 1.5 is built
-    amcId: bigint('amc_id', { mode: 'number' }),
+    // The AMC contract covering this asset (module 1.5)
+    amcId: bigint('amc_id', { mode: 'number' }).references((): AnyPgColumn => amcContracts.id, { onDelete: 'restrict' }),
     status: varchar('status', { length: 20 }).$type<AssetStatus>().notNull().default('Active'),
     ...audit,
   },
@@ -222,6 +223,7 @@ export const assets = pgTable(
     index('assets_parent_idx').on(t.parentAssetId),
     index('assets_category_idx').on(t.category),
     index('assets_ip_idx').on(t.ipAddress),
+    index('assets_amc_idx').on(t.amcId),
     // The same serial number of the same brand cannot be registered twice
     uniqueIndex('assets_serial_per_brand')
       .on(sql`lower(${t.brand})`, sql`lower(${t.serialNo})`)
@@ -234,6 +236,72 @@ export const assets = pgTable(
     check('assets_warranty_after_install', sql`${t.warrantyEnd} is null or ${t.installedOn} is null or ${t.warrantyEnd} >= ${t.installedOn}`),
     check('assets_not_own_parent', sql`${t.parentAssetId} is null or ${t.parentAssetId} <> ${t.id}`),
   ],
+);
+
+/** Running numbers for document codes that restart each year (e.g. AMC-2026-001). */
+export const docCounters = pgTable('doc_counters', {
+  key: varchar('key', { length: 40 }).primaryKey(),
+  last: integer('last').notNull(),
+});
+
+export const AMC_CONTRACT_TYPES = ['Comprehensive', 'Non-comprehensive', 'Labour only'] as const;
+export type AmcContractType = (typeof AMC_CONTRACT_TYPES)[number];
+
+/** 1.5 AMC Contract: an annual maintenance contract with a customer. */
+export const amcContracts = pgTable(
+  'amc_contracts',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    contractNo: varchar('contract_no', { length: 20 }).notNull().unique(),
+    customerId: bigint('customer_id', { mode: 'number' })
+      .notNull()
+      .references(() => customers.id, { onDelete: 'restrict' }),
+    contractType: varchar('contract_type', { length: 30 }).$type<AmcContractType>().notNull(),
+    startDate: date('start_date', { mode: 'string' }).notNull(),
+    endDate: date('end_date', { mode: 'string' }).notNull(),
+    contractValue: numeric('contract_value', { precision: 14, scale: 2, mode: 'number' }).notNull(),
+    categories: text('categories').array().notNull(),
+    pmVisitsPerYear: integer('pm_visits_per_year').notNull(),
+    partsCovered: boolean('parts_covered').notNull().default(false),
+    // Becomes a link to SLA Policy when module 1.8 is built
+    slaPolicyId: bigint('sla_policy_id', { mode: 'number' }),
+    erpnextSo: varchar('erpnext_so', { length: 140 }).notNull().default(''),
+    renewalAlertDays: integer('renewal_alert_days').notNull().default(30),
+    notes: text('notes').notNull().default(''),
+    // Draft = being prepared, not yet in force (and the only kind that can be removed)
+    isDraft: boolean('is_draft').notNull().default(true),
+    renewedFromId: bigint('renewed_from_id', { mode: 'number' }).references((): AnyPgColumn => amcContracts.id, {
+      onDelete: 'restrict',
+    }),
+    renewedById: bigint('renewed_by_id', { mode: 'number' }).references((): AnyPgColumn => amcContracts.id, {
+      onDelete: 'restrict',
+    }),
+    ...audit,
+  },
+  (t) => [
+    index('amc_customer_idx').on(t.customerId),
+    index('amc_end_date_idx').on(t.endDate),
+    check('amc_type_check', sql`${t.contractType} in ('Comprehensive', 'Non-comprehensive', 'Labour only')`),
+    check('amc_dates_check', sql`${t.endDate} >= ${t.startDate}`),
+    check('amc_value_check', sql`${t.contractValue} >= 0`),
+    check('amc_pm_visits_check', sql`${t.pmVisitsPerYear} between 0 and 52`),
+    check('amc_alert_days_check', sql`${t.renewalAlertDays} between 0 and 365`),
+    check('amc_categories_check', sql`cardinality(${t.categories}) > 0`),
+  ],
+);
+
+/** Sites covered by an AMC contract (one contract can cover several sites). */
+export const amcContractSites = pgTable(
+  'amc_contract_sites',
+  {
+    contractId: bigint('contract_id', { mode: 'number' })
+      .notNull()
+      .references(() => amcContracts.id, { onDelete: 'cascade' }),
+    siteId: bigint('site_id', { mode: 'number' })
+      .notNull()
+      .references(() => sites.id, { onDelete: 'restrict' }),
+  },
+  (t) => [primaryKey({ columns: [t.contractId, t.siteId] }), index('amc_sites_site_idx').on(t.siteId)],
 );
 
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
@@ -262,3 +330,4 @@ export type SyncLog = typeof syncLogs.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type Zone = typeof zones.$inferSelect;
 export type Asset = typeof assets.$inferSelect;
+export type AmcContract = typeof amcContracts.$inferSelect;
