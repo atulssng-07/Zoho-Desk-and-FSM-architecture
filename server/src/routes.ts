@@ -5,7 +5,8 @@ import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
-import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, SITE_STATUSES } from './db/schema.js';
+import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, PRIORITIES, SITE_STATUSES } from './db/schema.js';
+import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
 import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
 import { createSkill, listSkills, updateSkill } from './engineers/skills.service.js';
 import { assetsOfSite, createAsset, getAssetDetail, listAssets, removeAsset, todayIn, updateAsset } from './assets/assets.service.js';
@@ -167,6 +168,7 @@ export function apiRoutes(
       assetStatuses: ASSET_STATUSES,
       amcContractTypes: AMC_CONTRACT_TYPES,
       engineerStatuses: ENGINEER_STATUSES,
+      priorities: PRIORITIES,
       today: todayIn(config.timezone),
     });
   });
@@ -311,6 +313,23 @@ export function apiRoutes(
 
   api.put('/skills/:skillId', async (req, res) => {
     res.json(await updateSkill(db, id(req, 'skillId', 'Skill'), req.body, req.user!.id));
+  });
+
+  // 1.7 Ticket Category
+  api.get('/ticket-categories', async (_req, res) => {
+    res.json(await listCategories(db));
+  });
+
+  api.get('/ticket-categories/:categoryId', async (req, res) => {
+    res.json(await getCategory(db, id(req, 'categoryId', 'Ticket category')));
+  });
+
+  api.post('/ticket-categories', async (req, res) => {
+    res.status(201).json(await createCategory(db, req.body, req.user!.id));
+  });
+
+  api.put('/ticket-categories/:categoryId', async (req, res) => {
+    res.json(await updateCategory(db, id(req, 'categoryId', 'Ticket category'), req.body, req.user!.id));
   });
 
   return api;

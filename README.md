@@ -16,6 +16,7 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | – | Zone | `zones` | Saved list; users add zones from the site form |
 | 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
 | 1.5 | AMC Contract | `amc_contracts`, `amc_contract_sites` | Added and edited here |
+| 1.7 | Ticket Category | `ticket_categories` | Added and edited here (top menu → Categories) |
 | 1.6 | Engineer + Skill | `engineers`, `engineer_skills`, `skills` | Added and edited here (top menu → Engineers) |
 
 **Everything is organised by customer.** Open a customer to see tabs: **Details & Contacts**, **Sites**, **Assets**, **AMC Contracts**, each showing only that customer's records. "All Sites" and "All Assets" in the top menu search across every customer.
@@ -83,6 +84,15 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - Remove = soft delete and frees the login; normally set status **Left** instead.
 - List: search name, employee ID, mobile; filter by zone, skill, status, can lead.
 - **Skills list**: add, rename, change category, switch off. Category = asset category, so jobs can be matched to engineers. 11 starting skills come with the migration.
+
+**Ticket Category** (top menu → Categories)
+- Two levels: category › sub-category (e.g. CCTV › NVR not recording). Fields: name, parent, default priority (P1–P4), skill needed, estimated time (hours).
+- Name 2–80 characters, unique at its level (any letter case); the same sub-category name can sit under different categories.
+- Only two levels: a sub-category's parent must be a top-level category, and a category with sub-categories stays top level.
+- Estimated time: more than 0, up to 200 hours, in quarter hours. Skill must be an active skill.
+- Never deleted: switch off instead. Switching off a category switches off its sub-categories; a sub-category can't be switched on while its parent is off.
+- A new sub-category starts with its parent's priority, skill and time.
+- 8 categories and 16 sub-categories come with the migration as a starting list. Diagnostic questions per category come with module 1.10.
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -185,6 +195,7 @@ server/src/
   assets/                1.4 Asset: rules, queries, warranty
   amc/                   1.5 AMC Contract: rules, status, renewal
   engineers/             1.6 Engineer and Skill master
+  ticket-categories/     1.7 Ticket Category
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -236,6 +247,9 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET | `/api/skills` | skill master with engineer counts |
 | POST | `/api/skills` · PUT `/api/skills/:id` | add / edit skill |
 | GET | `/api/user-options` | logins for the "App user" drop-down |
+| GET | `/api/ticket-categories` | all categories, each followed by its sub-categories |
+| GET | `/api/ticket-categories/:id` | one category |
+| POST | `/api/ticket-categories` · PUT `/api/ticket-categories/:id` | add / edit (`parentId` null = top level) |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
@@ -243,4 +257,4 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 
 ## Next
 
-- Module 1.7 Ticket Category.
+- Module 1.8 SLA Policy.

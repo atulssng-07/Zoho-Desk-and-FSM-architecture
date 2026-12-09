@@ -7,6 +7,8 @@ import { ContactForm } from './pages/ContactForm';
 import { EngineerForm } from './pages/EngineerForm';
 import { EngineerList } from './pages/EngineerList';
 import { SkillList } from './pages/SkillList';
+import { TicketCategoryForm } from './pages/TicketCategoryForm';
+import { TicketCategoryList } from './pages/TicketCategoryList';
 import { AmcForm } from './pages/customer/AmcForm';
 import { CustomerAmc } from './pages/customer/CustomerAmc';
 import { CustomerAssets } from './pages/customer/CustomerAssets';
@@ -72,6 +74,7 @@ function Layout({ children }: { children: ReactNode }) {
               <NavLink to="/sites">All Sites</NavLink>
               <NavLink to="/assets">All Assets</NavLink>
               <NavLink to="/engineers">Engineers</NavLink>
+              <NavLink to="/ticket-categories">Categories</NavLink>
             </nav>
             <span className="spacer" />
             <div className="user">
@@ -144,6 +147,9 @@ export function App() {
           <Route path="/engineers/new" element={page(<EngineerForm />)} />
           <Route path="/engineers/:engineerId/edit" element={page(<EngineerForm />)} />
           <Route path="/skills" element={page(<SkillList />)} />
+          <Route path="/ticket-categories" element={page(<TicketCategoryList />)} />
+          <Route path="/ticket-categories/new" element={page(<TicketCategoryForm />)} />
+          <Route path="/ticket-categories/:categoryId/edit" element={page(<TicketCategoryForm />)} />
           <Route path="*" element={<Navigate to="/customers" replace />} />
         </Routes>
       </Layout>

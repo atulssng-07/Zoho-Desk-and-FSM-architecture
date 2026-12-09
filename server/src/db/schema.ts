@@ -380,6 +380,35 @@ export const engineerSkills = pgTable(
   ],
 );
 
+export const PRIORITIES = ['P1', 'P2', 'P3', 'P4'] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+/** 1.7 Ticket Category: two levels (category > sub-category). */
+export const ticketCategories = pgTable(
+  'ticket_categories',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    categoryName: varchar('category_name', { length: 80 }).notNull(),
+    // Blank = top level; otherwise the top-level category this sits under
+    parentId: bigint('parent_id', { mode: 'number' }).references((): AnyPgColumn => ticketCategories.id, { onDelete: 'restrict' }),
+    defaultPriority: varchar('default_priority', { length: 2 }).$type<Priority>().notNull(),
+    skillId: bigint('skill_id', { mode: 'number' }).references(() => skills.id, { onDelete: 'restrict' }),
+    estHours: numeric('est_hours', { precision: 5, scale: 2, mode: 'number' }),
+    isActive: boolean('is_active').notNull().default(true),
+    ...audit,
+  },
+  (t) => [
+    index('ticket_categories_parent_idx').on(t.parentId),
+    // No two categories with the same name at the same level (any letter case)
+    uniqueIndex('ticket_categories_name_unique')
+      .on(sql`coalesce(${t.parentId}, 0)`, sql`lower(${t.categoryName})`)
+      .where(sql`${t.deletedAt} is null`),
+    check('ticket_categories_priority_check', sql`${t.defaultPriority} in ('P1', 'P2', 'P3', 'P4')`),
+    check('ticket_categories_hours_check', sql`${t.estHours} is null or (${t.estHours} > 0 and ${t.estHours} <= 200)`),
+    check('ticket_categories_not_own_parent', sql`${t.parentId} is null or ${t.parentId} <> ${t.id}`),
+  ],
+);
+
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
 export const syncLogs = pgTable(
   'sync_logs',
@@ -409,3 +438,4 @@ export type Asset = typeof assets.$inferSelect;
 export type AmcContract = typeof amcContracts.$inferSelect;
 export type Skill = typeof skills.$inferSelect;
 export type Engineer = typeof engineers.$inferSelect;
+export type TicketCategory = typeof ticketCategories.$inferSelect;

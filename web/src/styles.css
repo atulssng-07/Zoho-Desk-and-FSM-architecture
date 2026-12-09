@@ -211,3 +211,8 @@ fieldset.choices legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
 .child-table td:last-child { width: 32px; }
 .table-wrap td input[type=text] { width: 100%; }
 .badge { white-space: nowrap; }
+
+/* 1.7 Ticket categories */
+.tree-mark { color: var(--muted); margin: 0 8px 0 12px; }
+.strong { font-weight: 600; }
+tr.top-row td { background: #fafbfc; }

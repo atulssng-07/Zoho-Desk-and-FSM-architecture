@@ -120,6 +120,7 @@ export type Meta = {
   assetStatuses: string[];
   amcContractTypes: string[];
   engineerStatuses: EngineerStatus[];
+  priorities: string[];
   today: string;
 };
 
@@ -277,3 +278,17 @@ export type Engineer = {
 };
 
 export type UserOption = { id: number; username: string; fullName: string; isActive: boolean; engineerId: number | null };
+
+// ---- 1.7 Ticket Category ---------------------------------------------------
+
+export type TicketCategoryRow = {
+  id: number;
+  categoryName: string;
+  parentId: number | null;
+  defaultPriority: string;
+  skillId: number | null;
+  skillName: string | null;
+  estHours: number | null;
+  isActive: boolean;
+};
+export type TicketCategory = Omit<TicketCategoryRow, 'skillName'>;
