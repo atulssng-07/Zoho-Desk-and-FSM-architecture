@@ -1,8 +1,8 @@
 .git
 .env
-vendor
-node_modules
-storage/logs/*.log
-storage/framework/cache/data/*
-storage/framework/sessions/*
-storage/framework/views/*
+.venv
+venv
+__pycache__
+*.pyc
+db.sqlite3
+staticfiles

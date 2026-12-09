@@ -1,43 +1,40 @@
 services:
-  app:
+  web:
     build: .
     image: helpdesk-pro
     env_file: .env
     environment:
       RUN_MIGRATIONS: "true"
     ports:
-      - "${APP_PORT:-8000}:80"
-    volumes:
-      - appstorage:/var/www/html/storage/app
+      - "${APP_PORT:-8000}:8000"
     depends_on:
       - db
     restart: unless-stopped
 
-  # Runs scheduled jobs: ERPNext sync every 15 minutes
+  # Pulls changes from ERPNext every SYNC_INTERVAL_MINUTES (default 15).
+  # A failed run is logged and retried at the next interval.
   scheduler:
     build: .
     image: helpdesk-pro
     env_file: .env
-    command: php artisan schedule:work
-    user: www-data
-    volumes:
-      - appstorage:/var/www/html/storage/app
+    command: >
+      sh -c 'while true; do
+        python manage.py erpnext_sync || echo "ERPNext sync failed, see Sync logs in admin";
+        sleep $$(( $${SYNC_INTERVAL_MINUTES:-15} * 60 ));
+      done'
     depends_on:
-      - app
+      - web
     restart: unless-stopped
 
   db:
-    image: mysql:8.0
+    image: postgres:16
     environment:
-      MYSQL_DATABASE: ${DB_DATABASE}
-      MYSQL_USER: ${DB_USERNAME}
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
-      - dbdata:/var/lib/mysql
+      - dbdata:/var/lib/postgresql/data
     restart: unless-stopped
 
 volumes:
   dbdata:
-  appstorage:

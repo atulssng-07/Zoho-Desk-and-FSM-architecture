@@ -1,35 +1,22 @@
-FROM php:8.3-apache
+FROM python:3.13-slim
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends git unzip libzip-dev \
-    && docker-php-ext-install pdo_mysql zip \
-    && a2enmod rewrite \
-    && rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
 
-# Serve Laravel's public/ folder and let its .htaccess handle the routes
-ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
-RUN sed -ri 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
-    && sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf
+WORKDIR /app
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
-WORKDIR /var/www/html
-
-# Dependencies first, so they are cached between builds
-COPY composer.json composer.loc[k] ./
+COPY requirements.txt requirements-dev.txt ./
+# Dev packages are only for running the tests inside the container
 ARG INSTALL_DEV=true
-RUN if [ "$INSTALL_DEV" = "true" ]; then \
-        composer install --no-scripts --no-autoloader --prefer-dist --no-interaction; \
-    else \
-        composer install --no-scripts --no-autoloader --prefer-dist --no-interaction --no-dev; \
-    fi
+RUN if [ "$INSTALL_DEV" = "true" ]; then pip install -r requirements-dev.txt; else pip install -r requirements.txt; fi
 
 COPY . .
-RUN composer dump-autoload --optimize --no-interaction \
-    && chown -R www-data:www-data storage bootstrap/cache
+RUN DJANGO_DEBUG=true python manage.py collectstatic --noinput \
+    && useradd --create-home --uid 1000 helpdesk \
+    && chown -R helpdesk:helpdesk /app
+USER helpdesk
 
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint
-RUN chmod +x /usr/local/bin/entrypoint
-
-ENTRYPOINT ["entrypoint"]
-CMD ["apache2-foreground"]
+COPY --chown=helpdesk:helpdesk docker/entrypoint.sh /entrypoint.sh
+ENTRYPOINT ["sh", "/entrypoint.sh"]
+CMD ["gunicorn", "helpdesk.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "120"]

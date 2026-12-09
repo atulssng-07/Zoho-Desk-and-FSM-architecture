@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Customers{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Customers</h1>
+        <p class="muted">Synced from ERPNext. Add or change customers in ERPNext.</p>
+    </div>
+    <form method="post" action="{% url 'customers:sync' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn">Sync now</button>
+    </form>
+</div>
+
+{% if last_sync %}
+    <p class="sync-line{% if last_sync.status == 'failed' %} text-error{% endif %}">
+        Last sync: {{ last_sync.started_at|date:"d M Y, h:i A" }} ·
+        {{ last_sync.get_status_display }} ·
+        {{ last_sync.created_count }} new, {{ last_sync.updated_count }} updated
+        {% if last_sync.status == 'failed' %} · {{ last_sync.message|truncatechars:200 }}{% endif %}
+    </p>
+{% else %}
+    <p class="sync-line">Not synced yet. Press <strong>Sync now</strong> after adding the ERPNext API key in .env.</p>
+{% endif %}
+
+<form method="get" action="{% url 'customers:list' %}" class="filters">
+    <input type="search" name="q" value="{{ q }}" placeholder="Name, ERPNext ID, GSTIN or mobile" aria-label="Search customers">
+    <select name="status" aria-label="Status">
+        <option value="">All statuses</option>
+        {% for value, label in statuses %}
+            <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-secondary">Search</button>
+    {% if q or status %}<a href="{% url 'customers:list' %}" class="link">Clear</a>{% endif %}
+</form>
+
+<div class="table-wrap">
+    <table>
+        <thead>
+            <tr>
+                <th>Customer</th>
+                <th>ERPNext ID</th>
+                <th>Group</th>
+                <th>Primary contact</th>
+                <th class="num">Contacts</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for customer in page %}
+                <tr>
+                    <td><a href="{% url 'customers:detail' customer.pk %}">{{ customer.customer_name }}</a></td>
+                    <td class="mono">{{ customer.erpnext_id }}</td>
+                    <td>{{ customer.customer_group|default:"—" }}</td>
+                    <td>
+                        {% with primary=customer.primary_contacts.0 %}
+                            {% if primary %}{{ primary.contact_name }} <span class="muted">{{ primary.mobile }}</span>{% else %}<span class="muted">—</span>{% endif %}
+                        {% endwith %}
+                    </td>
+                    <td class="num">{{ customer.contacts_count }}</td>
+                    <td><span class="badge{% if customer.is_blocked %} badge-red{% endif %}">{{ customer.get_status_display }}</span></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6" class="empty">No customers found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if page.paginator.num_pages > 1 %}
+    <div class="step-links">
+        {% if page.has_previous %}<a href="?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status %}status={{ status }}&{% endif %}page={{ page.previous_page_number }}">← Previous</a>{% endif %}
+        <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }} · {{ page.paginator.count }} customers</span>
+        {% if page.has_next %}<a href="?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status %}status={{ status }}&{% endif %}page={{ page.next_page_number }}">Next →</a>{% endif %}
+    </div>
+{% endif %}
+{% endblock %}
