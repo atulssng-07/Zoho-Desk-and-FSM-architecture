@@ -12,7 +12,8 @@ assertTestDatabase(TEST_DATABASE_URL);
 export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 
 export async function resetDb() {
-  await pool.query('truncate contacts, customers, sync_logs, users restart identity cascade');
+  await pool.query('truncate sites, contacts, customers, sync_logs, users restart identity cascade');
+  await pool.query("alter sequence site_code_seq restart with 1");
 }
 
 export function testConfig(env: Record<string, string> = {}): Config {

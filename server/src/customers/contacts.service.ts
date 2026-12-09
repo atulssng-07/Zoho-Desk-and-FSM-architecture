@@ -12,9 +12,10 @@
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { contacts, type Contact } from '../db/schema.js';
+import { contacts, sites, type Contact } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
+import { checkSiteForContact } from '../sites/sites.service.js';
 import { getCustomer } from './customers.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -28,6 +29,7 @@ export type ContactValues = {
   whatsapp: string;
   email: string;
   isPrimary: boolean;
+  siteId?: number | null;
   erpnextId?: string | null;
   lastSyncedAt?: Date | null;
   deletedAt?: Date | null;
@@ -88,13 +90,14 @@ export const contactInputSchema = z.object({
   whatsapp: z.string().default(''),
   email: z.string().default(''),
   isPrimary: z.boolean().default(false),
+  siteId: z.number().int().positive().nullable().optional(),
 });
 export type ContactInput = z.input<typeof contactInputSchema>;
 
 const emailSchema = z.email();
 
 /** Check a contact typed in on the screen; returns clean values or throws 422. */
-async function validateInput(db: Db, customerId: number, raw: unknown, ownId?: number) {
+async function validateInput(db: Db, customerId: number, raw: unknown, ownId?: number, currentSiteId?: number | null) {
   const parsed = contactInputSchema.safeParse(raw ?? {});
   if (!parsed.success) throw invalid({ form: 'The form data is not valid.' });
   const input = parsed.data;
@@ -135,8 +138,12 @@ async function validateInput(db: Db, customerId: number, raw: unknown, ownId?: n
     fields.email = 'Enter a valid email address.';
   }
 
+  const siteId = input.siteId ?? null;
+  const siteProblem = await checkSiteForContact(db, customerId, siteId, currentSiteId);
+  if (siteProblem) fields.siteId = siteProblem;
+
   if (Object.keys(fields).length) throw invalid(fields);
-  return { contactName, designation, mobile, whatsapp, email, isPrimary: input.isPrimary };
+  return { contactName, designation, mobile, whatsapp, email, isPrimary: input.isPrimary, siteId };
 }
 
 /** A contact of this customer (404 if it belongs to another customer). */
@@ -168,7 +175,7 @@ export async function createContact(db: Db, customerId: number, raw: unknown, us
 export async function updateContact(db: Db, customerId: number, id: number, raw: unknown, userId: number) {
   const contact = await getContact(db, customerId, id);
   refuseIfFromErpnext(contact);
-  const input = await validateInput(db, customerId, raw, id);
+  const input = await validateInput(db, customerId, raw, id, contact.siteId);
   return writeContact(db, { ...input, customerId, updatedBy: userId }, id);
 }
 
@@ -186,10 +193,14 @@ export async function removeContact(db: Db, customerId: number, id: number, user
     if (other) throw new HttpError(409, 'Make another contact primary before removing the primary contact.');
   }
 
-  await db
-    .update(contacts)
-    .set({ deletedAt: new Date(), isPrimary: false, updatedBy: userId, updatedAt: new Date() })
-    .where(eq(contacts.id, id));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(contacts)
+      .set({ deletedAt: new Date(), isPrimary: false, updatedBy: userId, updatedAt: new Date() })
+      .where(eq(contacts.id, id));
+    // A removed contact can no longer be a site's contact
+    await tx.update(sites).set({ contactId: null, updatedAt: new Date() }).where(eq(sites.contactId, id));
+  });
 }
 
 /** Allowed for ERPNext contacts too: it only changes the primary flag. */

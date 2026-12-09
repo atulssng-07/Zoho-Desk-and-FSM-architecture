@@ -12,6 +12,7 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | --- | --- | --- | --- |
 | 1.1 | Customer (parent) | `customers` | Read-only. Synced from ERPNext every 15 min |
 | 1.2 | Contact (child of Customer) | `contacts` | Synced from ERPNext + added here. ERPNext contacts are read-only |
+| 1.3 | Site (child of Customer) | `sites` | Added and edited here |
 | – | Login users | `users` | Username + password (roles come with module 1.13) |
 | – | Sync log | `sync_logs` | One row per ERPNext sync run |
 
@@ -32,6 +33,17 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - WhatsApp number defaults to the mobile.
 - Only one primary contact per customer, enforced by the database too. The primary contact cannot be removed while other contacts exist.
 - Contacts from ERPNext cannot be edited or removed here (change them in ERPNext). "Make primary" works on them, but a later sync of that customer's contacts can set ERPNext's primary back.
+
+**Site**
+- Code `SITE-0001`, `SITE-0002`… given by the database; a number is never reused, even after a site is removed.
+- Required: name, address, city, state, PIN, zone, GPS. PIN = 6 digits not starting with 0. GPS must be inside India.
+- Paste "30.3165, 78.0322" from Google Maps into Latitude and both boxes fill; a link checks the point on the map.
+- Geo-fence radius 50–2000 m (default 200), used later to match engineers' Lystloc check-ins.
+- No two sites with the same name for one customer (any letter case).
+- Site contact must be one of the same customer's contacts. Removing that contact clears it from the site.
+- A contact can be linked to one of its customer's Active sites.
+- Removing a site is a soft delete, refused while contacts are linked to it (mark it Inactive instead).
+- Zone list is the proposed one from the spec (Phase 1, question 5), in `server/src/sites/constants.ts`.
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -117,7 +129,7 @@ createdb helpdesk_test        # once
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/helpdesk_test npm test
 ```
 
-52 tests cover login, the customer screens' API, every contact rule and the sync, with a fake ERPNext. They run on a real PostgreSQL database, rebuilt from the migrations before every run. They refuse to run on any database whose name doesn't end in `_test`, so real data is never touched.
+70 tests cover login, the customer screens' API, every contact and site rule and the sync, with a fake ERPNext. They run on a real PostgreSQL database, rebuilt from the migrations before every run. They refuse to run on any database whose name doesn't end in `_test`, so real data is never touched.
 
 `npm run typecheck` checks all TypeScript.
 
@@ -129,6 +141,7 @@ server/src/
   app.ts, routes.ts      Express app and API routes
   auth/                  login, sessions, password hashing
   customers/             1.1 Customer, 1.2 Contact: rules and queries
+  sites/                 1.3 Site: rules, queries, states and zones
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -146,15 +159,21 @@ web/src/                 React screens (Vite)
 | POST | `/api/auth/logout` | |
 | GET | `/api/auth/me` | logged-in user |
 | GET | `/api/customers?q=&status=&page=` | list, 25 per page |
-| GET | `/api/customers/:id` | customer + contacts |
+| GET | `/api/customers/:id` | customer + contacts + sites |
 | POST | `/api/customers/:id/contacts` | add contact (422 with `fields` on errors) |
 | PUT | `/api/customers/:id/contacts/:contactId` | edit contact (409 if from ERPNext) |
 | DELETE | `/api/customers/:id/contacts/:contactId` | remove (soft delete) |
 | POST | `/api/customers/:id/contacts/:contactId/primary` | make primary |
+| GET | `/api/sites?q=&zone=&status=&customerId=&page=` | all sites, 25 per page |
+| GET | `/api/customers/:id/sites/:siteId` | one site |
+| POST | `/api/customers/:id/sites` | add site |
+| PUT | `/api/customers/:id/sites/:siteId` | edit site |
+| DELETE | `/api/customers/:id/sites/:siteId` | remove (soft delete; 409 if contacts linked) |
+| GET | `/api/meta` | states, zones, statuses for drop-downs |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
 | GET | `/api/health` | open; checks the database |
 
 ## Next
 
-- `contacts.site_id` exists; it becomes a link to Site with module 1.3.
+- Module 1.4 Asset (installed equipment at a site).

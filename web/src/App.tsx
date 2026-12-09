@@ -5,6 +5,8 @@ import { ContactForm } from './pages/ContactForm';
 import { CustomerDetail } from './pages/CustomerDetail';
 import { CustomerList } from './pages/CustomerList';
 import { Login } from './pages/Login';
+import { SiteForm } from './pages/SiteForm';
+import { SiteList } from './pages/SiteList';
 
 // ---- Logged-in user ------------------------------------------------------
 
@@ -54,7 +56,10 @@ function Layout({ children }: { children: ReactNode }) {
         {user && (
           <>
             <nav>
-              <NavLink to="/customers">Customers</NavLink>
+              <NavLink to="/customers" end={false}>
+                Customers
+              </NavLink>
+              <NavLink to="/sites">Sites</NavLink>
             </nav>
             <span className="spacer" />
             <div className="user">
@@ -110,6 +115,9 @@ export function App() {
           <Route path="/customers/:customerId" element={page(<CustomerDetail />)} />
           <Route path="/customers/:customerId/contacts/new" element={page(<ContactForm />)} />
           <Route path="/customers/:customerId/contacts/:contactId/edit" element={page(<ContactForm />)} />
+          <Route path="/sites" element={page(<SiteList />)} />
+          <Route path="/customers/:customerId/sites/new" element={page(<SiteForm />)} />
+          <Route path="/customers/:customerId/sites/:siteId/edit" element={page(<SiteForm />)} />
           <Route path="*" element={<Navigate to="/customers" replace />} />
         </Routes>
       </Layout>

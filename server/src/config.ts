@@ -77,15 +77,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const e = parsed.data;
 
-  if (e.NODE_ENV !== 'test' && e.SESSION_SECRET.length < 32) {
-    throw new Error('SESSION_SECRET in .env must be at least 32 characters. Generate one with: npm run secret');
-  }
-
   return {
     env: e.NODE_ENV,
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
-    sessionSecret: e.SESSION_SECRET || 'test-only-session-secret-not-for-real-use',
+    sessionSecret: e.SESSION_SECRET || (e.NODE_ENV === 'test' ? 'test-only-session-secret-not-for-real-use' : ''),
     cookieSecure: e.COOKIE_SECURE,
     trustProxy: e.TRUST_PROXY,
     timezone: e.APP_TIMEZONE,
@@ -100,6 +96,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       timezone: e.APP_TIMEZONE,
     },
   };
+}
+
+/** The web server needs a strong secret to sign login cookies. */
+export function assertSessionSecret(config: Config): void {
+  if (config.env !== 'test' && config.sessionSecret.length < 32) {
+    throw new Error('SESSION_SECRET in .env must be at least 32 characters. Generate one with: npm run secret');
+  }
 }
 
 readDotEnv();

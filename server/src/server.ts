@@ -1,8 +1,9 @@
 import { createApp } from './app.js';
-import { loadConfig } from './config.js';
+import { assertSessionSecret, loadConfig } from './config.js';
 import { createDatabase } from './db/client.js';
 
 const config = loadConfig();
+assertSessionSecret(config);
 const { db, pool } = createDatabase(config.databaseUrl);
 const app = createApp({ db, pool, config });
 

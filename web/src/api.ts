@@ -63,8 +63,53 @@ export type Contact = {
   whatsapp: string;
   email: string;
   isPrimary: boolean;
+  siteId: number | null;
   erpnextId: string | null;
 };
+
+export type SiteStatus = 'Active' | 'Inactive';
+
+/** A site as shown in lists (customer page, all-sites list). */
+export type SiteRow = {
+  id: number;
+  siteCode: string;
+  siteName: string;
+  city: string;
+  zone: string;
+  status: SiteStatus;
+  contactName?: string | null;
+  customerId?: number;
+  customerName?: string;
+  state?: string;
+};
+
+export type Site = {
+  id: number;
+  siteCode: string;
+  siteName: string;
+  customerId: number;
+  address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  zone: string;
+  latitude: number;
+  longitude: number;
+  geofenceM: number;
+  contactId: number | null;
+  accessNotes: string;
+  status: SiteStatus;
+};
+
+export type SiteList = { items: SiteRow[]; page: number; pageSize: number; total: number; pages: number };
+
+export type CustomerDetailData = { customer: Customer; contacts: Contact[]; sites: SiteRow[] };
+
+export type Meta = { states: string[]; zones: string[]; siteStatuses: SiteStatus[]; geofenceDefault: number };
+
+let metaCache: Promise<Meta> | null = null;
+/** Drop-down lists (states, zones); loaded once per visit. */
+export const getMeta = () => (metaCache ??= api<Meta>('GET', '/meta').catch((e) => { metaCache = null; throw e; }));
 
 export type SyncLog = {
   entity: string;

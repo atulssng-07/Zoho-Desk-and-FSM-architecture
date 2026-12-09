@@ -14,12 +14,15 @@ import {
   check,
   index,
   integer,
+  numeric,
+  pgSequence,
   pgTable,
   serial,
   text,
   timestamp,
   uniqueIndex,
   varchar,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 const timestamps = {
@@ -79,8 +82,8 @@ export const contacts = pgTable(
     customerId: bigint('customer_id', { mode: 'number' })
       .notNull()
       .references(() => customers.id, { onDelete: 'restrict' }),
-    // Becomes a link to Site when module 1.3 is built
-    siteId: bigint('site_id', { mode: 'number' }),
+    // Optional: the site this contact belongs to (module 1.3)
+    siteId: bigint('site_id', { mode: 'number' }).references((): AnyPgColumn => sites.id, { onDelete: 'restrict' }),
     designation: varchar('designation', { length: 140 }).notNull().default(''),
     mobile: varchar('mobile', { length: 20 }).notNull().default(''),
     whatsapp: varchar('whatsapp', { length: 20 }).notNull().default(''),
@@ -103,6 +106,57 @@ export const contacts = pgTable(
     uniqueIndex('contacts_one_primary_per_customer')
       .on(t.customerId)
       .where(sql`${t.isPrimary} and ${t.deletedAt} is null`),
+  ],
+);
+
+export const SITE_STATUSES = ['Active', 'Inactive'] as const;
+export type SiteStatus = (typeof SITE_STATUSES)[number];
+
+// SITE-0001, SITE-0002, ... from a database sequence: never repeats,
+// even when two people save at the same moment.
+export const siteCodeSeq = pgSequence('site_code_seq', { startWith: 1 });
+
+/** 1.3 Site: a customer's location where Dreamzcraft does service work. */
+export const sites = pgTable(
+  'sites',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    siteCode: varchar('site_code', { length: 20 })
+      .notNull()
+      .unique()
+      .default(sql`'SITE-' || lpad(nextval('site_code_seq')::text, 4, '0')`),
+    siteName: varchar('site_name', { length: 140 }).notNull(),
+    customerId: bigint('customer_id', { mode: 'number' })
+      .notNull()
+      .references(() => customers.id, { onDelete: 'restrict' }),
+    address: text('address').notNull(),
+    city: varchar('city', { length: 80 }).notNull(),
+    state: varchar('state', { length: 60 }).notNull(),
+    pincode: varchar('pincode', { length: 6 }).notNull(),
+    zone: varchar('zone', { length: 60 }).notNull(),
+    latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }).notNull(),
+    longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }).notNull(),
+    geofenceM: integer('geofence_m').notNull().default(200),
+    contactId: bigint('contact_id', { mode: 'number' }).references((): AnyPgColumn => contacts.id, {
+      onDelete: 'set null',
+    }),
+    accessNotes: text('access_notes').notNull().default(''),
+    status: varchar('status', { length: 20 }).$type<SiteStatus>().notNull().default('Active'),
+    ...audit,
+  },
+  (t) => [
+    index('sites_customer_idx').on(t.customerId),
+    index('sites_zone_idx').on(t.zone),
+    index('sites_name_idx').on(t.siteName),
+    // One customer cannot have two sites with the same name (any letter case)
+    uniqueIndex('sites_name_per_customer')
+      .on(t.customerId, sql`lower(${t.siteName})`)
+      .where(sql`${t.deletedAt} is null`),
+    check('sites_status_check', sql`${t.status} in ('Active', 'Inactive')`),
+    check('sites_pincode_check', sql`${t.pincode} ~ '^[1-9][0-9]{5}$'`),
+    check('sites_lat_check', sql`${t.latitude} between 6 and 38`),
+    check('sites_lng_check', sql`${t.longitude} between 68 and 98`),
+    check('sites_geofence_check', sql`${t.geofenceM} between 50 and 2000`),
   ],
 );
 
@@ -129,3 +183,4 @@ export type User = typeof users.$inferSelect;
 export type Customer = typeof customers.$inferSelect;
 export type Contact = typeof contacts.$inferSelect;
 export type SyncLog = typeof syncLogs.$inferSelect;
+export type Site = typeof sites.$inferSelect;

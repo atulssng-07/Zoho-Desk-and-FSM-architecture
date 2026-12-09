@@ -1,18 +1,18 @@
 /** 1.1 Customer detail (read-only) with its 1.2 Contacts. */
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import { api, ApiError, formatDateTime, MOBILE_RE, type Contact, type Customer } from '../api';
+import { api, ApiError, formatDateTime, MOBILE_RE, type CustomerDetailData } from '../api';
 
 export function CustomerDetail() {
   const { customerId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const [data, setData] = useState<{ customer: Customer; contacts: Contact[] } | null>(null);
+  const [data, setData] = useState<CustomerDetailData | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    api<{ customer: Customer; contacts: Contact[] }>('GET', `/customers/${customerId}`)
+    api<CustomerDetailData>('GET', `/customers/${customerId}`)
       .then(setData)
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the customer.'));
   }, [customerId]);
@@ -52,7 +52,8 @@ export function CustomerDetail() {
   }
   if (!data) return <p className="loading">Loading…</p>;
 
-  const { customer, contacts } = data;
+  const { customer, contacts, sites } = data;
+  const siteName = (id: number | null) => (id ? sites.find((s) => s.id === id)?.siteName ?? '' : '');
   const blocked = customer.status === 'Blocked';
   const base = `/customers/${customer.id}/contacts`;
 
@@ -94,6 +95,72 @@ export function CustomerDetail() {
 
       <section className="card">
         <div className="card-head">
+          <h2>Sites ({sites.length})</h2>
+          <Link to={`/customers/${customer.id}/sites/new`} className="btn">
+            Add site
+          </Link>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Site</th>
+                <th>City</th>
+                <th>Zone</th>
+                <th>Site contact</th>
+                <th>Status</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {sites.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="empty">
+                    No sites yet. Add the customer's locations so service calls and engineer visits can be planned.
+                  </td>
+                </tr>
+              )}
+              {sites.map((s) => (
+                <tr key={s.id}>
+                  <td className="mono">{s.siteCode}</td>
+                  <td>{s.siteName}</td>
+                  <td>{s.city}</td>
+                  <td>{s.zone}</td>
+                  <td>{s.contactName || '—'}</td>
+                  <td>
+                    <span className={`badge${s.status === 'Inactive' ? ' badge-grey' : ''}`}>{s.status}</span>
+                  </td>
+                  <td className="actions">
+                    <div className="row-actions">
+                      <Link to={`/customers/${customer.id}/sites/${s.id}/edit`} className="link">
+                        Edit
+                      </Link>
+                      <button
+                        type="button"
+                        className="link-btn text-error"
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm(`Remove site ${s.siteName}?`)) {
+                            void act(() => api('DELETE', `/customers/${customer.id}/sites/${s.id}`), 'Site removed.');
+                          }
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
           <h2>Contacts ({contacts.length})</h2>
           <Link to={`${base}/new`} className="btn">
             Add contact
@@ -106,6 +173,7 @@ export function CustomerDetail() {
               <tr>
                 <th>Name</th>
                 <th>Designation</th>
+                <th>Site</th>
                 <th>Mobile</th>
                 <th>WhatsApp</th>
                 <th>Email</th>
@@ -118,7 +186,7 @@ export function CustomerDetail() {
             <tbody>
               {contacts.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="empty">
+                  <td colSpan={8} className="empty">
                     No contacts yet. Add one, or add it in ERPNext and sync.
                   </td>
                 </tr>
@@ -131,6 +199,7 @@ export function CustomerDetail() {
                       {c.contactName} {c.isPrimary && <span className="badge badge-teal">Primary</span>}
                     </td>
                     <td>{c.designation || '—'}</td>
+                    <td>{siteName(c.siteId) || '—'}</td>
                     <td className="mono">
                       {c.mobile || '—'}{' '}
                       {!MOBILE_RE.test(c.mobile) && (

@@ -5,10 +5,12 @@ import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
-import { CUSTOMER_STATUSES } from './db/schema.js';
+import { CUSTOMER_STATUSES, SITE_STATUSES } from './db/schema.js';
 import type { FetchFn } from './erpnext/client.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
+import { GEOFENCE_DEFAULT, INDIAN_STATES, ZONES } from './sites/constants.js';
+import { createSite, getSite, listSites, removeSite, updateSite } from './sites/sites.service.js';
 
 /** Route ids must be positive whole numbers; anything else is "not found". */
 function id(req: Request, name: string, what: string): number {
@@ -24,6 +26,17 @@ const listQuerySchema = z.object({
   status: z.enum(CUSTOMER_STATUSES).optional().or(z.literal('').transform(() => undefined)),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
 });
+
+const siteListSchema = z.object({
+  q: z.string().max(100).optional(),
+  zone: z.enum(ZONES).optional().or(z.literal('').transform(() => undefined)),
+  status: z.enum(SITE_STATUSES).optional().or(z.literal('').transform(() => undefined)),
+  customerId: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+});
+
+const badQuery = (error: z.ZodError) =>
+  invalid(Object.fromEntries(error.issues.map((i) => [String(i.path[0]), 'Invalid value.'])));
 
 export function apiRoutes(
   db: Db,
@@ -61,9 +74,7 @@ export function apiRoutes(
   // 1.1 Customer (parent): read-only
   api.get('/customers', async (req, res) => {
     const parsed = listQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      throw invalid(Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), 'Invalid value.'])));
-    }
+    if (!parsed.success) throw badQuery(parsed.error);
     res.json(await listCustomers(db, { ...parsed.data, pageSize: 25 }));
   });
 
@@ -107,6 +118,35 @@ export function apiRoutes(
 
   api.post('/customers/:customerId/contacts/:contactId/primary', async (req, res) => {
     res.json(await makePrimary(db, id(req, 'customerId', 'Customer'), id(req, 'contactId', 'Contact'), req.user!.id));
+  });
+
+  // Lists the screens need for drop-downs
+  api.get('/meta', (_req, res) => {
+    res.json({ states: INDIAN_STATES, zones: ZONES, siteStatuses: SITE_STATUSES, geofenceDefault: GEOFENCE_DEFAULT });
+  });
+
+  // 1.3 Site: all sites (for search and, later, dispatch) and per customer
+  api.get('/sites', async (req, res) => {
+    const parsed = siteListSchema.safeParse(req.query);
+    if (!parsed.success) throw badQuery(parsed.error);
+    res.json(await listSites(db, { ...parsed.data, pageSize: 25 }));
+  });
+
+  api.get('/customers/:customerId/sites/:siteId', async (req, res) => {
+    res.json(await getSite(db, id(req, 'customerId', 'Customer'), id(req, 'siteId', 'Site')));
+  });
+
+  api.post('/customers/:customerId/sites', async (req, res) => {
+    res.status(201).json(await createSite(db, id(req, 'customerId', 'Customer'), req.body, req.user!.id));
+  });
+
+  api.put('/customers/:customerId/sites/:siteId', async (req, res) => {
+    res.json(await updateSite(db, id(req, 'customerId', 'Customer'), id(req, 'siteId', 'Site'), req.body, req.user!.id));
+  });
+
+  api.delete('/customers/:customerId/sites/:siteId', async (req, res) => {
+    await removeSite(db, id(req, 'customerId', 'Customer'), id(req, 'siteId', 'Site'), req.user!.id);
+    res.status(204).end();
   });
 
   return api;
