@@ -49,7 +49,8 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 1. On this repo's GitHub page: **Code → Codespaces → Create codespace on main**.
 2. Wait 3–5 minutes for the first setup (it installs, builds and loads demo data).
-3. A browser tab opens on port 3000. If not: **Ports** tab → port 3000 → globe icon.
+3. A terminal named **server** shows `HelpDesk Pro listening ... 3000`. Then open the **Ports** tab → port 3000 → globe icon.
+   If you see HTTP 502, the app isn't running: open a terminal and run `npm start`.
 4. Log in with **demo / demo-pass-123**.
 
 To start it again later: GitHub → your avatar → **Your codespaces** → open it. Run tests inside it with `npm test`.

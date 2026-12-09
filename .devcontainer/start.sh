@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Runs every time the Codespace starts: start the app on port 3000 in the
-# background. Log: /tmp/helpdesk.log
+# Runs each time the Codespace opens, in its own terminal ("server").
+# The app runs in the foreground there, so Codespaces keeps it alive.
 cd "$(dirname "$0")/.."
 pkill -f "dist/server/src/server.js" 2>/dev/null || true
-nohup env NODE_ENV=production node dist/server/src/server.js > /tmp/helpdesk.log 2>&1 &
-echo "HelpDesk Pro is starting on port 3000 (log: /tmp/helpdesk.log)"
+
+# First-time setup not finished (or failed)? Do it now.
+if [ ! -f dist/server/src/server.js ] || [ ! -f .env ]; then
+  bash .devcontainer/setup.sh
+fi
+
+echo "Starting HelpDesk Pro on port 3000. Log in with demo / demo-pass-123"
+exec node dist/server/src/server.js
