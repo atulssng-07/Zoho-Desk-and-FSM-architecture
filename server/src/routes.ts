@@ -5,7 +5,9 @@ import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
-import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, SITE_STATUSES } from './db/schema.js';
+import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, SITE_STATUSES } from './db/schema.js';
+import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
+import { createSkill, listSkills, updateSkill } from './engineers/skills.service.js';
 import { assetsOfSite, createAsset, getAssetDetail, listAssets, removeAsset, todayIn, updateAsset } from './assets/assets.service.js';
 import {
   contractsForAsset,
@@ -58,6 +60,15 @@ const assetListSchema = z.object({
   warranty: z.enum(['in', 'expired', 'none']).optional().or(z.literal('').transform(() => undefined)),
   amcId: optionalId,
   amc: z.enum(['yes', 'no']).optional().or(z.literal('').transform(() => undefined)),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+});
+
+const engineerListSchema = z.object({
+  q: z.string().max(100).optional(),
+  zoneId: optionalId,
+  status: z.enum(ENGINEER_STATUSES).optional().or(z.literal('').transform(() => undefined)),
+  skillId: optionalId,
+  canLead: z.enum(['yes', 'no']).optional().or(z.literal('').transform(() => undefined)),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
 });
 
@@ -155,6 +166,7 @@ export function apiRoutes(
       assetCategories: ASSET_CATEGORIES,
       assetStatuses: ASSET_STATUSES,
       amcContractTypes: AMC_CONTRACT_TYPES,
+      engineerStatuses: ENGINEER_STATUSES,
       today: todayIn(config.timezone),
     });
   });
@@ -259,6 +271,46 @@ export function apiRoutes(
   api.delete('/customers/:customerId/sites/:siteId', async (req, res) => {
     await removeSite(db, id(req, 'customerId', 'Customer'), id(req, 'siteId', 'Site'), req.user!.id);
     res.status(204).end();
+  });
+
+  // 1.6 Engineer and Skill master
+  api.get('/engineers', async (req, res) => {
+    const parsed = engineerListSchema.safeParse(req.query);
+    if (!parsed.success) throw badQuery(parsed.error);
+    res.json(await listEngineers(db, { ...parsed.data, pageSize: 25 }));
+  });
+
+  api.get('/engineers/:engineerId', async (req, res) => {
+    res.json(await getEngineerDetail(db, id(req, 'engineerId', 'Engineer')));
+  });
+
+  api.post('/engineers', async (req, res) => {
+    res.status(201).json(await createEngineer(db, req.body, req.user!.id));
+  });
+
+  api.put('/engineers/:engineerId', async (req, res) => {
+    res.json(await updateEngineer(db, id(req, 'engineerId', 'Engineer'), req.body, req.user!.id));
+  });
+
+  api.delete('/engineers/:engineerId', async (req, res) => {
+    await removeEngineer(db, id(req, 'engineerId', 'Engineer'), req.user!.id);
+    res.status(204).end();
+  });
+
+  api.get('/user-options', async (_req, res) => {
+    res.json(await userOptions(db));
+  });
+
+  api.get('/skills', async (_req, res) => {
+    res.json(await listSkills(db));
+  });
+
+  api.post('/skills', async (req, res) => {
+    res.status(201).json(await createSkill(db, req.body, req.user!.id));
+  });
+
+  api.put('/skills/:skillId', async (req, res) => {
+    res.json(await updateSkill(db, id(req, 'skillId', 'Skill'), req.body, req.user!.id));
   });
 
   return api;

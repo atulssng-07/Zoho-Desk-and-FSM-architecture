@@ -304,6 +304,82 @@ export const amcContractSites = pgTable(
   (t) => [primaryKey({ columns: [t.contractId, t.siteId] }), index('amc_sites_site_idx').on(t.siteId)],
 );
 
+export const ENGINEER_STATUSES = ['Active', 'On leave', 'Left'] as const;
+export type EngineerStatus = (typeof ENGINEER_STATUSES)[number];
+export const SKILL_LEVELS = [1, 2, 3] as const;
+
+/** Skill master (1.6): what an engineer can do. Category matches asset categories. */
+export const skills = pgTable(
+  'skills',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    name: varchar('name', { length: 80 }).notNull(),
+    category: varchar('category', { length: 40 }).$type<AssetCategory>().notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    ...audit,
+  },
+  (t) => [
+    uniqueIndex('skills_name_unique').on(sql`lower(${t.name})`).where(sql`${t.deletedAt} is null`),
+    check(
+      'skills_category_check',
+      sql`${t.category} in ('CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other')`,
+    ),
+  ],
+);
+
+/** 1.6 Engineer: field / service engineer who gets jobs. */
+export const engineers = pgTable(
+  'engineers',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    engineerName: varchar('engineer_name', { length: 140 }).notNull(),
+    erpnextEmployeeId: varchar('erpnext_employee_id', { length: 140 }).notNull(),
+    lystlocEmployeeId: varchar('lystloc_employee_id', { length: 60 }).notNull().default(''),
+    mobile: varchar('mobile', { length: 20 }).notNull(),
+    whatsapp: varchar('whatsapp', { length: 20 }).notNull().default(''),
+    designation: varchar('designation', { length: 140 }).notNull().default(''),
+    baseZoneId: bigint('base_zone_id', { mode: 'number' })
+      .notNull()
+      .references(() => zones.id, { onDelete: 'restrict' }),
+    canLead: boolean('can_lead').notNull().default(false),
+    maxJobsPerDay: integer('max_jobs_per_day').notNull().default(4),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    status: varchar('status', { length: 20 }).$type<EngineerStatus>().notNull().default('Active'),
+    ...audit,
+  },
+  (t) => [
+    index('engineers_zone_idx').on(t.baseZoneId),
+    index('engineers_name_idx').on(t.engineerName),
+    uniqueIndex('engineers_erpnext_id_unique').on(sql`lower(${t.erpnextEmployeeId})`).where(sql`${t.deletedAt} is null`),
+    uniqueIndex('engineers_lystloc_id_unique')
+      .on(sql`lower(${t.lystlocEmployeeId})`)
+      .where(sql`${t.lystlocEmployeeId} <> '' and ${t.deletedAt} is null`),
+    uniqueIndex('engineers_mobile_unique').on(t.mobile).where(sql`${t.deletedAt} is null`),
+    uniqueIndex('engineers_user_unique').on(t.userId).where(sql`${t.userId} is not null and ${t.deletedAt} is null`),
+    check('engineers_status_check', sql`${t.status} in ('Active', 'On leave', 'Left')`),
+    check('engineers_max_jobs_check', sql`${t.maxJobsPerDay} between 1 and 20`),
+  ],
+);
+
+/** Engineer's skills (child table): one row per skill, level 1-3. */
+export const engineerSkills = pgTable(
+  'engineer_skills',
+  {
+    engineerId: bigint('engineer_id', { mode: 'number' })
+      .notNull()
+      .references(() => engineers.id, { onDelete: 'cascade' }),
+    skillId: bigint('skill_id', { mode: 'number' })
+      .notNull()
+      .references(() => skills.id, { onDelete: 'restrict' }),
+    level: integer('level').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.engineerId, t.skillId] }),
+    index('engineer_skills_skill_idx').on(t.skillId),
+    check('engineer_skills_level_check', sql`${t.level} between 1 and 3`),
+  ],
+);
+
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
 export const syncLogs = pgTable(
   'sync_logs',
@@ -331,3 +407,5 @@ export type Site = typeof sites.$inferSelect;
 export type Zone = typeof zones.$inferSelect;
 export type Asset = typeof assets.$inferSelect;
 export type AmcContract = typeof amcContracts.$inferSelect;
+export type Skill = typeof skills.$inferSelect;
+export type Engineer = typeof engineers.$inferSelect;

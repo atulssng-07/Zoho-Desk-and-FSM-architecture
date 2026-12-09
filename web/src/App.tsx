@@ -4,6 +4,9 @@ import { api, type User } from './api';
 import { AssetForm } from './pages/AssetForm';
 import { AssetList } from './pages/AssetList';
 import { ContactForm } from './pages/ContactForm';
+import { EngineerForm } from './pages/EngineerForm';
+import { EngineerList } from './pages/EngineerList';
+import { SkillList } from './pages/SkillList';
 import { AmcForm } from './pages/customer/AmcForm';
 import { CustomerAmc } from './pages/customer/CustomerAmc';
 import { CustomerAssets } from './pages/customer/CustomerAssets';
@@ -68,6 +71,7 @@ function Layout({ children }: { children: ReactNode }) {
               </NavLink>
               <NavLink to="/sites">All Sites</NavLink>
               <NavLink to="/assets">All Assets</NavLink>
+              <NavLink to="/engineers">Engineers</NavLink>
             </nav>
             <span className="spacer" />
             <div className="user">
@@ -136,6 +140,10 @@ export function App() {
           </Route>
           <Route path="/sites" element={page(<SiteList />)} />
           <Route path="/assets" element={page(<AssetList />)} />
+          <Route path="/engineers" element={page(<EngineerList />)} />
+          <Route path="/engineers/new" element={page(<EngineerForm />)} />
+          <Route path="/engineers/:engineerId/edit" element={page(<EngineerForm />)} />
+          <Route path="/skills" element={page(<SkillList />)} />
           <Route path="*" element={<Navigate to="/customers" replace />} />
         </Routes>
       </Layout>

@@ -119,6 +119,7 @@ export type Meta = {
   assetCategories: string[];
   assetStatuses: string[];
   amcContractTypes: string[];
+  engineerStatuses: EngineerStatus[];
   today: string;
 };
 
@@ -236,3 +237,43 @@ export const MOBILE_RE = /^[6-9]\d{9}$/;
 
 export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// ---- 1.6 Engineer and Skill ------------------------------------------------
+
+export type EngineerStatus = 'Active' | 'On leave' | 'Left';
+
+export type Skill = { id: number; name: string; category: string; isActive: boolean; engineersCount?: number };
+export const getSkills = () => api<Skill[]>('GET', '/skills');
+
+export type EngineerRow = {
+  id: number;
+  engineerName: string;
+  erpnextEmployeeId: string;
+  designation: string;
+  mobile: string;
+  zone: string;
+  canLead: boolean;
+  maxJobsPerDay: number;
+  status: EngineerStatus;
+  skills: string[];
+};
+
+export type EngineerList = { items: EngineerRow[]; page: number; pageSize: number; total: number; pages: number };
+
+export type Engineer = {
+  id: number;
+  engineerName: string;
+  erpnextEmployeeId: string;
+  lystlocEmployeeId: string;
+  mobile: string;
+  whatsapp: string;
+  designation: string;
+  baseZoneId: number;
+  canLead: boolean;
+  maxJobsPerDay: number;
+  userId: number | null;
+  status: EngineerStatus;
+  skills: { skillId: number; level: number; name: string; category: string; isActive: boolean }[];
+};
+
+export type UserOption = { id: number; username: string; fullName: string; isActive: boolean; engineerId: number | null };

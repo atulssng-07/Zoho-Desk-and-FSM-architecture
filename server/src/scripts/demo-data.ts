@@ -5,12 +5,12 @@
  * Lets the screens be seen before the ERPNext keys are set.
  * Every demo ERPNext ID starts with DEMO-.
  */
-import { and, eq, inArray, like } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like } from 'drizzle-orm';
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.js';
 import { writeContact } from '../customers/contacts.service.js';
 import { createDatabase } from '../db/client.js';
-import { amcContractSites, amcContracts, assets, contacts, customers, sites, zones } from '../db/schema.js';
+import { amcContractSites, amcContracts, assets, contacts, customers, engineerSkills, engineers, sites, skills, zones } from '../db/schema.js';
 import { todayIn } from '../assets/assets.service.js';
 
 type DemoContact = [name: string, designation: string, mobile: string, email: string, primary: boolean, fromErpnext: boolean];
@@ -60,6 +60,8 @@ try {
     const demoIds = (await tx.select({ id: customers.id }).from(customers).where(like(customers.erpnextId, 'DEMO-%'))).map((c) => c.id);
 
     if (values.remove) {
+      const removedEngineers = await tx.delete(engineers).where(like(engineers.erpnextEmployeeId, 'DEMO-EMP-%')).returning({ id: engineers.id });
+      console.log(`Removed ${removedEngineers.length} demo engineers.`);
       if (demoIds.length) {
         await tx.update(assets).set({ parentAssetId: null, amcId: null }).where(inArray(assets.customerId, demoIds));
         const demoAmc = (await tx.select({ id: amcContracts.id }).from(amcContracts).where(inArray(amcContracts.customerId, demoIds))).map((c) => c.id);
@@ -178,6 +180,35 @@ try {
         .set({ amcId: c!.id })
         .where(and(eq(assets.customerId, customer!.id), inArray(assets.siteId, siteRows.map((s) => s.id)), inArray(assets.category, a.categories as ('CCTV' | 'Network' | 'Fire Alarm' | 'AV')[])));
     }
+
+    // 1.6 Demo engineers (skills from the starting skill list)
+    const DEMO_ENGINEERS = [
+      { id: 'DEMO-EMP-001', name: 'Demo Rahul Negi', designation: 'Senior Service Engineer', mobile: '9000000101', zone: 'Dehradun', lead: true, max: 4, status: 'Active' as const,
+        skills: [['CCTV installation', 3], ['NVR / VMS configuration', 3], ['Switch / router / firewall', 2]] as const },
+      { id: 'DEMO-EMP-002', name: 'Demo Amit Rawat', designation: 'Service Engineer', mobile: '9000000102', zone: 'Rishikesh-Haridwar', lead: false, max: 5, status: 'Active' as const,
+        skills: [['CCTV installation', 2], ['Structured cabling', 2], ['Fibre splicing', 1]] as const },
+      { id: 'DEMO-EMP-003', name: 'Demo Sunil Bisht', designation: 'Fire & Safety Technician', mobile: '9000000103', zone: 'Dehradun', lead: true, max: 4, status: 'Active' as const,
+        skills: [['Fire alarm panel', 3], ['Fire detector wiring', 3], ['PA system', 2]] as const },
+      { id: 'DEMO-EMP-004', name: 'Demo Pooja Thapa', designation: 'AV Engineer', mobile: '9000000104', zone: 'Kumaon', lead: false, max: 3, status: 'On leave' as const,
+        skills: [['AV / video conferencing', 3], ['Access control & biometrics', 1]] as const },
+    ];
+    let engineersAdded = 0;
+    for (const e of DEMO_ENGINEERS) {
+      const [exists] = await tx.select({ id: engineers.id }).from(engineers).where(and(eq(engineers.erpnextEmployeeId, e.id), isNull(engineers.deletedAt))).limit(1);
+      if (exists) continue;
+      const [zone] = await tx.select({ id: zones.id }).from(zones).where(eq(zones.name, e.zone)).limit(1);
+      if (!zone) throw new Error(`Zone ${e.zone} not found. Run: npm run db:migrate`);
+      const [eng] = await tx
+        .insert(engineers)
+        .values({ engineerName: e.name, erpnextEmployeeId: e.id, mobile: e.mobile, whatsapp: e.mobile, designation: e.designation, baseZoneId: zone.id, canLead: e.lead, maxJobsPerDay: e.max, status: e.status })
+        .returning();
+      for (const [skillName, level] of e.skills) {
+        const [skill] = await tx.select({ id: skills.id }).from(skills).where(and(eq(skills.name, skillName), isNull(skills.deletedAt))).limit(1);
+        if (skill) await tx.insert(engineerSkills).values({ engineerId: eng!.id, skillId: skill.id, level });
+      }
+      engineersAdded++;
+    }
+    console.log(`Added ${engineersAdded} demo engineers.`);
 
     console.log(`Loaded ${DEMO.length} demo customers, ${DEMO_SITES.length} sites, ${DEMO_ASSETS.length} assets and ${DEMO_AMC.length} AMC contracts. Remove with: npm run demo-data -- --remove`);
   });

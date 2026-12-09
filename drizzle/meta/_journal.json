@@ -43,6 +43,13 @@
       "when": 1796806245273,
       "tag": "0005_amc_contracts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796811282219,
+      "tag": "0006_engineers",
+      "breakpoints": true
     }
   ]
 }

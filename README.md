@@ -16,6 +16,7 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | – | Zone | `zones` | Saved list; users add zones from the site form |
 | 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
 | 1.5 | AMC Contract | `amc_contracts`, `amc_contract_sites` | Added and edited here |
+| 1.6 | Engineer + Skill | `engineers`, `engineer_skills`, `skills` | Added and edited here (top menu → Engineers) |
 
 **Everything is organised by customer.** Open a customer to see tabs: **Details & Contacts**, **Sites**, **Assets**, **AMC Contracts**, each showing only that customer's records. "All Sites" and "All Assets" in the top menu search across every customer.
 | – | Login users | `users` | Username + password (roles come with module 1.13) |
@@ -71,6 +72,17 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - **Link matching assets** links every in-use asset at the covered sites, in the covered categories, that has no AMC yet.
 - Sites or categories can't be removed from a contract while linked assets need them.
 - `sla_policy_id` is ready for module 1.8; signed-contract upload comes with module 1.12 (Attachments).
+
+**Engineer and Skill** (top menu → Engineers)
+- Fields: name, ERPNext Employee ID, Lystloc Employee ID, mobile, WhatsApp, designation, base zone, can lead a job, max jobs per day (default 4), app user (login), status (Active / On leave / Left), and the skills table (skill + level 1–3).
+- Required: name, ERPNext Employee ID, mobile, base zone. An **Active** engineer needs at least one skill.
+- ERPNext Employee ID, Lystloc ID (when filled), mobile and app user are each unique across engineers; the message names who already uses it.
+- Mobile and WhatsApp: valid 10-digit Indian mobiles, stored as 10 digits.
+- Max jobs per day 1–20. Base zone must be active (an engineer keeps a zone switched off later).
+- Skills: no skill twice, level 1 basic / 2 independent / 3 expert. Switched-off skills can't be newly given.
+- Remove = soft delete and frees the login; normally set status **Left** instead.
+- List: search name, employee ID, mobile; filter by zone, skill, status, can lead.
+- **Skills list**: add, rename, change category, switch off. Category = asset category, so jobs can be matched to engineers. 11 starting skills come with the migration.
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -172,6 +184,7 @@ server/src/
   zones/                 saved zone list
   assets/                1.4 Asset: rules, queries, warranty
   amc/                   1.5 AMC Contract: rules, status, renewal
+  engineers/             1.6 Engineer and Skill master
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -215,6 +228,14 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/customers/:id/amc/:amcId/renew` | create the Draft renewal |
 | POST | `/api/customers/:id/amc/:amcId/link-assets` | link matching unlinked assets |
 | GET | `/api/customers/:id/amc-options` | contracts an asset can be linked to |
+| GET | `/api/engineers` | list (`q`, `zoneId`, `skillId`, `status`, `canLead`, `page`) |
+| GET | `/api/engineers/:id` | one engineer + skills |
+| POST | `/api/engineers` | add engineer with `skills: [{skillId, level}]` |
+| PUT | `/api/engineers/:id` | edit (skills list is replaced) |
+| DELETE | `/api/engineers/:id` | remove (soft delete) |
+| GET | `/api/skills` | skill master with engineer counts |
+| POST | `/api/skills` · PUT `/api/skills/:id` | add / edit skill |
+| GET | `/api/user-options` | logins for the "App user" drop-down |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
@@ -222,4 +243,4 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 
 ## Next
 
-- Module 1.6 Engineer and Skill.
+- Module 1.7 Ticket Category.

@@ -1,0 +1,350 @@
+/** 1.6 Engineer: add or edit, with the skills child table. */
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router';
+import { api, ApiError, getMeta, getSkills, getZones, type Engineer, type Meta, type Skill, type UserOption, type Zone } from '../api';
+import { useGoWithFlash } from '../App';
+
+type Form = {
+  engineerName: string;
+  erpnextEmployeeId: string;
+  lystlocEmployeeId: string;
+  mobile: string;
+  whatsapp: string;
+  designation: string;
+  baseZoneId: string;
+  canLead: boolean;
+  maxJobsPerDay: string;
+  userId: string;
+  status: string;
+};
+
+type SkillRow = { skillId: string; level: string };
+
+const EMPTY: Form = {
+  engineerName: '', erpnextEmployeeId: '', lystlocEmployeeId: '', mobile: '', whatsapp: '', designation: '',
+  baseZoneId: '', canLead: false, maxJobsPerDay: '4', userId: '', status: 'Active',
+};
+
+const LEVELS = [
+  { value: '1', label: '1 – Basic (can assist)' },
+  { value: '2', label: '2 – Independent' },
+  { value: '3', label: '3 – Expert (can train others)' },
+];
+
+export function EngineerForm() {
+  const { engineerId } = useParams();
+  const editing = !!engineerId;
+  const go = useGoWithFlash();
+  const listUrl = '/engineers';
+
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [users, setUsers] = useState<UserOption[]>([]);
+  const [current, setCurrent] = useState<Engineer | null>(null);
+  const [form, setForm] = useState<Form>(EMPTY);
+  const [rows, setRows] = useState<SkillRow[]>([{ skillId: '', level: '2' }]);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      getMeta(),
+      getZones(),
+      getSkills(),
+      api<UserOption[]>('GET', '/user-options'),
+      editing ? api<Engineer>('GET', `/engineers/${engineerId}`) : Promise.resolve(null),
+    ])
+      .then(([m, zs, ss, us, eng]) => {
+        setMeta(m);
+        setZones(zs);
+        setSkills(ss);
+        setUsers(us);
+        if (eng) {
+          setCurrent(eng);
+          setForm({
+            engineerName: eng.engineerName, erpnextEmployeeId: eng.erpnextEmployeeId, lystlocEmployeeId: eng.lystlocEmployeeId,
+            mobile: eng.mobile, whatsapp: eng.whatsapp, designation: eng.designation, baseZoneId: String(eng.baseZoneId),
+            canLead: eng.canLead, maxJobsPerDay: String(eng.maxJobsPerDay), userId: eng.userId ? String(eng.userId) : '', status: eng.status,
+          });
+          setRows(eng.skills.map((s) => ({ skillId: String(s.skillId), level: String(s.level) })));
+        }
+        setLoaded(true);
+      })
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the page.'));
+  }, [engineerId, editing]);
+
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const setRow = (n: number, change: Partial<SkillRow>) => setRows((rs) => rs.map((r, i) => (i === n ? { ...r, ...change } : r)));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setFields({});
+    setError('');
+    const body = {
+      ...form,
+      baseZoneId: form.baseZoneId ? Number(form.baseZoneId) : null,
+      userId: form.userId ? Number(form.userId) : null,
+      skills: rows.filter((r) => r.skillId).map((r) => ({ skillId: Number(r.skillId), level: Number(r.level) })),
+    };
+    try {
+      if (editing) await api('PUT', `/engineers/${engineerId}`, body);
+      else await api('POST', '/engineers', body);
+      go(listUrl, { type: 'success', text: editing ? 'Engineer updated.' : 'Engineer added.' });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        // Skill row messages come back numbered among the filled rows only
+        const filled = rows.map((r, i) => (r.skillId ? i : -1)).filter((i) => i >= 0);
+        const mapped: Record<string, string> = {};
+        for (const [k, v] of Object.entries(err.fields)) {
+          const m = k.match(/^skills\.(\d+)\.(\w+)$/);
+          mapped[m ? `skills.${filled[Number(m[1])]}.${m[2]}` : k] = v;
+        }
+        setFields(mapped);
+        setError(err.message);
+      } else setError('Could not reach the server.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!current || !window.confirm(`Remove ${current.engineerName}? Usually it is better to set the status to "Left".`)) return;
+    try {
+      await api('DELETE', `/engineers/${engineerId}`);
+      go(listUrl, { type: 'success', text: `${current.engineerName} removed.` });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not remove the engineer.');
+    }
+  };
+
+  const a11y = (key: string) => ({
+    id: key,
+    className: fields[key] ? 'invalid' : undefined,
+    'aria-invalid': !!fields[key],
+    'aria-describedby': fields[key] ? `${key}-error` : undefined,
+  });
+  const err = (key: string) =>
+    fields[key] ? (
+      <p className="error" id={`${key}-error`}>
+        {fields[key]}
+      </p>
+    ) : null;
+
+  const currentSkillIds = new Set(current?.skills.map((s) => s.skillId) ?? []);
+  const skillChoices = skills.filter((s) => s.isActive || currentSkillIds.has(s.id));
+  const categories = [...new Set(skillChoices.map((s) => s.category))];
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="muted">
+            <Link to={listUrl} className="link">
+              ← Engineers
+            </Link>
+          </p>
+          <h1>{editing ? `Edit ${current?.engineerName ?? 'engineer'}` : 'Add engineer'}</h1>
+        </div>
+      </div>
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      <form className="card form form-wide" onSubmit={submit} noValidate>
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="engineerName">
+              Engineer Name <span className="req">*</span>
+            </label>
+            <input type="text" maxLength={140} value={form.engineerName} onChange={(e) => set('engineerName', e.target.value)} {...a11y('engineerName')} />
+            {err('engineerName')}
+          </div>
+          <div className="field">
+            <label htmlFor="designation">Designation</label>
+            <input type="text" maxLength={140} placeholder="e.g. Service Engineer" value={form.designation} onChange={(e) => set('designation', e.target.value)} {...a11y('designation')} />
+            {err('designation')}
+          </div>
+        </div>
+
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="erpnextEmployeeId">
+              ERPNext Employee ID <span className="req">*</span>
+            </label>
+            <input type="text" maxLength={140} placeholder="e.g. HR-EMP-00012" value={form.erpnextEmployeeId} onChange={(e) => set('erpnextEmployeeId', e.target.value)} {...a11y('erpnextEmployeeId')} />
+            <p className="hint">Used to send job hours and costs back to ERPNext.</p>
+            {err('erpnextEmployeeId')}
+          </div>
+          <div className="field">
+            <label htmlFor="lystlocEmployeeId">Lystloc Employee ID</label>
+            <input type="text" maxLength={60} value={form.lystlocEmployeeId} onChange={(e) => set('lystlocEmployeeId', e.target.value)} {...a11y('lystlocEmployeeId')} />
+            <p className="hint">Links this engineer's Lystloc check-ins and GPS.</p>
+            {err('lystlocEmployeeId')}
+          </div>
+        </div>
+
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="mobile">
+              Mobile <span className="req">*</span>
+            </label>
+            <input type="tel" maxLength={20} placeholder="10 digits" value={form.mobile} onChange={(e) => set('mobile', e.target.value)} {...a11y('mobile')} />
+            {err('mobile')}
+          </div>
+          <div className="field">
+            <label htmlFor="whatsapp">WhatsApp Number</label>
+            <input type="tel" maxLength={20} placeholder="Leave blank if same as mobile" value={form.whatsapp} onChange={(e) => set('whatsapp', e.target.value)} {...a11y('whatsapp')} />
+            {form.mobile && !form.whatsapp && (
+              <button type="button" className="link-btn add-inline" onClick={() => set('whatsapp', form.mobile)}>
+                Same as mobile
+              </button>
+            )}
+            {err('whatsapp')}
+          </div>
+        </div>
+
+        <div className="field-row three">
+          <div className="field">
+            <label htmlFor="baseZoneId">
+              Base Zone <span className="req">*</span>
+            </label>
+            <select value={form.baseZoneId} onChange={(e) => set('baseZoneId', e.target.value)} {...a11y('baseZoneId')}>
+              <option value="">Choose…</option>
+              {zones
+                .filter((z) => z.isActive || z.id === current?.baseZoneId)
+                .map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name}
+                  </option>
+                ))}
+            </select>
+            {err('baseZoneId')}
+          </div>
+          <div className="field">
+            <label htmlFor="maxJobsPerDay">Max Jobs per Day</label>
+            <input type="number" min={1} max={20} value={form.maxJobsPerDay} onChange={(e) => set('maxJobsPerDay', e.target.value)} {...a11y('maxJobsPerDay')} />
+            {err('maxJobsPerDay')}
+          </div>
+          <div className="field">
+            <label htmlFor="status">Status</label>
+            <select value={form.status} onChange={(e) => set('status', e.target.value)} {...a11y('status')}>
+              {(meta?.engineerStatuses ?? ['Active', 'On leave', 'Left']).map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+            {err('status')}
+          </div>
+        </div>
+
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="userId">App User (login)</label>
+            <select value={form.userId} onChange={(e) => set('userId', e.target.value)} {...a11y('userId')}>
+              <option value="">— None —</option>
+              {users
+                .filter((u) => (u.isActive && (!u.engineerId || u.engineerId === current?.id)) || u.id === current?.userId)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName ? `${u.fullName} (${u.username})` : u.username}
+                  </option>
+                ))}
+            </select>
+            <p className="hint">The login this engineer uses on the mobile app. One login per engineer.</p>
+            {err('userId')}
+          </div>
+          <div className="field check" style={{ alignSelf: 'center' }}>
+            <input id="canLead" type="checkbox" checked={form.canLead} onChange={(e) => set('canLead', e.target.checked)} />
+            <label htmlFor="canLead">Can lead a job (team leader on multi-engineer jobs)</label>
+          </div>
+        </div>
+
+        <fieldset className="gps">
+          <legend>
+            Skills {form.status === 'Active' && <span className="req">*</span>}
+          </legend>
+          <p className="hint">
+            Level 1 = basic, 2 = works independently, 3 = expert. Need a new skill?{' '}
+            <Link to="/skills" className="link">
+              Open the Skills list
+            </Link>
+            .
+          </p>
+          {err('skills')}
+          <table className="child-table">
+            <thead>
+              <tr>
+                <th>Skill</th>
+                <th>Level</th>
+                <th aria-label="Remove" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, n) => (
+                <tr key={n}>
+                  <td>
+                    <select value={r.skillId} onChange={(e) => setRow(n, { skillId: e.target.value })} aria-label={`Skill ${n + 1}`} {...a11y(`skills.${n}.skillId`)} id={undefined}>
+                      <option value="">Choose…</option>
+                      {categories.map((c) => (
+                        <optgroup key={c} label={c}>
+                          {skillChoices
+                            .filter((s) => s.category === c)
+                            .map((s) => (
+                              <option key={s.id} value={s.id} disabled={rows.some((o, i) => i !== n && o.skillId === String(s.id))}>
+                                {s.name}
+                                {s.isActive ? '' : ' (switched off)'}
+                              </option>
+                            ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    {err(`skills.${n}.skillId`)}
+                  </td>
+                  <td>
+                    <select value={r.level} onChange={(e) => setRow(n, { level: e.target.value })} aria-label={`Level ${n + 1}`}>
+                      {LEVELS.map((l) => (
+                        <option key={l.value} value={l.value}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                    {err(`skills.${n}.level`)}
+                  </td>
+                  <td>
+                    <button type="button" className="link-btn text-error" onClick={() => setRows((rs) => rs.filter((_, i) => i !== n))} aria-label={`Remove skill ${n + 1}`}>
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button type="button" className="link-btn add-inline" onClick={() => setRows((rs) => [...rs, { skillId: '', level: '2' }])}>
+            + Add skill
+          </button>
+        </fieldset>
+
+        <div className="form-actions">
+          <button type="submit" className="btn" disabled={busy || !loaded}>
+            {busy ? 'Saving…' : editing ? 'Save changes' : 'Add engineer'}
+          </button>
+          <Link to={listUrl} className="link">
+            Cancel
+          </Link>
+          <span className="spacer" />
+          {editing && (
+            <button type="button" className="link-btn text-error" onClick={remove}>
+              Remove engineer
+            </button>
+          )}
+        </div>
+      </form>
+    </>
+  );
+}
