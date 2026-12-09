@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.js';
 import { writeContact } from '../customers/contacts.service.js';
 import { createDatabase } from '../db/client.js';
-import { contacts, customers, sites } from '../db/schema.js';
+import { contacts, customers, sites, zones } from '../db/schema.js';
 
 type DemoContact = [name: string, designation: string, mobile: string, email: string, primary: boolean, fromErpnext: boolean];
 const DEMO: [string, string, string, string, string, 'Active' | 'Blocked', DemoContact[]][] = [
@@ -95,9 +95,11 @@ try {
         .from(sites)
         .where(and(eq(sites.customerId, customer!.id), eq(sites.siteName, site.siteName)))
         .limit(1);
+      const [zone] = await tx.select({ id: zones.id }).from(zones).where(eq(zones.name, site.zone)).limit(1);
+      if (!zone) throw new Error(`Zone ${site.zone} not found. Run: npm run db:migrate`);
       const row = {
         siteName: site.siteName, customerId: customer!.id, address: site.address, city: site.city, state: 'Uttarakhand',
-        pincode: site.pincode, zone: site.zone, latitude: site.latitude, longitude: site.longitude,
+        pincode: site.pincode, zoneId: zone.id, latitude: site.latitude, longitude: site.longitude,
         contactId: contact?.id ?? null, status: site.status ?? ('Active' as const), deletedAt: null,
       };
       if (existing) await tx.update(sites).set(row).where(eq(sites.id, existing.id));

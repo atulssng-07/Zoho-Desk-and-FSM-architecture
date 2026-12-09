@@ -109,6 +109,18 @@ export const contacts = pgTable(
   ],
 );
 
+/** Service zones (used for sites, engineers and dispatch). Users can add more. */
+export const zones = pgTable(
+  'zones',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    name: varchar('name', { length: 60 }).notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    ...audit,
+  },
+  (t) => [uniqueIndex('zones_name_unique').on(sql`lower(${t.name})`).where(sql`${t.deletedAt} is null`)],
+);
+
 export const SITE_STATUSES = ['Active', 'Inactive'] as const;
 export type SiteStatus = (typeof SITE_STATUSES)[number];
 
@@ -133,7 +145,9 @@ export const sites = pgTable(
     city: varchar('city', { length: 80 }).notNull(),
     state: varchar('state', { length: 60 }).notNull(),
     pincode: varchar('pincode', { length: 6 }).notNull(),
-    zone: varchar('zone', { length: 60 }).notNull(),
+    zoneId: bigint('zone_id', { mode: 'number' })
+      .notNull()
+      .references(() => zones.id, { onDelete: 'restrict' }),
     latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }).notNull(),
     longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }).notNull(),
     geofenceM: integer('geofence_m').notNull().default(200),
@@ -146,7 +160,7 @@ export const sites = pgTable(
   },
   (t) => [
     index('sites_customer_idx').on(t.customerId),
-    index('sites_zone_idx').on(t.zone),
+    index('sites_zone_idx').on(t.zoneId),
     index('sites_name_idx').on(t.siteName),
     // One customer cannot have two sites with the same name (any letter case)
     uniqueIndex('sites_name_per_customer')
@@ -184,3 +198,4 @@ export type Customer = typeof customers.$inferSelect;
 export type Contact = typeof contacts.$inferSelect;
 export type SyncLog = typeof syncLogs.$inferSelect;
 export type Site = typeof sites.$inferSelect;
+export type Zone = typeof zones.$inferSelect;

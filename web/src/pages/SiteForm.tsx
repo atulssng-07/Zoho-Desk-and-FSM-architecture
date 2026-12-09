@@ -1,7 +1,7 @@
 /** 1.3 Site: add or edit, inside its customer. */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, ApiError, getMeta, type CustomerDetailData, type Meta, type Site } from '../api';
+import { api, ApiError, getMeta, getZones, type CustomerDetailData, type Meta, type Site, type Zone } from '../api';
 import { useGoWithFlash } from '../App';
 
 type Form = {
@@ -10,7 +10,7 @@ type Form = {
   city: string;
   state: string;
   pincode: string;
-  zone: string;
+  zoneId: string;
   latitude: string;
   longitude: string;
   geofenceM: string;
@@ -20,7 +20,7 @@ type Form = {
 };
 
 const EMPTY: Form = {
-  siteName: '', address: '', city: '', state: 'Uttarakhand', pincode: '', zone: '',
+  siteName: '', address: '', city: '', state: 'Uttarakhand', pincode: '', zoneId: '',
   latitude: '', longitude: '', geofenceM: '200', contactId: '', accessNotes: '', status: 'Active',
 };
 
@@ -38,6 +38,11 @@ export function SiteForm() {
 
   const [detail, setDetail] = useState<CustomerDetailData | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [currentZoneId, setCurrentZoneId] = useState<number | null>(null);
+  const [addingZone, setAddingZone] = useState(false);
+  const [newZone, setNewZone] = useState('');
+  const [zoneError, setZoneError] = useState('');
   const [siteCode, setSiteCode] = useState('');
   const [form, setForm] = useState<Form>(EMPTY);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -48,16 +53,19 @@ export function SiteForm() {
     Promise.all([
       api<CustomerDetailData>('GET', `/customers/${customerId}`),
       getMeta(),
+      getZones(),
       editing ? api<Site>('GET', `/customers/${customerId}/sites/${siteId}`) : Promise.resolve(null),
     ])
-      .then(([d, m, site]) => {
+      .then(([d, m, zs, site]) => {
         setDetail(d);
         setMeta(m);
+        setZones(zs);
         if (site) {
           setSiteCode(site.siteCode);
+          setCurrentZoneId(site.zoneId);
           setForm({
             siteName: site.siteName, address: site.address, city: site.city, state: site.state,
-            pincode: site.pincode, zone: site.zone, latitude: String(site.latitude), longitude: String(site.longitude),
+            pincode: site.pincode, zoneId: String(site.zoneId), latitude: String(site.latitude), longitude: String(site.longitude),
             geofenceM: String(site.geofenceM), contactId: site.contactId ? String(site.contactId) : '',
             accessNotes: site.accessNotes, status: site.status,
           });
@@ -81,7 +89,11 @@ export function SiteForm() {
     setBusy(true);
     setFields({});
     setError('');
-    const body = { ...form, contactId: form.contactId ? Number(form.contactId) : null };
+    const body = {
+      ...form,
+      zoneId: form.zoneId ? Number(form.zoneId) : null,
+      contactId: form.contactId ? Number(form.contactId) : null,
+    };
     try {
       if (editing) await api('PUT', `/customers/${customerId}/sites/${siteId}`, body);
       else await api('POST', `/customers/${customerId}/sites`, body);
@@ -93,6 +105,20 @@ export function SiteForm() {
       } else setError('Could not reach the server.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Save a new zone for everyone, then pick it for this site. */
+  const saveZone = async () => {
+    setZoneError('');
+    try {
+      const zone = await api<Zone>('POST', '/zones', { name: newZone });
+      setZones((zs) => [...zs, zone].sort((a, b) => a.name.localeCompare(b.name)));
+      set('zoneId', String(zone.id));
+      setNewZone('');
+      setAddingZone(false);
+    } catch (err) {
+      setZoneError(err instanceof ApiError ? (err.fields.name ?? err.message) : 'Could not save the zone.');
     }
   };
 
@@ -181,16 +207,58 @@ export function SiteForm() {
             {err('state')}
           </div>
           <div className="field">
-            <label htmlFor="zone">
+            <label htmlFor="zoneId">
               Zone <span className="req">*</span>
             </label>
-            <select value={form.zone} onChange={(e) => set('zone', e.target.value)} {...a11y('zone')}>
+            <select value={form.zoneId} onChange={(e) => set('zoneId', e.target.value)} {...a11y('zoneId')}>
               <option value="">Choose…</option>
-              {meta?.zones.map((z) => (
-                <option key={z}>{z}</option>
-              ))}
+              {zones
+                .filter((z) => z.isActive || z.id === currentZoneId)
+                .map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name}
+                  </option>
+                ))}
             </select>
-            {err('zone')}
+            {err('zoneId')}
+            {!addingZone ? (
+              <button type="button" className="link-btn add-inline" onClick={() => setAddingZone(true)}>
+                + Add zone
+              </button>
+            ) : (
+              <div className="inline-add">
+                <input
+                  type="text"
+                  maxLength={60}
+                  placeholder="New zone name"
+                  aria-label="New zone name"
+                  value={newZone}
+                  autoFocus
+                  onChange={(e) => setNewZone(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void saveZone();
+                    }
+                  }}
+                />
+                <button type="button" className="btn btn-small" onClick={saveZone}>
+                  Save zone
+                </button>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setAddingZone(false);
+                    setNewZone('');
+                    setZoneError('');
+                  }}
+                >
+                  Cancel
+                </button>
+                {zoneError && <p className="error">{zoneError}</p>}
+              </div>
+            )}
           </div>
         </div>
 

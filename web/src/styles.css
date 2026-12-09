@@ -168,3 +168,9 @@ fieldset.gps legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
 .badge-grey { background: #eef1f4; color: var(--muted); }
 
 .topbar nav { display: flex; gap: 24px; }
+
+.add-inline { margin-top: 6px; font-size: 13px; }
+.inline-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.inline-add input { flex: 1; min-width: 140px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 14px; }
+.inline-add .error { width: 100%; }
+.btn-small { padding: 6px 12px; font-size: 13px; }

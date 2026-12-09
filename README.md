@@ -43,7 +43,7 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - Site contact must be one of the same customer's contacts. Removing that contact clears it from the site.
 - A contact can be linked to one of its customer's Active sites.
 - Removing a site is a soft delete, refused while contacts are linked to it (mark it Inactive instead).
-- Zone list is the proposed one from the spec (Phase 1, question 5), in `server/src/sites/constants.ts`.
+- Zone is chosen from a saved list (`zones` table). Anyone logged in can add a zone with **+ Add zone** on the site form; it is saved for everyone. Starting list: Dehradun, Rishikesh-Haridwar, Kumaon, Delhi NCR, Mumbai, Gujarat, Other. Zone names are unique (any letter case). A zone used by a site cannot be deleted.
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -129,7 +129,7 @@ createdb helpdesk_test        # once
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/helpdesk_test npm test
 ```
 
-70 tests cover login, the customer screens' API, every contact and site rule and the sync, with a fake ERPNext. They run on a real PostgreSQL database, rebuilt from the migrations before every run. They refuse to run on any database whose name doesn't end in `_test`, so real data is never touched.
+75 tests cover login, the customer screens' API, every contact and site rule and the sync, with a fake ERPNext. They run on a real PostgreSQL database, rebuilt from the migrations before every run. They refuse to run on any database whose name doesn't end in `_test`, so real data is never touched.
 
 `npm run typecheck` checks all TypeScript.
 
@@ -164,12 +164,14 @@ web/src/                 React screens (Vite)
 | PUT | `/api/customers/:id/contacts/:contactId` | edit contact (409 if from ERPNext) |
 | DELETE | `/api/customers/:id/contacts/:contactId` | remove (soft delete) |
 | POST | `/api/customers/:id/contacts/:contactId/primary` | make primary |
-| GET | `/api/sites?q=&zone=&status=&customerId=&page=` | all sites, 25 per page |
+| GET | `/api/sites?q=&zoneId=&status=&customerId=&page=` | all sites, 25 per page |
+| GET | `/api/zones` | saved zones, A–Z |
+| POST | `/api/zones` | add a zone `{name}` |
 | GET | `/api/customers/:id/sites/:siteId` | one site |
 | POST | `/api/customers/:id/sites` | add site |
 | PUT | `/api/customers/:id/sites/:siteId` | edit site |
 | DELETE | `/api/customers/:id/sites/:siteId` | remove (soft delete; 409 if contacts linked) |
-| GET | `/api/meta` | states, zones, statuses for drop-downs |
+| GET | `/api/meta` | states, statuses for drop-downs |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
 | GET | `/api/health` | open; checks the database |

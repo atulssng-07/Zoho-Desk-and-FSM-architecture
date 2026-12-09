@@ -9,11 +9,7 @@ export const INDIAN_STATES = [
   'West Bengal',
 ] as const;
 
-/**
- * Service zones, used for dispatch in Phase 2. This is the proposed list
- * from the spec (Phase 1, question 5); change it here once confirmed.
- */
-export const ZONES = ['Dehradun', 'Rishikesh-Haridwar', 'Kumaon', 'Delhi NCR', 'Mumbai', 'Gujarat', 'Other'] as const;
+// Zones are a saved list users add to: see server/src/zones/.
 
 export const PINCODE_RE = /^[1-9]\d{5}$/;
 

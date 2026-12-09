@@ -1,36 +1,36 @@
 /** 1.3 All sites, across customers: search and filter by zone / status. */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { api, ApiError, getMeta, type Meta, type SiteList as ListData } from '../api';
+import { api, ApiError, getZones, type SiteList as ListData, type Zone } from '../api';
 
 export function SiteList() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
-  const zone = params.get('zone') ?? '';
+  const zoneId = params.get('zoneId') ?? '';
   const status = params.get('status') ?? '';
   const page = Number(params.get('page') ?? '1') || 1;
 
   const [data, setData] = useState<ListData | null>(null);
-  const [meta, setMeta] = useState<Meta | null>(null);
+  const [zones, setZones] = useState<Zone[]>([]);
   const [search, setSearch] = useState(q);
   const [error, setError] = useState('');
 
   useEffect(() => setSearch(q), [q]);
   useEffect(() => {
-    getMeta().then(setMeta).catch(() => undefined);
+    getZones().then(setZones).catch(() => undefined);
   }, []);
 
   useEffect(() => {
     const query = new URLSearchParams();
     if (q) query.set('q', q);
-    if (zone) query.set('zone', zone);
+    if (zoneId) query.set('zoneId', zoneId);
     if (status) query.set('status', status);
     if (page > 1) query.set('page', String(page));
     setData(null);
     api<ListData>('GET', `/sites?${query}`)
       .then(setData)
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load sites.'));
-  }, [q, zone, status, page]);
+  }, [q, zoneId, status, page]);
 
   const update = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -64,10 +64,12 @@ export function SiteList() {
 
       <form className="filters" onSubmit={submit}>
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Site, code, city, PIN or customer" aria-label="Search sites" />
-        <select value={zone} onChange={(e) => update({ zone: e.target.value })} aria-label="Zone">
+        <select value={zoneId} onChange={(e) => update({ zoneId: e.target.value })} aria-label="Zone">
           <option value="">All zones</option>
-          {meta?.zones.map((z) => (
-            <option key={z}>{z}</option>
+          {zones.map((z) => (
+            <option key={z.id} value={z.id}>
+              {z.name}
+            </option>
           ))}
         </select>
         <select value={status} onChange={(e) => update({ status: e.target.value })} aria-label="Status">
@@ -78,7 +80,7 @@ export function SiteList() {
         <button type="submit" className="btn btn-secondary">
           Search
         </button>
-        {(q || zone || status) && (
+        {(q || zoneId || status) && (
           <Link to="/sites" className="link">
             Clear
           </Link>

@@ -75,6 +75,7 @@ export type SiteRow = {
   siteCode: string;
   siteName: string;
   city: string;
+  zoneId: number;
   zone: string;
   status: SiteStatus;
   contactName?: string | null;
@@ -92,7 +93,7 @@ export type Site = {
   city: string;
   state: string;
   pincode: string;
-  zone: string;
+  zoneId: number;
   latitude: number;
   longitude: number;
   geofenceM: number;
@@ -105,7 +106,10 @@ export type SiteList = { items: SiteRow[]; page: number; pageSize: number; total
 
 export type CustomerDetailData = { customer: Customer; contacts: Contact[]; sites: SiteRow[] };
 
-export type Meta = { states: string[]; zones: string[]; siteStatuses: SiteStatus[]; geofenceDefault: number };
+export type Meta = { states: string[]; siteStatuses: SiteStatus[]; geofenceDefault: number };
+
+export type Zone = { id: number; name: string; isActive: boolean };
+export const getZones = () => api<Zone[]>('GET', '/zones');
 
 let metaCache: Promise<Meta> | null = null;
 /** Drop-down lists (states, zones); loaded once per visit. */

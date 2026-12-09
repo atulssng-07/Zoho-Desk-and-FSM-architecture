@@ -14,10 +14,11 @@
 import { and, asc, count, eq, ilike, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { contacts, customers, sites, SITE_STATUSES, type Site } from '../db/schema.js';
+import { contacts, customers, sites, SITE_STATUSES, zones, type Site } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { getCustomer } from '../customers/customers.service.js';
-import { GEOFENCE_DEFAULT, GEOFENCE_RANGE, INDIAN_STATES, LAT_RANGE, LNG_RANGE, PINCODE_RE, ZONES } from './constants.js';
+import { getZone } from '../zones/zones.service.js';
+import { GEOFENCE_DEFAULT, GEOFENCE_RANGE, INDIAN_STATES, LAT_RANGE, LNG_RANGE, PINCODE_RE } from './constants.js';
 
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -25,7 +26,7 @@ const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}
 
 export type SiteListQuery = {
   q?: string;
-  zone?: string;
+  zoneId?: number;
   status?: (typeof SITE_STATUSES)[number];
   customerId?: number;
   page: number;
@@ -41,7 +42,7 @@ export async function listSites(db: Db, query: SiteListQuery) {
       or(ilike(sites.siteName, p), ilike(sites.siteCode, p), ilike(sites.city, p), ilike(sites.pincode, p), ilike(customers.customerName, p))!,
     );
   }
-  if (query.zone) conditions.push(eq(sites.zone, query.zone));
+  if (query.zoneId) conditions.push(eq(sites.zoneId, query.zoneId));
   if (query.status) conditions.push(eq(sites.status, query.status));
   if (query.customerId) conditions.push(eq(sites.customerId, query.customerId));
   const where = and(...conditions);
@@ -61,11 +62,13 @@ export async function listSites(db: Db, query: SiteListQuery) {
       customerName: customers.customerName,
       city: sites.city,
       state: sites.state,
-      zone: sites.zone,
+      zoneId: sites.zoneId,
+      zone: zones.name,
       status: sites.status,
     })
     .from(sites)
     .innerJoin(customers, eq(customers.id, sites.customerId))
+    .innerJoin(zones, eq(zones.id, sites.zoneId))
     .where(where)
     .orderBy(asc(customers.customerName), asc(sites.siteName), asc(sites.id))
     .limit(query.pageSize)
@@ -82,11 +85,13 @@ export async function sitesOfCustomer(db: Db, customerId: number) {
       siteCode: sites.siteCode,
       siteName: sites.siteName,
       city: sites.city,
-      zone: sites.zone,
+      zoneId: sites.zoneId,
+      zone: zones.name,
       status: sites.status,
       contactName: sql<string | null>`(select c.contact_name from contacts c where c.id = "sites"."contact_id" and c.deleted_at is null)`,
     })
     .from(sites)
+    .innerJoin(zones, eq(zones.id, sites.zoneId))
     .where(and(eq(sites.customerId, customerId), isNull(sites.deletedAt)))
     .orderBy(asc(sites.siteName), asc(sites.id));
 }
@@ -110,7 +115,7 @@ const inputSchema = z.object({
   city: z.string().default(''),
   state: z.string().default(''),
   pincode: z.string().default(''),
-  zone: z.string().default(''),
+  zoneId: z.union([z.number(), z.string()]).optional(),
   latitude: z.union([z.number(), z.string()]).optional(),
   longitude: z.union([z.number(), z.string()]).optional(),
   geofenceM: z.union([z.number(), z.string()]).optional(),
@@ -125,7 +130,7 @@ const toNumber = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : NaN;
 };
 
-async function validate(db: Db, customerId: number, raw: unknown, ownId?: number) {
+async function validate(db: Db, customerId: number, raw: unknown, ownId?: number, currentZoneId?: number) {
   const parsed = inputSchema.safeParse(raw ?? {});
   if (!parsed.success) throw invalid({ form: 'The form data is not valid.' });
   const i = parsed.data;
@@ -144,7 +149,10 @@ async function validate(db: Db, customerId: number, raw: unknown, ownId?: number
   else if (city.length > 80) fields.city = 'City can be at most 80 characters.';
   if (!(INDIAN_STATES as readonly string[]).includes(i.state)) fields.state = 'Choose a state from the list.';
   if (!PINCODE_RE.test(pincode)) fields.pincode = 'Enter a valid 6-digit PIN code.';
-  if (!(ZONES as readonly string[]).includes(i.zone)) fields.zone = 'Choose a zone from the list.';
+  const zoneId = toNumber(i.zoneId);
+  const zone = zoneId && Number.isInteger(zoneId) ? await getZone(db, zoneId) : null;
+  // A site may keep a zone that was later switched off; new choices must be active
+  if (!zone || (!zone.isActive && zone.id !== currentZoneId)) fields.zoneId = 'Choose a zone from the list.';
   if (!(SITE_STATUSES as readonly string[]).includes(i.status)) fields.status = 'Choose Active or Inactive.';
 
   const latitude = toNumber(i.latitude);
@@ -195,7 +203,7 @@ async function validate(db: Db, customerId: number, raw: unknown, ownId?: number
     city,
     state: i.state,
     pincode,
-    zone: i.zone,
+    zoneId: zone!.id,
     latitude: Math.round(latitude! * 1e6) / 1e6,
     longitude: Math.round(longitude! * 1e6) / 1e6,
     geofenceM: geofence,
@@ -228,8 +236,8 @@ export async function createSite(db: Db, customerId: number, raw: unknown, userI
 }
 
 export async function updateSite(db: Db, customerId: number, id: number, raw: unknown, userId: number) {
-  await getSite(db, customerId, id);
-  const values = await validate(db, customerId, raw, id);
+  const current = await getSite(db, customerId, id);
+  const values = await validate(db, customerId, raw, id, current.zoneId);
   return catchDuplicateName(async () => {
     const [row] = await db
       .update(sites)

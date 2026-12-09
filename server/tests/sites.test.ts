@@ -1,8 +1,8 @@
 /** 1.3 Site: rules, link to contacts, lists. */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { sites } from '../src/db/schema.js';
-import { contacts, db, loggedIn, makeContact, makeCustomer, testApp } from './helpers.js';
+import { contacts, db, loggedIn, makeContact, makeCustomer, testApp, ZONE } from './helpers.js';
 
 const valid = (o: Record<string, unknown> = {}) => ({
   siteName: 'Main Campus',
@@ -10,7 +10,7 @@ const valid = (o: Record<string, unknown> = {}) => ({
   city: 'Roorkee',
   state: 'Uttarakhand',
   pincode: '247667',
-  zone: 'Rishikesh-Haridwar',
+  zoneId: ZONE.rishikesh,
   latitude: '29.8649',
   longitude: '77.8966',
   geofenceM: '',
@@ -39,7 +39,7 @@ describe('add site', () => {
       city: 'Roorkee',
       state: 'Uttarakhand',
       pincode: '247667',
-      zone: 'Rishikesh-Haridwar',
+      zoneId: ZONE.rishikesh,
       latitude: 29.8649,
       longitude: 77.8966,
       geofenceM: 200,
@@ -54,10 +54,10 @@ describe('add site', () => {
     const { addSite } = await setup();
     const res = await addSite({
       siteName: ' ', address: '', city: '', state: 'Atlantis', pincode: '012345',
-      zone: 'Moon', latitude: '51.5', longitude: 'abc', geofenceM: '10', status: 'Closed',
+      zoneId: 9999, latitude: '51.5', longitude: 'abc', geofenceM: '10', status: 'Closed',
     }).expect(422);
     expect(Object.keys(res.body.fields).sort()).toEqual(
-      ['address', 'city', 'geofenceM', 'latitude', 'longitude', 'pincode', 'siteName', 'state', 'status', 'zone'],
+      ['address', 'city', 'geofenceM', 'latitude', 'longitude', 'pincode', 'siteName', 'state', 'status', 'zoneId'],
     );
     expect(await db.select().from(sites)).toHaveLength(0);
   });
@@ -190,14 +190,14 @@ describe('site lists', () => {
     await addSite({ contactId: c.id });
     const res = await api.get(`/api/customers/${customer.id}`).expect(200);
     expect(res.body.sites).toHaveLength(1);
-    expect(res.body.sites[0]).toMatchObject({ siteCode: 'SITE-0001', siteName: 'Main Campus', contactName: 'Rakesh Kumar' });
+    expect(res.body.sites[0]).toMatchObject({ siteCode: 'SITE-0001', siteName: 'Main Campus', contactName: 'Rakesh Kumar', zone: 'Rishikesh-Haridwar' });
   });
 
   it('all-sites list searches by site, city, PIN, code or customer and filters by zone, status, customer', async () => {
     const { api, addSite, customer } = await setup();
     const welham = await makeCustomer({ customerName: 'Welham Boys School' });
     await addSite();
-    await addSite({ siteName: 'Academic Block', city: 'Dehradun', pincode: '248001', zone: 'Dehradun', status: 'Inactive' }, welham.id);
+    await addSite({ siteName: 'Academic Block', city: 'Dehradun', pincode: '248001', zoneId: ZONE.dehradun, status: 'Inactive' }, welham.id);
 
     const names = async (query: string) =>
       (await api.get(`/api/sites?${query}`).expect(200)).body.items.map((s: { siteName: string }) => s.siteName);
@@ -207,17 +207,62 @@ describe('site lists', () => {
     expect(await names('q=247667')).toEqual(['Main Campus']);
     expect(await names('q=SITE-0002')).toEqual(['Academic Block']);
     expect(await names('q=welham')).toEqual(['Academic Block']);
-    expect(await names('zone=Dehradun')).toEqual(['Academic Block']);
+    expect(await names(`zoneId=${ZONE.dehradun}`)).toEqual(['Academic Block']);
     expect(await names('status=Active')).toEqual(['Main Campus']);
     expect(await names(`customerId=${customer.id}`)).toEqual(['Main Campus']);
-    await api.get('/api/sites?zone=Moon').expect(422);
+    await api.get('/api/sites?zoneId=abc').expect(422);
   });
 
-  it('meta lists states and zones', async () => {
+  it('meta lists states and the geo-fence default', async () => {
     const { api } = await setup();
     const res = await api.get('/api/meta').expect(200);
     expect(res.body.states).toContain('Uttarakhand');
-    expect(res.body.zones).toContain('Dehradun');
     expect(res.body.geofenceDefault).toBe(200);
+  });
+});
+
+describe('zones', () => {
+  it('lists the starting zones A-Z', async () => {
+    const { api } = await setup();
+    const res = await api.get('/api/zones').expect(200);
+    expect(res.body.map((z: { name: string }) => z.name)).toEqual(
+      ['Dehradun', 'Delhi NCR', 'Gujarat', 'Kumaon', 'Mumbai', 'Other', 'Rishikesh-Haridwar'],
+    );
+  });
+
+  it('a user adds a zone; it is saved and can be used on a site straight away', async () => {
+    const { api, addSite } = await setup();
+    const res = await api.post('/api/zones', { name: '  Haldwani   Nainital ' }).expect(201);
+    expect(res.body).toMatchObject({ name: 'Haldwani Nainital', createdBy: api.user.id, isActive: true });
+
+    const list = await api.get('/api/zones').expect(200);
+    expect(list.body.map((z: { name: string }) => z.name)).toContain('Haldwani Nainital');
+
+    const site = await addSite({ zoneId: res.body.id }).expect(201);
+    expect(site.body.zoneId).toBe(res.body.id);
+  });
+
+  it('refuses a duplicate (any case), too short, too long or odd characters', async () => {
+    const { api } = await setup();
+    expect((await api.post('/api/zones', { name: 'dehradun' }).expect(422)).body.fields.name).toContain('already exists');
+    await api.post('/api/zones', { name: 'D' }).expect(422);
+    await api.post('/api/zones', { name: 'x'.repeat(61) }).expect(422);
+    await api.post('/api/zones', { name: 'Zone <script>' }).expect(422);
+    await api.post('/api/zones', {}).expect(422);
+  });
+
+  it('an inactive zone cannot be chosen for a new site, but a site may keep it', async () => {
+    const { api, addSite, customer } = await setup();
+    const site = (await addSite({ zoneId: ZONE.kumaon }).expect(201)).body;
+    await db.execute(sql`update zones set is_active = false where id = ${ZONE.kumaon}`);
+
+    expect((await addSite({ siteName: 'New One', zoneId: ZONE.kumaon }).expect(422)).body.fields.zoneId).toBeTruthy();
+    await api.put(`/api/customers/${customer.id}/sites/${site.id}`, valid({ zoneId: ZONE.kumaon, city: 'Nainital' })).expect(200);
+  });
+
+  it('the database refuses removing a zone that sites use', async () => {
+    const { addSite } = await setup();
+    await addSite({ zoneId: ZONE.kumaon }).expect(201);
+    await expect(db.execute(sql`delete from zones where id = ${ZONE.kumaon}`)).rejects.toThrow();
   });
 });

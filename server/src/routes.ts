@@ -9,7 +9,8 @@ import { CUSTOMER_STATUSES, SITE_STATUSES } from './db/schema.js';
 import type { FetchFn } from './erpnext/client.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
-import { GEOFENCE_DEFAULT, INDIAN_STATES, ZONES } from './sites/constants.js';
+import { GEOFENCE_DEFAULT, INDIAN_STATES } from './sites/constants.js';
+import { createZone, listZones } from './zones/zones.service.js';
 import { createSite, getSite, listSites, removeSite, updateSite } from './sites/sites.service.js';
 
 /** Route ids must be positive whole numbers; anything else is "not found". */
@@ -29,7 +30,7 @@ const listQuerySchema = z.object({
 
 const siteListSchema = z.object({
   q: z.string().max(100).optional(),
-  zone: z.enum(ZONES).optional().or(z.literal('').transform(() => undefined)),
+  zoneId: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),
   status: z.enum(SITE_STATUSES).optional().or(z.literal('').transform(() => undefined)),
   customerId: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
@@ -122,7 +123,16 @@ export function apiRoutes(
 
   // Lists the screens need for drop-downs
   api.get('/meta', (_req, res) => {
-    res.json({ states: INDIAN_STATES, zones: ZONES, siteStatuses: SITE_STATUSES, geofenceDefault: GEOFENCE_DEFAULT });
+    res.json({ states: INDIAN_STATES, siteStatuses: SITE_STATUSES, geofenceDefault: GEOFENCE_DEFAULT });
+  });
+
+  // Zones: a saved list any logged-in user can add to
+  api.get('/zones', async (_req, res) => {
+    res.json(await listZones(db));
+  });
+
+  api.post('/zones', async (req, res) => {
+    res.status(201).json(await createZone(db, req.body, req.user!.id));
   });
 
   // 1.3 Site: all sites (for search and, later, dispatch) and per customer
