@@ -37,6 +37,7 @@ const schema = z.object({
   ERPNEXT_PAGE_SIZE: int(200),
   ERPNEXT_SYNC_OVERLAP_MINUTES: int(5),
   ERPNEXT_SYNC_CONTACTS: bool(true), // false = contacts kept only in HelpDesk Pro (spec Phase 1, Q7)
+  ERPNEXT_HOLIDAY_LISTS: z.string().default(''), // ERPNext Holiday List names, comma separated
 });
 
 export type ErpnextSettings = {
@@ -47,6 +48,7 @@ export type ErpnextSettings = {
   pageSize: number;
   overlapMinutes: number;
   syncContacts: boolean;
+  holidayLists: string[];
   timezone: string; // ERPNext stores 'modified' in this local time
 };
 
@@ -93,6 +95,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       pageSize: Math.max(1, e.ERPNEXT_PAGE_SIZE),
       overlapMinutes: Math.max(0, e.ERPNEXT_SYNC_OVERLAP_MINUTES),
       syncContacts: e.ERPNEXT_SYNC_CONTACTS,
+      holidayLists: e.ERPNEXT_HOLIDAY_LISTS.split(',').map((n) => n.trim()).filter(Boolean),
       timezone: e.APP_TIMEZONE,
     },
   };

@@ -263,8 +263,8 @@ export const amcContracts = pgTable(
     categories: text('categories').array().notNull(),
     pmVisitsPerYear: integer('pm_visits_per_year').notNull(),
     partsCovered: boolean('parts_covered').notNull().default(false),
-    // Becomes a link to SLA Policy when module 1.8 is built
-    slaPolicyId: bigint('sla_policy_id', { mode: 'number' }),
+    // SLA Policy for this customer's tickets under the contract (blank = default policy)
+    slaPolicyId: bigint('sla_policy_id', { mode: 'number' }).references((): AnyPgColumn => slaPolicies.id, { onDelete: 'restrict' }),
     erpnextSo: varchar('erpnext_so', { length: 140 }).notNull().default(''),
     renewalAlertDays: integer('renewal_alert_days').notNull().default(30),
     notes: text('notes').notNull().default(''),
@@ -409,6 +409,83 @@ export const ticketCategories = pgTable(
   ],
 );
 
+/** 1.8 SLA Policy: one per service level (e.g. Standard, Premium AMC). */
+export const slaPolicies = pgTable(
+  'sla_policies',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    policyName: varchar('policy_name', { length: 80 }).notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    isActive: boolean('is_active').notNull().default(true),
+    notes: text('notes').notNull().default(''),
+    ...audit,
+  },
+  (t) => [
+    uniqueIndex('sla_policies_name_unique').on(sql`lower(${t.policyName})`).where(sql`${t.deletedAt} is null`),
+    // Only one default policy (used when no AMC applies)
+    uniqueIndex('sla_policies_one_default').on(t.isDefault).where(sql`${t.isDefault} and ${t.deletedAt} is null`),
+  ],
+);
+
+/** One row per priority (P1-P4) of a policy. */
+export const slaPolicyRules = pgTable(
+  'sla_policy_rules',
+  {
+    policyId: bigint('policy_id', { mode: 'number' })
+      .notNull()
+      .references(() => slaPolicies.id, { onDelete: 'cascade' }),
+    priority: varchar('priority', { length: 2 }).$type<Priority>().notNull(),
+    responseHrs: numeric('response_hrs', { precision: 6, scale: 2, mode: 'number' }).notNull(),
+    resolutionHrs: numeric('resolution_hrs', { precision: 6, scale: 2, mode: 'number' }).notNull(),
+    // Off = clock runs 24x7 (e.g. P1)
+    businessHoursOnly: boolean('business_hours_only').notNull().default(true),
+    // Saturday counts as a working day for this priority (urgent work)
+    includeSaturday: boolean('include_saturday').notNull().default(false),
+    escalateL1UserId: integer('escalate_l1_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    escalateL2UserId: integer('escalate_l2_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.policyId, t.priority] }),
+    check('sla_rules_priority_check', sql`${t.priority} in ('P1', 'P2', 'P3', 'P4')`),
+    check('sla_rules_hours_check', sql`${t.responseHrs} > 0 and ${t.resolutionHrs} >= ${t.responseHrs} and ${t.resolutionHrs} <= 2160`),
+  ],
+);
+
+/** Working hours per weekday (0 = Sunday ... 6 = Saturday). Used by the SLA clock. */
+export const businessHours = pgTable(
+  'business_hours',
+  {
+    dayOfWeek: integer('day_of_week').primaryKey(),
+    isWorking: boolean('is_working').notNull(),
+    startTime: varchar('start_time', { length: 5 }).notNull(), // HH:MM
+    endTime: varchar('end_time', { length: 5 }).notNull(),
+    updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('business_hours_day_check', sql`${t.dayOfWeek} between 0 and 6`),
+    check('business_hours_time_check', sql`${t.startTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.endTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.endTime} > ${t.startTime}`),
+  ],
+);
+
+/** Holidays: the SLA clock stops on these days. From ERPNext Holiday List or added here. */
+export const holidays = pgTable(
+  'holidays',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    holidayDate: date('holiday_date', { mode: 'string' }).notNull().unique(),
+    description: varchar('description', { length: 140 }).notNull().default(''),
+    source: varchar('source', { length: 10 }).notNull().default('manual'), // manual | erpnext
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [check('holidays_source_check', sql`${t.source} in ('manual', 'erpnext')`)],
+);
+
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
 export const syncLogs = pgTable(
   'sync_logs',
@@ -439,3 +516,6 @@ export type AmcContract = typeof amcContracts.$inferSelect;
 export type Skill = typeof skills.$inferSelect;
 export type Engineer = typeof engineers.$inferSelect;
 export type TicketCategory = typeof ticketCategories.$inferSelect;
+export type SlaPolicy = typeof slaPolicies.$inferSelect;
+export type SlaRule = typeof slaPolicyRules.$inferSelect;
+export type BusinessHour = typeof businessHours.$inferSelect;

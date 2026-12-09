@@ -15,11 +15,14 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users restart identity cascade');
+  await pool.query('truncate holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users restart identity cascade');
   await pool.query('alter sequence site_code_seq restart with 1');
   await pool.query('alter sequence asset_code_seq restart with 1');
   await pool.query(
     "insert into zones (name) values ('Dehradun'), ('Rishikesh-Haridwar'), ('Kumaon'), ('Delhi NCR'), ('Mumbai'), ('Gujarat'), ('Other')",
+  );
+  await pool.query(
+    "insert into business_hours (day_of_week, is_working, start_time, end_time) select d, d between 1 and 5, '09:30', '18:00' from generate_series(0, 6) d",
   );
 }
 
@@ -39,6 +42,7 @@ export function fakeErpnext() {
   const state = {
     customers: [] as Record<string, unknown>[],
     contacts: [] as Record<string, unknown>[],
+    holidayLists: {} as Record<string, Record<string, unknown>[]>,
     status: 200,
     calls: [] as { url: URL; headers: Record<string, string> }[],
   };
@@ -47,6 +51,11 @@ export function fakeErpnext() {
     state.calls.push({ url: u, headers: (init?.headers ?? {}) as Record<string, string> });
     if (state.status !== 200) return new Response(JSON.stringify({ exc: 'Server error' }), { status: state.status });
 
+    const hl = decodeURIComponent(u.pathname).match(/\/Holiday List\/(.+)$/);
+    if (hl) {
+      const list = state.holidayLists[hl[1]!];
+      return list ? Response.json({ data: { name: hl[1], holidays: list } }) : new Response('{"exc_type":"DoesNotExistError"}', { status: 404 });
+    }
     const all = u.pathname.endsWith('/Customer') ? state.customers : u.pathname.endsWith('/Contact') ? state.contacts : null;
     if (!all) return new Response('{}', { status: 404 });
     const start = Number(u.searchParams.get('limit_start'));

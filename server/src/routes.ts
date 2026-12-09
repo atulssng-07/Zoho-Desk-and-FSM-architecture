@@ -6,6 +6,19 @@ import { createContact, makePrimary, removeContact, updateContact } from './cust
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
 import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, PRIORITIES, SITE_STATUSES } from './db/schema.js';
+import { syncHolidays } from './sla/holiday-sync.js';
+import {
+  addHoliday,
+  createPolicy,
+  dueTimes,
+  getBusinessHours,
+  getPolicyDetail,
+  listHolidays,
+  listPolicies,
+  removeHoliday,
+  saveBusinessHours,
+  updatePolicy,
+} from './sla/sla.service.js';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
 import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
 import { createSkill, listSkills, updateSkill } from './engineers/skills.service.js';
@@ -330,6 +343,63 @@ export function apiRoutes(
 
   api.put('/ticket-categories/:categoryId', async (req, res) => {
     res.json(await updateCategory(db, id(req, 'categoryId', 'Ticket category'), req.body, req.user!.id));
+  });
+
+  // 1.8 SLA Policy, Business Hours, Holidays
+  api.get('/sla-policies', async (_req, res) => {
+    res.json(await listPolicies(db));
+  });
+
+  api.get('/sla-policies/:policyId', async (req, res) => {
+    res.json(await getPolicyDetail(db, id(req, 'policyId', 'SLA policy')));
+  });
+
+  api.post('/sla-policies', async (req, res) => {
+    res.status(201).json(await createPolicy(db, req.body, req.user!.id));
+  });
+
+  api.put('/sla-policies/:policyId', async (req, res) => {
+    res.json(await updatePolicy(db, id(req, 'policyId', 'SLA policy'), req.body, req.user!.id));
+  });
+
+  // Check due times: ?priority=P2&start=2026-12-11T17:00&policyId=
+  api.get('/sla/due', async (req, res) => {
+    const parsed = z
+      .object({ priority: z.string().default(''), start: z.string().optional(), policyId: optionalId })
+      .safeParse(req.query);
+    if (!parsed.success) throw badQuery(parsed.error);
+    const startText = parsed.data.start;
+    // A start without a zone is India time
+    const start = startText ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(startText) ? startText : `${startText}+05:30`) : new Date();
+    if (Number.isNaN(start.getTime())) throw invalid({ start: 'Enter a valid date and time.' });
+    res.json(await dueTimes(db, config.timezone, { ...parsed.data, start }));
+  });
+
+  api.get('/business-hours', async (_req, res) => {
+    res.json(await getBusinessHours(db));
+  });
+
+  api.put('/business-hours', async (req, res) => {
+    res.json(await saveBusinessHours(db, req.body, req.user!.id));
+  });
+
+  api.get('/holidays', async (req, res) => {
+    const year = Number(req.query.year ?? todayIn(config.timezone).slice(0, 4));
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw badQuery(new z.ZodError([]));
+    res.json({ year, holidayLists: config.erpnext.holidayLists, items: await listHolidays(db, year) });
+  });
+
+  api.post('/holidays', async (req, res) => {
+    res.status(201).json(await addHoliday(db, req.body, req.user!.id));
+  });
+
+  api.delete('/holidays/:holidayId', async (req, res) => {
+    await removeHoliday(db, id(req, 'holidayId', 'Holiday'));
+    res.status(204).end();
+  });
+
+  api.post('/holidays/sync-erpnext', async (_req, res) => {
+    res.json(await syncHolidays(db, config.erpnext, erpnextFetch, erpnextSleep));
   });
 
   return api;

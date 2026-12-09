@@ -1,7 +1,7 @@
 /** 1.5 AMC contract: new / view-and-edit, inside its customer. */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, ApiError, formatDate, formatMoney, getMeta, type AmcDetail, type Meta } from '../../api';
+import { api, ApiError, formatDate, formatMoney, getMeta, type AmcDetail, type Meta, type SlaPolicyRow } from '../../api';
 import { useGoWithFlash } from '../../App';
 import { AmcStatusBadge } from './CustomerAmc';
 import { useCustomer } from './CustomerLayout';
@@ -18,11 +18,12 @@ type Form = {
   erpnextSo: string;
   renewalAlertDays: string;
   notes: string;
+  slaPolicyId: string;
 };
 
 const EMPTY: Form = {
   contractType: 'Comprehensive', startDate: '', endDate: '', contractValue: '', categories: [], siteIds: [],
-  pmVisitsPerYear: '4', partsCovered: false, erpnextSo: '', renewalAlertDays: '30', notes: '',
+  pmVisitsPerYear: '4', partsCovered: false, erpnextSo: '', renewalAlertDays: '30', notes: '', slaPolicyId: '',
 };
 
 /** One year minus a day: 2026-04-01 -> 2027-03-31 */
@@ -43,6 +44,7 @@ export function AmcForm() {
   const navigate = useNavigate();
 
   const [meta, setMeta] = useState<Meta | null>(null);
+  const [policies, setPolicies] = useState<SlaPolicyRow[]>([]);
   const [contract, setContract] = useState<AmcDetail | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -59,6 +61,7 @@ export function AmcForm() {
           contractType: c.contractType, startDate: c.startDate, endDate: c.endDate, contractValue: String(c.contractValue),
           categories: c.categories, siteIds: c.siteIds, pmVisitsPerYear: String(c.pmVisitsPerYear), partsCovered: c.partsCovered,
           erpnextSo: c.erpnextSo, renewalAlertDays: String(c.renewalAlertDays), notes: c.notes,
+          slaPolicyId: c.slaPolicyId ? String(c.slaPolicyId) : '',
         });
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the contract.'));
@@ -66,6 +69,7 @@ export function AmcForm() {
 
   useEffect(() => {
     getMeta().then(setMeta).catch(() => undefined);
+    api<SlaPolicyRow[]>('GET', '/sla-policies').then(setPolicies).catch(() => undefined);
     load();
   }, [load]);
 
@@ -81,7 +85,7 @@ export function AmcForm() {
     setError('');
     setNotice('');
     try {
-      const body = { ...form, isDraft };
+      const body = { ...form, isDraft, slaPolicyId: form.slaPolicyId ? Number(form.slaPolicyId) : null };
       const saved = editing
         ? await api<AmcDetail>('PUT', `/customers/${customer.id}/amc/${amcId}`, body)
         : await api<AmcDetail>('POST', `/customers/${customer.id}/amc`, body);
@@ -335,8 +339,20 @@ export function AmcForm() {
             {err('erpnextSo')}
           </div>
           <div className="field">
-            <label>SLA Policy</label>
-            <p className="hint">Arrives with module 1.8.</p>
+            <label htmlFor="slaPolicyId">SLA Policy</label>
+            <select value={form.slaPolicyId} onChange={(e) => set('slaPolicyId', e.target.value)} {...a11y('slaPolicyId')}>
+              <option value="">Default ({policies.find((p) => p.isDefault)?.policyName ?? 'none set yet'})</option>
+              {policies
+                .filter((p) => p.isActive || String(p.id) === form.slaPolicyId)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.policyName}
+                    {p.isActive ? '' : ' (switched off)'}
+                  </option>
+                ))}
+            </select>
+            <p className="hint">Response and resolution times for this customer's tickets under this contract.</p>
+            {err('slaPolicyId')}
           </div>
         </div>
 

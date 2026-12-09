@@ -17,6 +17,7 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
 | 1.5 | AMC Contract | `amc_contracts`, `amc_contract_sites` | Added and edited here |
 | 1.7 | Ticket Category | `ticket_categories` | Added and edited here (top menu → Categories) |
+| 1.8 | SLA Policy | `sla_policies`, `sla_policy_rules`, `business_hours`, `holidays` | Added and edited here (top menu → SLA) |
 | 1.6 | Engineer + Skill | `engineers`, `engineer_skills`, `skills` | Added and edited here (top menu → Engineers) |
 
 **Everything is organised by customer.** Open a customer to see tabs: **Details & Contacts**, **Sites**, **Assets**, **AMC Contracts**, each showing only that customer's records. "All Sites" and "All Assets" in the top menu search across every customer.
@@ -93,6 +94,15 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - Never deleted: switch off instead. Switching off a category switches off its sub-categories; a sub-category can't be switched on while its parent is off.
 - A new sub-category starts with its parent's priority, skill and time.
 - 8 categories and 16 sub-categories come with the migration as a starting list. Diagnostic questions per category come with module 1.10.
+
+**SLA Policy** (top menu → SLA)
+- A policy has one row per priority P1–P4: first response hours, resolution hours, office hours only (off = 24x7), include Saturday, escalate L1 to (at breach), escalate L2 to (at 150% of resolution).
+- Hours: more than 0, in quarter hours; resolution at least the response time, at most 2160 h. Escalation users must be active logins.
+- One **default** policy, used when a ticket has no AMC. The first policy becomes default; making another default moves the mark. The default can't be switched off.
+- Policies are never deleted; switch off instead (refused while an AMC contract in force uses it). Each AMC contract can pick its SLA policy (blank = default).
+- **Saturday**: off in Business Hours by default. Tick "Sat" on a priority to count Saturday for that priority (e.g. urgent P2). Engineers can still be sent on Saturdays whenever needed.
+- **Business hours & holidays**: working days and opening/closing times per weekday (Mon–Fri 09:30–18:00 to start). Holidays are added here, or read from the ERPNext Holiday List named in `ERPNEXT_HOLIDAY_LISTS` (weekly offs skipped; holidays added here are never overwritten).
+- **SLA clock** (`server/src/sla/clock.ts`): counts only working time on working days, skipping holidays; 24x7 priorities count every hour. "Check due times" on a policy shows the response, resolution and L2 times for any start time.
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -196,6 +206,7 @@ server/src/
   amc/                   1.5 AMC Contract: rules, status, renewal
   engineers/             1.6 Engineer and Skill master
   ticket-categories/     1.7 Ticket Category
+  sla/                   1.8 SLA Policy, business hours, holidays, SLA clock
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -250,6 +261,14 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET | `/api/ticket-categories` | all categories, each followed by its sub-categories |
 | GET | `/api/ticket-categories/:id` | one category |
 | POST | `/api/ticket-categories` · PUT `/api/ticket-categories/:id` | add / edit (`parentId` null = top level) |
+| GET | `/api/sla-policies` | policies with their P1–P4 rows |
+| GET | `/api/sla-policies/:id` | one policy |
+| POST | `/api/sla-policies` · PUT `/api/sla-policies/:id` | add / edit (`rules` = 4 rows) |
+| GET | `/api/sla/due` | due times: `priority`, `start` (India time), `policyId` (blank = default) |
+| GET · PUT | `/api/business-hours` | the 7 weekdays |
+| GET | `/api/holidays?year=2026` | holidays of a year |
+| POST · DELETE | `/api/holidays`, `/api/holidays/:id` | add / remove a holiday |
+| POST | `/api/holidays/sync-erpnext` | read the ERPNext Holiday List(s) |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
@@ -257,4 +276,4 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 
 ## Next
 
-- Module 1.8 SLA Policy.
+- Module 1.9 Ticket.

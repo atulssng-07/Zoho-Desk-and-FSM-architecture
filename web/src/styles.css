@@ -216,3 +216,15 @@ fieldset.choices legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
 .tree-mark { color: var(--muted); margin: 0 8px 0 12px; }
 .strong { font-weight: 600; }
 tr.top-row td { background: #fafbfc; }
+
+/* 1.8 SLA */
+.table-scroll { overflow-x: auto; }
+.sla-rules input[type=number] { width: 90px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 14px; }
+.sla-rules select { min-width: 140px; }
+.child-table td.center { text-align: center; }
+.child-table input[type=time] { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 14px; }
+.inline-add input[type=date], .inline-add input[type=datetime-local] { flex: 0 0 auto; }
+.due-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 0; }
+.due-list dt { color: var(--muted); }
+.due-list dd { margin: 0; font-weight: 600; }
+.form-wide { max-width: 1000px; }

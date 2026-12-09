@@ -144,6 +144,7 @@ export type AmcRow = {
 
 export type AmcDetail = AmcRow & {
   customerId: number;
+  slaPolicyId: number | null;
   erpnextSo: string;
   renewalAlertDays: number;
   notes: string;
@@ -292,3 +293,22 @@ export type TicketCategoryRow = {
   isActive: boolean;
 };
 export type TicketCategory = Omit<TicketCategoryRow, 'skillName'>;
+
+// ---- 1.8 SLA Policy --------------------------------------------------------
+
+export type SlaRule = {
+  priority: string;
+  responseHrs: number;
+  resolutionHrs: number;
+  businessHoursOnly: boolean;
+  includeSaturday: boolean;
+  escalateL1UserId: number;
+  escalateL2UserId: number;
+};
+export type SlaPolicyRow = { id: number; policyName: string; isDefault: boolean; isActive: boolean; amcCount: number; rules: SlaRule[] };
+export type SlaPolicy = { id: number; policyName: string; isDefault: boolean; isActive: boolean; notes: string; rules: SlaRule[] };
+export type DueTimes = { policyName: string; rule: SlaRule; responseDue: string; resolutionDue: string; escalateL2At: string };
+export type BusinessHour = { dayOfWeek: number; isWorking: boolean; startTime: string; endTime: string };
+export type Holiday = { id: number; holidayDate: string; description: string; source: 'manual' | 'erpnext' };
+
+export const formatHours = (h: number) => `${h} h`;

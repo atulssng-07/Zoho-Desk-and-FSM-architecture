@@ -7,6 +7,9 @@ import { ContactForm } from './pages/ContactForm';
 import { EngineerForm } from './pages/EngineerForm';
 import { EngineerList } from './pages/EngineerList';
 import { SkillList } from './pages/SkillList';
+import { SlaCalendar } from './pages/SlaCalendar';
+import { SlaPolicyForm } from './pages/SlaPolicyForm';
+import { SlaPolicyList } from './pages/SlaPolicyList';
 import { TicketCategoryForm } from './pages/TicketCategoryForm';
 import { TicketCategoryList } from './pages/TicketCategoryList';
 import { AmcForm } from './pages/customer/AmcForm';
@@ -75,6 +78,7 @@ function Layout({ children }: { children: ReactNode }) {
               <NavLink to="/assets">All Assets</NavLink>
               <NavLink to="/engineers">Engineers</NavLink>
               <NavLink to="/ticket-categories">Categories</NavLink>
+              <NavLink to="/sla">SLA</NavLink>
             </nav>
             <span className="spacer" />
             <div className="user">
@@ -147,6 +151,10 @@ export function App() {
           <Route path="/engineers/new" element={page(<EngineerForm />)} />
           <Route path="/engineers/:engineerId/edit" element={page(<EngineerForm />)} />
           <Route path="/skills" element={page(<SkillList />)} />
+          <Route path="/sla" element={page(<SlaPolicyList />)} />
+          <Route path="/sla/new" element={page(<SlaPolicyForm />)} />
+          <Route path="/sla/:policyId/edit" element={page(<SlaPolicyForm />)} />
+          <Route path="/sla/calendar" element={page(<SlaCalendar />)} />
           <Route path="/ticket-categories" element={page(<TicketCategoryList />)} />
           <Route path="/ticket-categories/new" element={page(<TicketCategoryForm />)} />
           <Route path="/ticket-categories/:categoryId/edit" element={page(<TicketCategoryForm />)} />

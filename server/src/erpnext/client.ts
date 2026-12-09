@@ -44,6 +44,17 @@ export class ErpnextClient {
     }
   }
 
+  /** One document by name (e.g. a Holiday List with its holidays). */
+  async getDoc(doctype: string, name: string): Promise<Row> {
+    if (!this.isConfigured()) {
+      throw new ErpnextError('ERPNext is not configured. Set ERPNEXT_URL, ERPNEXT_API_KEY and ERPNEXT_API_SECRET in .env.');
+    }
+    const body = await this.get(`${this.settings.url}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`, doctype);
+    const data = (body as { data?: unknown })?.data;
+    if (!data || typeof data !== 'object') throw new ErpnextError(`Unexpected ERPNext answer for ${doctype} ${name}.`);
+    return data as Row;
+  }
+
   /**
    * GET with retries for network failures and ERPNext 5xx errors.
    * A 4xx (e.g. 401/403: wrong API key or permissions) fails at once.

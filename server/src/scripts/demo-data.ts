@@ -5,12 +5,12 @@
  * Lets the screens be seen before the ERPNext keys are set.
  * Every demo ERPNext ID starts with DEMO-.
  */
-import { and, eq, inArray, isNull, like } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.js';
 import { writeContact } from '../customers/contacts.service.js';
 import { createDatabase } from '../db/client.js';
-import { amcContractSites, amcContracts, assets, contacts, customers, engineerSkills, engineers, sites, skills, zones } from '../db/schema.js';
+import { amcContractSites, amcContracts, assets, contacts, customers, engineerSkills, engineers, sites, skills, slaPolicies, slaPolicyRules, users, zones } from '../db/schema.js';
 import { todayIn } from '../assets/assets.service.js';
 
 type DemoContact = [name: string, designation: string, mobile: string, email: string, primary: boolean, fromErpnext: boolean];
@@ -76,6 +76,8 @@ try {
         await tx.delete(contacts).where(inArray(contacts.customerId, demoIds));
         await tx.delete(customers).where(inArray(customers.id, demoIds));
       }
+      const removedSla = await tx.delete(slaPolicies).where(eq(slaPolicies.policyName, 'Demo Standard')).returning({ id: slaPolicies.id });
+      if (removedSla.length) console.log('Removed the Demo Standard SLA policy.');
       console.log(`Removed ${demoIds.length} demo customers with their sites, assets and AMC contracts.`);
       return;
     }
@@ -209,6 +211,20 @@ try {
       engineersAdded++;
     }
     console.log(`Added ${engineersAdded} demo engineers.`);
+
+    // 1.8 A demo SLA policy (default only if there is none yet); escalations go to the first admin
+    const [anyPolicy] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(isNull(slaPolicies.deletedAt)).limit(1);
+    const [admin] = await tx.select({ id: users.id }).from(users).where(eq(users.isActive, true)).orderBy(sql`${users.isAdmin} desc`, users.id).limit(1);
+    const [demoSla] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(eq(slaPolicies.policyName, 'Demo Standard')).limit(1);
+    if (!demoSla && admin) {
+      const [p] = await tx.insert(slaPolicies).values({ policyName: 'Demo Standard', isDefault: !anyPolicy, notes: 'Demo policy: change or replace it.' }).returning();
+      const r = (priority: 'P1' | 'P2' | 'P3' | 'P4', responseHrs: number, resolutionHrs: number, businessHoursOnly: boolean, includeSaturday: boolean) =>
+        ({ policyId: p!.id, priority, responseHrs, resolutionHrs, businessHoursOnly, includeSaturday, escalateL1UserId: admin.id, escalateL2UserId: admin.id });
+      await tx.insert(slaPolicyRules).values([r('P1', 2, 8, false, false), r('P2', 4, 24, true, true), r('P3', 8, 48, true, false), r('P4', 24, 72, true, false)]);
+      console.log('Added the Demo Standard SLA policy.');
+    } else if (!admin) {
+      console.log('No login user yet, so no demo SLA policy. Run npm run create-user first.');
+    }
 
     console.log(`Loaded ${DEMO.length} demo customers, ${DEMO_SITES.length} sites, ${DEMO_ASSETS.length} assets and ${DEMO_AMC.length} AMC contracts. Remove with: npm run demo-data -- --remove`);
   });

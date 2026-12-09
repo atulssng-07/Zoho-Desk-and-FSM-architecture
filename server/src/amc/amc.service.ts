@@ -21,6 +21,7 @@
  *  - Renew = a Draft copy starting the day after this one ends; when that
  *    copy is made active, this one becomes Renewed and its assets move over
  */
+import { checkPolicyForAmc } from '../sla/sla.service.js';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
@@ -97,11 +98,12 @@ export async function listContracts(db: Db, customerId: number, today: string) {
       contract: amcContracts,
       siteNames: sql<string[]>`coalesce((select array_agg(s.site_name order by s.site_name) from amc_contract_sites cs join sites s on s.id = cs.site_id where cs.contract_id = "amc_contracts"."id"), '{}')`,
       assetsCount: sql<number>`(select count(*)::int from assets a where a.amc_id = "amc_contracts"."id" and a.deleted_at is null)`,
+      slaPolicyName: sql<string | null>`(select p.policy_name from sla_policies p where p.id = "amc_contracts"."sla_policy_id")`,
     })
     .from(amcContracts)
     .where(and(eq(amcContracts.customerId, customerId), isNull(amcContracts.deletedAt)))
     .orderBy(desc(amcContracts.endDate), desc(amcContracts.id));
-  return rows.map((r) => ({ ...decorate(r.contract, today), siteNames: r.siteNames, assetsCount: r.assetsCount }));
+  return rows.map((r) => ({ ...decorate(r.contract, today), siteNames: r.siteNames, assetsCount: r.assetsCount, slaPolicyName: r.slaPolicyName }));
 }
 
 export async function getContractDetail(db: Db, customerId: number, id: number, today: string) {
@@ -147,6 +149,7 @@ const inputSchema = z.object({
   renewalAlertDays: num,
   notes: z.string().default(''),
   isDraft: z.boolean().default(true),
+  slaPolicyId: z.union([z.number(), z.string()]).nullable().optional(),
 });
 
 const toNumber = (v: unknown): number | null => {
@@ -174,6 +177,7 @@ type CleanInput = {
   renewalAlertDays: number;
   notes: string;
   isDraft: boolean;
+  slaPolicyId: number | null;
 };
 
 async function validate(db: Db, customerId: number, raw: unknown, current?: AmcContract): Promise<CleanInput> {
@@ -258,9 +262,17 @@ async function validate(db: Db, customerId: number, raw: unknown, current?: AmcC
     if (other) f.startDate = `These dates overlap ${other.contract_no}, which already covers one of these sites and categories.`;
   }
 
+  // SLA policy for tickets under this contract (blank = the default policy)
+  const slaPolicyId = toNumber(i.slaPolicyId);
+  if (slaPolicyId !== null) {
+    const problem = Number.isInteger(slaPolicyId) ? await checkPolicyForAmc(db, slaPolicyId, current?.slaPolicyId) : 'Choose an SLA policy from the list.';
+    if (problem) f.slaPolicyId = problem;
+  }
+
   if (Object.keys(f).length) throw invalid(f);
 
   return {
+    slaPolicyId,
     contractType: i.contractType as AmcContract['contractType'],
     startDate: i.startDate,
     endDate: i.endDate,
