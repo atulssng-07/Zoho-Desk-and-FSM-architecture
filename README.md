@@ -36,6 +36,31 @@ Every table has `created_by`, `updated_by`, `created_at`, `updated_at` and `dele
 - Network errors and ERPNext 5xx errors are retried 3 times; a wrong API key fails at once.
 - Contacts whose customer isn't in HelpDesk Pro yet are skipped and listed in the sync log.
 
+## Quick look on a Windows PC (no Docker)
+
+For seeing the screens only. Uses a SQLite file instead of MySQL.
+
+Needs PHP 8.3 (with `pdo_sqlite`, `sqlite3`, `mbstring`, `openssl`, `fileinfo`, `zip` enabled in `php.ini`) and [Composer](https://getcomposer.org/download/).
+
+```bat
+git clone https://github.com/atulssng-07/zoho-desk-and-fsm-architecture.git helpdesk-pro
+cd helpdesk-pro
+composer install
+copy .env.example .env
+php artisan key:generate
+```
+
+In `.env` change `DB_CONNECTION=mysql` to `DB_CONNECTION=sqlite` and delete the other `DB_` lines. Then:
+
+```bat
+type nul > database\database.sqlite
+php artisan migrate
+php artisan db:seed --class=DemoSeeder
+php artisan serve --host=0.0.0.0 --port=8000
+```
+
+Open `http://localhost:8000`, or `http://<pc-ip>:8000` from another PC on the network.
+
 ## Install on the office server (Docker)
 
 Needs Docker with the compose plugin.
