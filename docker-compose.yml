@@ -1,0 +1,43 @@
+services:
+  app:
+    build: .
+    image: helpdesk-pro
+    env_file: .env
+    environment:
+      RUN_MIGRATIONS: "true"
+    ports:
+      - "${APP_PORT:-8000}:80"
+    volumes:
+      - appstorage:/var/www/html/storage/app
+    depends_on:
+      - db
+    restart: unless-stopped
+
+  # Runs scheduled jobs: ERPNext sync every 15 minutes
+  scheduler:
+    build: .
+    image: helpdesk-pro
+    env_file: .env
+    command: php artisan schedule:work
+    user: www-data
+    volumes:
+      - appstorage:/var/www/html/storage/app
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - dbdata:/var/lib/mysql
+    restart: unless-stopped
+
+volumes:
+  dbdata:
+  appstorage:

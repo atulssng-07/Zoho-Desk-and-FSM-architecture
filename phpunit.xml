@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <server name="APP_ENV" value="testing" force="true"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file" force="true"/>
+        <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <env name="BROADCAST_CONNECTION" value="null" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="DB_CONNECTION" value="sqlite" force="true"/>
+        <server name="DB_CONNECTION" value="sqlite" force="true"/>
+        <env name="DB_DATABASE" value=":memory:" force="true"/>
+        <server name="DB_DATABASE" value=":memory:" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
+        <server name="DB_URL" value="" force="true"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="PULSE_ENABLED" value="false" force="true"/>
+        <env name="TELESCOPE_ENABLED" value="false" force="true"/>
+        <env name="NIGHTWATCH_ENABLED" value="false" force="true"/>
+        <!-- Tests never touch the real database or the real ERPNext -->
+        <env name="APP_KEY" value="base64:aoTpUUA875OAaPblw0R30A3iHcbUibN+lWKFge/DkdU=" force="true"/>
+        <server name="APP_KEY" value="base64:aoTpUUA875OAaPblw0R30A3iHcbUibN+lWKFge/DkdU=" force="true"/>
+        <env name="ERPNEXT_URL" value="https://erp.test" force="true"/>
+        <server name="ERPNEXT_URL" value="https://erp.test" force="true"/>
+        <env name="ERPNEXT_API_KEY" value="" force="true"/>
+        <server name="ERPNEXT_API_KEY" value="" force="true"/>
+        <env name="ERPNEXT_API_SECRET" value="" force="true"/>
+        <server name="ERPNEXT_API_SECRET" value="" force="true"/>
+    </php>
+</phpunit>
