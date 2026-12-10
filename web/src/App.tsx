@@ -12,6 +12,7 @@ import { RateCard } from './pages/calls/RateCard';
 import { SyncLog } from './pages/SyncLog';
 import { DropdownOptions } from './pages/DropdownOptions';
 import { LiveMap } from './pages/LiveMap';
+import { ZoneList } from './pages/ZoneList';
 import { TravelAllowance } from './pages/TravelAllowance';
 import { Account } from './pages/Account';
 import { UserList } from './pages/UserList';
@@ -88,6 +89,7 @@ function FlashMessage() {
 
 /** Setup menu: masters and admin screens, so the top bar stays short. */
 const SETUP_LINKS: { to: string; label: string; doc: Doctype }[] = [
+  { to: '/zones', label: 'Zones', doc: 'Zone' },
   { to: '/ticket-categories', label: 'Ticket Categories', doc: 'Ticket Category' },
   { to: '/sla', label: 'SLA Policies', doc: 'SLA Policy' },
   { to: '/rate-card', label: 'Rate Card', doc: 'Rate Card' },
@@ -240,6 +242,7 @@ export function App() {
           <Route path="/sync-log" element={page(<SyncLog />)} />
           <Route path="/options" element={page(<DropdownOptions />)} />
           <Route path="/live" element={page(<LiveMap />)} />
+          <Route path="/zones" element={page(<ZoneList />)} />
           <Route path="/travel" element={page(<TravelAllowance />)} />
           <Route path="/tickets" element={page(<TicketList />)} />
           <Route path="/tickets/new" element={page(<TicketForm />)} />

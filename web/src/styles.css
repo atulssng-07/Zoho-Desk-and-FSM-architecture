@@ -530,3 +530,11 @@ a.trip-banner.block { display: block; text-decoration: none; margin-bottom: 16px
 .stepper li.done::before { background: #2b8a3e; border-color: #2b8a3e; }
 .stepper li.now::before { background: #e8590c; border-color: #e8590c; box-shadow: 0 0 0 4px rgba(232,89,12,.2); }
 .stepper li span { font-weight: 600; margin-right: 8px; }
+.zone-group { margin-bottom: 20px; }
+.zone-group .chip-row { gap: 4px; }
+.zone-group .chip { font-size: 12px; padding: 2px 8px; }
+tr.muted td { color: var(--muted); }
+.zone-group table { table-layout: fixed; width: 100%; }
+.zone-group th:nth-child(1) { width: 24%; } .zone-group th:nth-child(2) { width: 46%; }
+.zone-group th:nth-child(3), .zone-group th:nth-child(4) { width: 9%; } .zone-group th:nth-child(5) { width: 12%; }
+@media (max-width: 700px) { .zone-group table { table-layout: auto; } }

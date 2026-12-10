@@ -2,7 +2,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { sites } from '../src/db/schema.js';
-import { contacts, db, loggedIn, makeContact, makeCustomer, testApp, ZONE } from './helpers.js';
+import { contacts, db, loggedIn, makeContact, makeCustomer, makeUser, testApp, ZONE } from './helpers.js';
 
 const valid = (o: Record<string, unknown> = {}) => ({
   siteName: 'Main Campus',
@@ -220,6 +220,41 @@ describe('site lists', () => {
     const res = await api.get('/api/meta').expect(200);
     expect(res.body.states).toContain('Uttarakhand');
     expect(res.body.geofenceDefault).toBe(200);
+  });
+});
+
+describe('zone master (state + locations)', () => {
+  it('creates a zone with state and cities; edits; a city cannot sit in two zones of one state', async () => {
+    const { addSite } = await setup();
+    await makeUser('mgr', 'test-pass-123', true, 'Manager');
+    const api = await loggedIn(testApp().app, 'mgr');
+    const z = (await api.post('/api/zones', { name: 'Garhwal Hills', state: 'Uttarakhand', locations: 'Srinagar, Pauri; pauri , Tehri\nUttarkashi', notes: 'Hill visits need 2 days' }).expect(201)).body;
+    expect(z).toMatchObject({ name: 'Garhwal Hills', state: 'Uttarakhand', locations: ['Srinagar', 'Pauri', 'Tehri', 'Uttarkashi'] });
+    expect((await api.post('/api/zones', { name: 'Tehri Zone', state: 'Uttarakhand', locations: ['tehri'] }).expect(422)).body.fields.locations).toMatch(/already in zone "Garhwal Hills"/);
+    // The same city name in another state is fine
+    await api.post('/api/zones', { name: 'J&K', state: 'Jammu and Kashmir', locations: ['Srinagar'] }).expect(201);
+    expect((await api.post('/api/zones', { name: 'Mars', state: 'Atlantis' }).expect(422)).body.fields.state).toBeDefined();
+
+    const ed = (await api.put(`/api/zones/${z.id}`, { name: 'Garhwal', state: 'Uttarakhand', locations: ['Srinagar', 'Pauri', 'Tehri', 'Uttarkashi', 'Chamoli'] }).expect(200)).body;
+    expect(ed.locations).toHaveLength(5);
+    const site = (await addSite({ zoneId: z.id }).expect(201)).body;
+    const list = (await api.get('/api/zones').expect(200)).body;
+    expect(list.find((x: { id: number }) => x.id === z.id)).toMatchObject({ name: 'Garhwal', siteCount: 1, engineerCount: 0 });
+
+    // Used: cannot be removed, can be switched off; unused: removed
+    expect((await api.del(`/api/zones/${z.id}`).expect(409)).body.error).toMatch(/used by 1 site/);
+    await api.put(`/api/zones/${z.id}`, { ...ed, isActive: false }).expect(200);
+    expect(site.zoneId).toBe(z.id);
+    const spare = (await api.post('/api/zones', { name: 'Spare' }).expect(201)).body;
+    await api.del(`/api/zones/${spare.id}`).expect(204);
+    expect((await api.get('/api/zones')).body.map((x: { name: string }) => x.name)).not.toContain('Spare');
+  });
+
+  it('a Service Coordinator adds zones but cannot edit or remove them', async () => {
+    const { api } = await setup();
+    const z = (await api.post('/api/zones', { name: 'Haridwar Rural', state: 'Uttarakhand' }).expect(201)).body;
+    await api.put(`/api/zones/${z.id}`, { name: 'X1', state: '' }).expect(403);
+    await api.del(`/api/zones/${z.id}`).expect(403);
   });
 });
 

@@ -131,6 +131,11 @@ export const zones = pgTable(
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
     name: varchar('name', { length: 60 }).notNull(),
+    // State the zone is in (blank = covers more than one state, e.g. "Other")
+    state: varchar('state', { length: 60 }).notNull().default(''),
+    // Cities / districts / areas in the zone: a site in one of these gets this zone
+    locations: text('locations').array().notNull().default(sql`'{}'::text[]`),
+    notes: text('notes').notNull().default(''),
     isActive: boolean('is_active').notNull().default(true),
     ...audit,
   },

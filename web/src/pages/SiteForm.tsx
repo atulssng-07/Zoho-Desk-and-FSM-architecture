@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, ApiError, getMeta, getZones, type CustomerDetailData, type Meta, type ShareLink, type Site, type Zone } from '../api';
 import { LocationEditor, ShareBox } from '../components/LocationEditor';
+import { ZoneSelect, zoneForPlace } from '../components/ZoneSelect';
 import { Attachments } from '../components/Attachments';
 import { useGoWithFlash } from '../App';
 import { useValidDefault, withSaved } from '../options';
@@ -38,6 +39,7 @@ export function SiteForm() {
   const [zones, setZones] = useState<Zone[]>([]);
   const [currentZoneId, setCurrentZoneId] = useState<number | null>(null);
   const [addingZone, setAddingZone] = useState(false);
+  const [autoZone, setAutoZone] = useState(false);
   const [newZone, setNewZone] = useState('');
   const [zoneError, setZoneError] = useState('');
   const [siteCode, setSiteCode] = useState('');
@@ -116,11 +118,26 @@ export function SiteForm() {
     }
   };
 
+  // City or state typed: pick the zone that covers it (unless the user chose one themselves)
+  useEffect(() => {
+    if (!zones.length || (form.zoneId && !autoZone)) return;
+    const z = zoneForPlace(zones, form.state, form.city);
+    if (z && String(z.id) !== form.zoneId) {
+      setForm((f) => ({ ...f, zoneId: String(z.id) }));
+      setAutoZone(true);
+    } else if (!z && autoZone) {
+      setForm((f) => ({ ...f, zoneId: '' }));
+      setAutoZone(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.city, form.state, zones]);
+
   /** Save a new zone for everyone, then pick it for this site. */
   const saveZone = async () => {
     setZoneError('');
     try {
-      const zone = await api<Zone>('POST', '/zones', { name: newZone });
+      // The new zone gets this site's state and city, so the next site in the city finds it
+      const zone = await api<Zone>('POST', '/zones', { name: newZone, state: form.state, locations: form.city.trim() ? [form.city.trim()] : [] });
       setZones((zs) => [...zs, zone].sort((a, b) => a.name.localeCompare(b.name)));
       set('zoneId', String(zone.id));
       setNewZone('');
@@ -205,16 +222,19 @@ export function SiteForm() {
             <label htmlFor="zoneId">
               Zone <span className="req">*</span>
             </label>
-            <select value={form.zoneId} onChange={(e) => set('zoneId', e.target.value)} {...a11y('zoneId')}>
-              <option value="">Choose…</option>
-              {zones
-                .filter((z) => z.isActive || z.id === currentZoneId)
-                .map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.name}
-                  </option>
-                ))}
-            </select>
+            <ZoneSelect
+              zones={zones}
+              value={form.zoneId}
+              state={form.state}
+              keepId={currentZoneId}
+              onChange={(v) => {
+                setAutoZone(false);
+                set('zoneId', v);
+              }}
+              attrs={a11y('zoneId')}
+            />
+            {autoZone && form.zoneId && <p className="hint">Picked from the city ({form.city}). Change it if needed.</p>}
+            {!form.zoneId && form.city.trim() && zones.length > 0 && <p className="hint">No zone lists &quot;{form.city.trim()}&quot; yet: choose one, or add the city to a zone in Setup → Zones.</p>}
             {err('zoneId')}
             {!addingZone ? (
               <button type="button" className="link-btn add-inline" onClick={() => setAddingZone(true)}>
@@ -225,7 +245,7 @@ export function SiteForm() {
                 <input
                   type="text"
                   maxLength={60}
-                  placeholder="New zone name"
+                  placeholder={`New zone in ${form.state || 'this state'}${form.city.trim() ? `, covering ${form.city.trim()}` : ''}`}
                   aria-label="New zone name"
                   value={newZone}
                   autoFocus

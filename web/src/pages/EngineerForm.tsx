@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { LocationEditor } from '../components/LocationEditor';
+import { ZoneSelect } from '../components/ZoneSelect';
 import { api, ApiError, getMeta, getSkills, getZones, type Engineer, type Meta, type Skill, type UserOption, type Zone } from '../api';
 import { useGoWithFlash } from '../App';
 import { withSaved } from '../options';
@@ -224,16 +225,7 @@ export function EngineerForm() {
             <label htmlFor="baseZoneId">
               Base Zone <span className="req">*</span>
             </label>
-            <select value={form.baseZoneId} onChange={(e) => set('baseZoneId', e.target.value)} {...a11y('baseZoneId')}>
-              <option value="">Choose…</option>
-              {zones
-                .filter((z) => z.isActive || z.id === current?.baseZoneId)
-                .map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.name}
-                  </option>
-                ))}
-            </select>
+            <ZoneSelect zones={zones} value={form.baseZoneId} keepId={current?.baseZoneId} onChange={(v) => set('baseZoneId', v)} attrs={a11y('baseZoneId')} />
             {err('baseZoneId')}
           </div>
           <div className="field">

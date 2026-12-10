@@ -252,7 +252,7 @@ export type Asset = {
 export const formatDate = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
-export type Zone = { id: number; name: string; isActive: boolean };
+export type Zone = { id: number; name: string; isActive: boolean; state?: string; locations?: string[]; notes?: string; siteCount?: number; engineerCount?: number };
 export const getZones = () => api<Zone[]>('GET', '/zones');
 
 let metaCache: Promise<Meta> | null = null;

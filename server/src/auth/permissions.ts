@@ -54,7 +54,7 @@ export const DOCTYPES = {
   Customer: { actions: ['read', 'sync'], owner: false, note: 'Customers come from ERPNext; Sync runs the ERPNext pull.' },
   Contact: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   Site: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
-  Zone: { actions: ['read', 'create'], owner: false, note: '' },
+  Zone: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: 'Setup → Zones: zone name, state and the cities / areas it covers. Delete only when no site or engineer uses it.' },
   Asset: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   'AMC Contract': { actions: ['read', 'create', 'write', 'delete'], owner: false, note: 'Write includes renew and link assets.' },
   Engineer: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },

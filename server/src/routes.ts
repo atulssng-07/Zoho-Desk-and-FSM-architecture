@@ -93,7 +93,7 @@ import { retrySync, runSync } from './erpnext/sync-runner.js';
 import { activeOptions, addOption, allOptions, deleteOption, listOptionSetup, reorderOptions, updateOption } from './options/options.service.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
 import { GEOFENCE_DEFAULT, INDIAN_STATES } from './sites/constants.js';
-import { createZone, listZones } from './zones/zones.service.js';
+import { createZone, listZones, removeZone, updateZone } from './zones/zones.service.js';
 import { createSite, getSite, listSites, removeSite, updateSite } from './sites/sites.service.js';
 
 /** Route ids must be positive whole numbers; anything else is "not found". */
@@ -229,7 +229,7 @@ export function apiRoutes(
     [/^\/customers/, 'Customer', { GET: 'read' }],
     [/^\/sites/, 'Site', { GET: 'read' }],
     [/^\/assets/, 'Asset', { GET: 'read' }],
-    [/^\/zones/, 'Zone', { GET: 'read', POST: 'create' }],
+    [/^\/zones/, 'Zone', { GET: 'read', ...W }],
     [/^\/engineers/, 'Engineer', { GET: 'read', ...W }],
     [/^\/skills/, 'Skill', { GET: 'read', ...W }],
     [/^\/ticket-categories/, 'Ticket Category', { GET: 'read', ...W }],
@@ -505,6 +505,13 @@ export function apiRoutes(
 
   api.post('/zones', async (req, res) => {
     res.status(201).json(await createZone(db, req.body, req.user!.id));
+  });
+  api.put('/zones/:zoneId', async (req, res) => {
+    res.json(await updateZone(db, Number(req.params.zoneId), req.body, req.user!.id));
+  });
+  api.delete('/zones/:zoneId', async (req, res) => {
+    await removeZone(db, Number(req.params.zoneId), req.user!.id);
+    res.status(204).end();
   });
 
   // 1.3 Site: all sites (for search and, later, dispatch) and per customer

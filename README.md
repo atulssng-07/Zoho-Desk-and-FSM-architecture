@@ -162,6 +162,13 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Zones (Setup → Zones)
+
+- A zone has a **name**, a **state** (blank = across states, e.g. Delhi NCR) and the **cities / districts / areas** it covers.
+- Site form: type the City → the zone that lists it is picked automatically (same state first). The Zone list is grouped by state, the site's state on top. **+ Add zone** there saves the new zone with the site's state and city.
+- A city can be in only one zone of a state. Switch a zone off to stop new sites / engineers choosing it (existing ones keep it). **Remove** only when no site or engineer uses it.
+- Permission **Zone**: Coordinator can add; Manager can add, edit and remove (Admin always).
+
 ## Maps, live tracking and travel allowance
 
 Maps are OpenStreetMap (free, no key). Road distance comes from an OSRM server (`ROUTING_URL`); if it can't be reached, straight line × `ROAD_FACTOR` is used and marked **Estimated**. Turn-by-turn navigation opens in the Google Maps app.
@@ -467,6 +474,8 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET | `/api/travel/claims?from=&to=&engineerId=&status=&format=csv` | claims, totals per engineer |
 | PUT | `/api/travel/claims/:id` | correct km `{ oneWayKm, reason }` |
 | POST | `/api/travel/claims/:id/recalculate`, `/api/travel/claims/decide` | road km again; `{ ids, status, note }` |
+| GET / POST | `/api/zones` | zones with state, locations, site and engineer counts; add `{ name, state, locations, notes }` |
+| PUT / DELETE | `/api/zones/:id` | edit (also `isActive`); remove an unused zone |
 | GET | `/api/options` | Dropdown Options: editable lists (with use counts) and fixed lists |
 | POST | `/api/options/:listKey` | add `{ value }` |
 | PUT | `/api/options/:listKey/order` | `{ ids: [...] }` in the new order |
