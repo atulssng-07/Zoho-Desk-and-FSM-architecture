@@ -213,7 +213,7 @@ export const assets = pgTable(
     siteId: bigint('site_id', { mode: 'number' })
       .notNull()
       .references(() => sites.id, { onDelete: 'restrict' }),
-    category: varchar('category', { length: 40 }).$type<AssetCategory>().notNull(),
+    category: varchar('category', { length: 40 }).notNull(),
     erpnextItemCode: varchar('erpnext_item_code', { length: 140 }).notNull().default(''),
     brand: varchar('brand', { length: 80 }).notNull(),
     modelNo: varchar('model_no', { length: 80 }).notNull(),
@@ -228,7 +228,7 @@ export const assets = pgTable(
     warrantyEnd: date('warranty_end', { mode: 'string' }),
     // The AMC contract covering this asset (module 1.5)
     amcId: bigint('amc_id', { mode: 'number' }).references((): AnyPgColumn => amcContracts.id, { onDelete: 'restrict' }),
-    status: varchar('status', { length: 20 }).$type<AssetStatus>().notNull().default('Active'),
+    status: varchar('status', { length: 20 }).notNull().default('Active'),
     ...audit,
   },
   (t) => [
@@ -242,11 +242,6 @@ export const assets = pgTable(
     uniqueIndex('assets_serial_per_brand')
       .on(sql`lower(${t.brand})`, sql`lower(${t.serialNo})`)
       .where(sql`${t.serialNo} <> '' and ${t.deletedAt} is null`),
-    check('assets_status_check', sql`${t.status} in ('Active', 'Under repair', 'Replaced', 'Scrapped')`),
-    check(
-      'assets_category_check',
-      sql`${t.category} in ('CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other')`,
-    ),
     check('assets_warranty_after_install', sql`${t.warrantyEnd} is null or ${t.installedOn} is null or ${t.warrantyEnd} >= ${t.installedOn}`),
     check('assets_not_own_parent', sql`${t.parentAssetId} is null or ${t.parentAssetId} <> ${t.id}`),
   ],
@@ -270,7 +265,7 @@ export const amcContracts = pgTable(
     customerId: bigint('customer_id', { mode: 'number' })
       .notNull()
       .references(() => customers.id, { onDelete: 'restrict' }),
-    contractType: varchar('contract_type', { length: 30 }).$type<AmcContractType>().notNull(),
+    contractType: varchar('contract_type', { length: 30 }).notNull(),
     startDate: date('start_date', { mode: 'string' }).notNull(),
     endDate: date('end_date', { mode: 'string' }).notNull(),
     contractValue: numeric('contract_value', { precision: 14, scale: 2, mode: 'number' }).notNull(),
@@ -295,7 +290,6 @@ export const amcContracts = pgTable(
   (t) => [
     index('amc_customer_idx').on(t.customerId),
     index('amc_end_date_idx').on(t.endDate),
-    check('amc_type_check', sql`${t.contractType} in ('Comprehensive', 'Non-comprehensive', 'Labour only')`),
     check('amc_dates_check', sql`${t.endDate} >= ${t.startDate}`),
     check('amc_value_check', sql`${t.contractValue} >= 0`),
     check('amc_pm_visits_check', sql`${t.pmVisitsPerYear} between 0 and 52`),
@@ -328,16 +322,12 @@ export const skills = pgTable(
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
     name: varchar('name', { length: 80 }).notNull(),
-    category: varchar('category', { length: 40 }).$type<AssetCategory>().notNull(),
+    category: varchar('category', { length: 40 }).notNull(),
     isActive: boolean('is_active').notNull().default(true),
     ...audit,
   },
   (t) => [
     uniqueIndex('skills_name_unique').on(sql`lower(${t.name})`).where(sql`${t.deletedAt} is null`),
-    check(
-      'skills_category_check',
-      sql`${t.category} in ('CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other')`,
-    ),
   ],
 );
 
@@ -358,7 +348,7 @@ export const engineers = pgTable(
     canLead: boolean('can_lead').notNull().default(false),
     maxJobsPerDay: integer('max_jobs_per_day').notNull().default(4),
     userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
-    status: varchar('status', { length: 20 }).$type<EngineerStatus>().notNull().default('Active'),
+    status: varchar('status', { length: 20 }).notNull().default('Active'),
     ...audit,
   },
   (t) => [
@@ -370,7 +360,6 @@ export const engineers = pgTable(
       .where(sql`${t.lystlocEmployeeId} <> '' and ${t.deletedAt} is null`),
     uniqueIndex('engineers_mobile_unique').on(t.mobile).where(sql`${t.deletedAt} is null`),
     uniqueIndex('engineers_user_unique').on(t.userId).where(sql`${t.userId} is not null and ${t.deletedAt} is null`),
-    check('engineers_status_check', sql`${t.status} in ('Active', 'On leave', 'Left')`),
     check('engineers_max_jobs_check', sql`${t.maxJobsPerDay} between 1 and 20`),
   ],
 );
@@ -567,7 +556,6 @@ export const tickets = pgTable(
     index('tickets_status_idx').on(t.status),
     index('tickets_agent_idx').on(t.agentId),
     index('tickets_created_idx').on(t.createdAt),
-    check('tickets_source_check', inList(t.source, TICKET_SOURCES)),
     check('tickets_status_check', inList(t.status, TICKET_STATUSES)),
     check('tickets_coverage_check', inList(t.coverage, COVERAGES)),
     check('tickets_charge_check', inList(t.chargeType, CHARGE_TYPES)),
@@ -763,7 +751,6 @@ export const serviceCalls = pgTable(
     index('service_calls_site_idx').on(t.siteId),
     index('service_calls_date_idx').on(t.scheduledDate),
     index('service_calls_status_idx').on(t.status),
-    check('service_calls_type_check', inList(t.callType, CALL_TYPES)),
     check('service_calls_status_check', inList(t.status, CALL_STATUSES)),
     check('service_calls_material_check', inList(t.materialStatus, MATERIAL_STATUSES)),
     check('service_calls_approval_check', inList(t.approvalStatus, APPROVAL_STATUSES)),
@@ -808,7 +795,6 @@ export const serviceChargeLines = pgTable(
   },
   (t) => [
     index('service_charge_lines_call_idx').on(t.callId),
-    check('service_charge_lines_type_check', inList(t.lineType, CHARGE_LINE_TYPES)),
     check('service_charge_lines_values_check', sql`${t.qty} > 0 and ${t.rate} >= 0 and ${t.amount} >= 0`),
   ],
 );
@@ -827,8 +813,30 @@ export const chargeRates = pgTable(
   },
   (t) => [
     uniqueIndex('charge_rates_name_unique').on(sql`lower(${t.name})`),
-    check('charge_rates_type_check', inList(t.lineType, CHARGE_LINE_TYPES)),
     check('charge_rates_rate_check', sql`${t.rate} >= 0`),
+  ],
+);
+
+/**
+ * Dropdown options that Admin can change (Setup → Dropdown Options).
+ * Stored values are plain text in each table, so a hidden option still shows on old records.
+ * is_system = the program depends on this value: it cannot be renamed, hidden or deleted.
+ */
+export const selectOptions = pgTable(
+  'select_options',
+  {
+    id: serial('id').primaryKey(),
+    listKey: varchar('list_key', { length: 40 }).notNull(),
+    value: varchar('value', { length: 60 }).notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    isSystem: boolean('is_system').notNull().default(false),
+    updatedBy: integer('updated_by'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('select_options_value_unique').on(t.listKey, sql`lower(${t.value})`),
+    index('select_options_list_idx').on(t.listKey, t.sortOrder),
   ],
 );
 

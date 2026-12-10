@@ -1,12 +1,16 @@
 /** 1.6 Engineers: search and filter by zone, skill, status, lead. */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { api, ApiError, getSkills, getZones, type EngineerList as ListData, type Skill, type Zone } from '../api';
+import { api, ApiError, getMeta, getSkills, getZones, type EngineerList as ListData, type Skill, type Zone } from '../api';
 import { Can } from '../App';
 
 const STATUS_BADGE: Record<string, string> = { Active: 'badge', 'On leave': 'badge badge-amber', Left: 'badge badge-grey' };
 
 export function EngineerList() {
+  const [statuses, setStatuses] = useState<string[]>(['Active', 'On leave', 'Left']);
+  useEffect(() => {
+    getMeta().then((m) => setStatuses(m.optionsAll.engineerStatuses)).catch(() => undefined);
+  }, []);
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const zoneId = params.get('zoneId') ?? '';
@@ -101,9 +105,9 @@ export function EngineerList() {
         </select>
         <select value={status} onChange={(e) => update({ status: e.target.value })} aria-label="Status">
           <option value="">All statuses</option>
-          <option>Active</option>
-          <option>On leave</option>
-          <option>Left</option>
+          {statuses.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
         </select>
         <select value={canLead} onChange={(e) => update({ canLead: e.target.value })} aria-label="Can lead">
           <option value="">Lead: any</option>

@@ -162,6 +162,26 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Dropdown Options (Admin)
+
+**Setup → Dropdown Options** lets Admin change the choices in drop-down lists without a developer.
+
+| Can change | Lists |
+|---|---|
+| Tickets | Ticket Source, Resolution Type |
+| Call Planner | Call Type, Charge Type, Approval Method, Rate Unit |
+| Assets / AMC | Asset Category (also skills and AMC), Asset Status, AMC Contract Type |
+| Engineers / Sites | Engineer Status, State |
+
+- **Add** a value (unique in its list, any letter case). **↑ ↓** sets the order shown in forms.
+- **Rename** also changes every saved record that has the old value.
+- **Hide**: new entries cannot pick it; old records keep it (and filters still find them).
+- **Delete**: only when no record uses it. A list always keeps at least one visible value.
+- 🔒 **Locked** values are used by program rules (e.g. Call Type *Complaint* must come from a ticket, Charge Type *Discount* is subtracted, Engineer Status *Left* is hidden from dispatch). They cannot be renamed, hidden or deleted; new values can still be added next to them.
+- **Fixed lists** (shown read-only): Priority, Ticket Status, Coverage, Service Charge, SLA Status, Call Status, Material / Approval / Invoice / Payment Status, Customer Status, Site Status. These drive the workflow, so they change only with a program change.
+- Permission: **Dropdown Option** (Read / Write) in Roles. No role has it by default: only Admin.
+- The top bar now has a **Setup ▾** menu: Ticket Categories, SLA Policies, Rate Card, Dropdown Options, ERPNext Sync Log, Users, Roles & Permissions.
+
 ## ERPNext Sync Log
 
 **Sync Log** in the menu shows every sync with ERPNext: Customers, Contacts and Holidays.
@@ -392,6 +412,11 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/calls/:id/approval` | customer approval (who, method, amount) |
 | PUT | `/api/calls/:id/billing` | actual charge, invoice and payment status |
 | GET · POST · PUT | `/api/rate-card`, `/api/rate-card/:id`, `/api/rate-card/tax` | rate card and default GST |
+| GET | `/api/options` | Dropdown Options: editable lists (with use counts) and fixed lists |
+| POST | `/api/options/:listKey` | add `{ value }` |
+| PUT | `/api/options/:listKey/order` | `{ ids: [...] }` in the new order |
+| PUT | `/api/options/values/:id` | rename `{ value }` and/or hide/show `{ isActive }` |
+| DELETE | `/api/options/values/:id` | delete an unused value |
 | GET | `/api/sync/summary` | one card per sync: latest run, last success, failing runs |
 | GET | `/api/sync/logs?entity=&status=&page=` | sync runs, newest first |
 | POST | `/api/sync/run` | `{ entity: customers \| contacts \| holidays, full? }` |

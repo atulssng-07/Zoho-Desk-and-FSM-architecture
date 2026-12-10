@@ -24,6 +24,7 @@ import { ASSET_CATEGORIES, ASSET_STATUSES, amcContracts, assets, customers, site
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { getCustomer } from '../customers/customers.service.js';
 import { checkAmcForAsset } from '../amc/amc.service.js';
+import { optionChecker } from '../options/options.service.js';
 
 export type WarrantyStatus = 'In warranty' | 'Expired' | null;
 
@@ -225,8 +226,9 @@ async function validate(db: Db, customerId: number, raw: unknown, today: string,
     f.siteId = 'This asset has child assets on its site. Move or remove them first.';
   }
 
-  if (!(ASSET_CATEGORIES as readonly string[]).includes(i.category)) f.category = 'Choose a category from the list.';
-  if (!(ASSET_STATUSES as readonly string[]).includes(i.status)) f.status = 'Choose a status from the list.';
+  const ok = await optionChecker(db);
+  if (!ok('assetCategories', i.category, current?.category)) f.category = 'Choose a category from the list.';
+  if (!ok('assetStatuses', i.status, current?.status)) f.status = 'Choose a status from the list.';
 
   const brand = i.brand.trim();
   const modelNo = i.modelNo.trim();

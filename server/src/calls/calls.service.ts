@@ -58,6 +58,7 @@ import { loadCalendar } from '../sla/sla.service.js';
 import { coverageFor, slaStatusOf } from '../tickets/tickets.service.js';
 import { slaPolicyRules } from '../db/schema.js';
 import { notify } from '../notifications/notifications.service.js';
+import { isOption, optionChecker } from '../options/options.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type CallCtx = { userId: number; access?: Access; timezone: string; today: string; now?: Date };
@@ -439,7 +440,7 @@ export async function createCall(db: Db, raw: unknown, ctx: CallCtx) {
   const i = parsed.data;
   const f: Record<string, string> = {};
 
-  if (!(CALL_TYPES as readonly string[]).includes(i.callType)) f.callType = 'Choose the call type.';
+  if (!(await isOption(db, 'callTypes', i.callType))) f.callType = 'Choose the call type.';
   const ticketId = intId(i.ticketId);
   const [ticket] = ticketId ? await db.select().from(tickets).where(and(eq(tickets.id, ticketId), isNull(tickets.deletedAt))).limit(1) : [];
   if (ticketId && !ticket) f.ticketId = 'Ticket not found.';
@@ -859,6 +860,8 @@ export async function saveCharges(db: Db, callId: number, raw: unknown, ctx: Cal
   if (!parsed.success) throw invalid({ form: 'The form data is not valid.' });
   const i = parsed.data;
   const f: Record<string, string> = {};
+  const okOption = await optionChecker(db);
+  const oldLineTypes = new Set((await db.select({ t: serviceChargeLines.lineType }).from(serviceChargeLines).where(eq(serviceChargeLines.callId, c.id))).map((r) => r.t));
 
   // Coverage override, with a reason, like on the ticket
   let coverage = c.coverage;
@@ -879,7 +882,7 @@ export async function saveCharges(db: Db, callId: number, raw: unknown, ctx: Cal
   const lines = i.lines.map((l, n) => {
     const qty = Number(l.qty);
     const rate = Number(l.rate);
-    if (!(CHARGE_LINE_TYPES as readonly string[]).includes(l.lineType)) f[`lines.${n}.lineType`] = 'Choose the charge type.';
+    if (!okOption('chargeLineTypes', l.lineType, oldLineTypes.has(l.lineType) ? l.lineType : null)) f[`lines.${n}.lineType`] = 'Choose the charge type.';
     if (!Number.isFinite(qty) || qty <= 0 || qty > 10000) f[`lines.${n}.qty`] = 'Qty more than 0.';
     if (!Number.isFinite(rate) || rate < 0 || rate > 1e8 || Math.round(rate * 100) !== rate * 100) f[`lines.${n}.rate`] = 'Rate in ₹ (up to 2 decimals).';
     if (l.description.length > 200) f[`lines.${n}.description`] = 'At most 200 characters.';
@@ -937,7 +940,7 @@ export async function recordApproval(db: Db, callId: number, raw: unknown, ctx: 
   if (i.status !== 'Approved' && i.status !== 'Rejected') f.status = 'Choose Approved or Rejected.';
   const name = i.approvedByName.trim();
   if (name.length < 2) f.approvedByName = 'Who at the customer gave the answer?';
-  if (!(APPROVAL_METHODS as readonly string[]).includes(i.method)) f.method = 'How did they answer?';
+  if (!(await isOption(db, 'approvalMethods', i.method, c.approvalMethod))) f.method = 'How did they answer?';
   const amount = i.approvedAmount === null || i.approvedAmount === undefined || i.approvedAmount === '' ? c.estimatedTotal : Number(i.approvedAmount);
   if (i.status === 'Approved' && (!Number.isFinite(amount) || amount <= 0)) f.approvedAmount = 'Enter the approved amount.';
   if (i.status === 'Rejected' && i.note.trim().length < 5) f.note = 'Write what the customer said.';
@@ -1029,11 +1032,13 @@ export async function saveRate(db: Db, raw: unknown, rateId?: number) {
   const i = parsed.data;
   const f: Record<string, string> = {};
   const name = i.name.trim().replace(/\s+/g, ' ');
-  if (!(CHARGE_LINE_TYPES as readonly string[]).includes(i.lineType)) f.lineType = 'Choose the charge type.';
+  const [old] = rateId ? await db.select().from(chargeRates).where(eq(chargeRates.id, rateId)).limit(1) : [];
+  const okOption = await optionChecker(db);
+  if (!okOption('chargeLineTypes', i.lineType, old?.lineType)) f.lineType = 'Choose the charge type.';
   if (name.length < 2 || name.length > 100) f.name = 'Name must be 2 to 100 characters.';
   const rate = Number(i.rate);
   if (!Number.isFinite(rate) || rate < 0 || Math.round(rate * 100) !== rate * 100) f.rate = 'Rate in ₹ (up to 2 decimals).';
-  if (!['per visit', 'per hour', 'per km', 'per item', 'lump sum'].includes(i.unit)) f.unit = 'Choose a unit.';
+  if (!okOption('rateUnits', i.unit, old?.unit)) f.unit = 'Choose a unit.';
   if (!f.name) {
     const [dup] = await db.select({ id: chargeRates.id }).from(chargeRates).where(and(sql`lower(${chargeRates.name}) = lower(${name})`, rateId ? ne(chargeRates.id, rateId) : sql`true`)).limit(1);
     if (dup) f.name = `"${name}" already exists.`;

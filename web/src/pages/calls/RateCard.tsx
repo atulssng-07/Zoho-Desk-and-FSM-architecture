@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, formatMoney, getMeta, type Rate } from '../../api';
 import { useCan } from '../../App';
+import { useValidDefault, withSaved } from '../../options';
 
-const UNITS = ['per visit', 'per hour', 'per km', 'per item', 'lump sum'];
 type Form = { lineType: string; name: string; unit: string; rate: string; isActive: boolean };
 const EMPTY: Form = { lineType: 'Visit charge', name: '', unit: 'per visit', rate: '', isActive: true };
 
@@ -13,6 +13,7 @@ export function RateCard() {
   const [rates, setRates] = useState<Rate[] | null>(null);
   const [tax, setTax] = useState('');
   const [types, setTypes] = useState<string[]>([]);
+  const [units, setUnits] = useState<string[]>([]);
   const [form, setForm] = useState<Form>(EMPTY);
   const [editId, setEditId] = useState<number | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -28,7 +29,12 @@ export function RateCard() {
   );
   useEffect(() => {
     void load();
-    getMeta().then((m) => setTypes(m.chargeLineTypes.filter((t) => t !== 'Discount'))).catch(() => undefined);
+    getMeta()
+      .then((m) => {
+        setTypes(m.chargeLineTypes.filter((t) => t !== 'Discount'));
+        setUnits(m.rateUnits);
+      })
+      .catch(() => undefined);
   }, [load]);
 
   const save = async (e: FormEvent) => {
@@ -54,6 +60,8 @@ export function RateCard() {
       setFields(err instanceof ApiError ? err.fields : {});
     }
   };
+  const setUnit = useCallback((v: string) => setForm((f) => ({ ...f, unit: v })), []);
+  useValidDefault(!!editId, form.unit, units, setUnit);
   const err = (k: string) => (fields[k] ? <p className="error">{fields[k]}</p> : null);
 
   return (
@@ -97,7 +105,7 @@ export function RateCard() {
             <div className="field">
               <label htmlFor="lineType">Charge type</label>
               <select id="lineType" value={form.lineType} onChange={(e) => setForm({ ...form, lineType: e.target.value })}>
-                {types.map((t) => (
+                {withSaved(types, form.lineType, !!editId).map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>
@@ -112,7 +120,7 @@ export function RateCard() {
               <div className="inline-add">
                 <input id="rateAmt" type="number" min={0} step="0.01" value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} />
                 <select aria-label="Unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
-                  {UNITS.map((u) => (
+                  {withSaved(units, form.unit, !!editId).map((u) => (
                     <option key={u}>{u}</option>
                   ))}
                 </select>

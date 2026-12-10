@@ -1,5 +1,5 @@
 /** 1.9 Ticket: log a new ticket, or edit an open one. */
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   api,
@@ -16,6 +16,7 @@ import {
   type UserOption,
 } from '../../api';
 import { useAuth, useGoWithFlash } from '../../App';
+import { useValidDefault, withSaved } from '../../options';
 
 type Form = {
   source: string;
@@ -137,6 +138,8 @@ export function TicketForm() {
   }, [customerId, form.siteId, form.categoryId, assetKey, form.amcId, editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const setSource = useCallback((v: string) => setForm((f) => ({ ...f, source: v })), []);
+  useValidDefault(editing, form.source, meta?.ticketSources, setSource);
 
   const findCustomer = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -321,7 +324,7 @@ export function TicketForm() {
                 Source <span className="req">*</span>
               </label>
               <select value={form.source} onChange={(e) => set('source', e.target.value)} {...a11y('source')}>
-                {(meta?.ticketSources ?? []).map((s) => (
+                {withSaved(meta?.ticketSources, form.source, editing).map((s) => (
                   <option key={s}>{s}</option>
                 ))}
               </select>

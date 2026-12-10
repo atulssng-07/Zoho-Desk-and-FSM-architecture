@@ -5,6 +5,7 @@ import { api, ApiError, formatDate, getMeta, type AmcOption, type Asset, type As
 import { Attachments } from '../components/Attachments';
 import { useGoWithFlash } from '../App';
 import { WarrantyBadge } from './AssetList';
+import { withSaved } from '../options';
 
 type Form = {
   siteId: string;
@@ -216,7 +217,7 @@ export function AssetForm() {
             </label>
             <select value={form.category} onChange={(e) => set('category', e.target.value)} {...a11y('category')}>
               <option value="">Choose…</option>
-              {meta?.assetCategories.map((c) => (
+              {withSaved(meta?.assetCategories, form.category, editing).map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </select>
@@ -274,7 +275,7 @@ export function AssetForm() {
           <div className="field">
             <label htmlFor="status">Status</label>
             <select value={form.status} onChange={(e) => set('status', e.target.value)} {...a11y('status')}>
-              {(meta?.assetStatuses ?? ['Active']).map((s) => (
+              {withSaved(meta?.assetStatuses ?? ['Active'], form.status, editing).map((s) => (
                 <option key={s}>{s}</option>
               ))}
             </select>

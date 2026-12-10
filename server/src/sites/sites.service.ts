@@ -19,6 +19,7 @@ import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { getCustomer } from '../customers/customers.service.js';
 import { getZone } from '../zones/zones.service.js';
 import { GEOFENCE_DEFAULT, GEOFENCE_RANGE, INDIAN_STATES, LAT_RANGE, LNG_RANGE, PINCODE_RE } from './constants.js';
+import { isOption } from '../options/options.service.js';
 
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -130,7 +131,7 @@ const toNumber = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : NaN;
 };
 
-async function validate(db: Db, customerId: number, raw: unknown, ownId?: number, currentZoneId?: number) {
+async function validate(db: Db, customerId: number, raw: unknown, ownId?: number, currentZoneId?: number, currentState?: string) {
   const parsed = inputSchema.safeParse(raw ?? {});
   if (!parsed.success) throw invalid({ form: 'The form data is not valid.' });
   const i = parsed.data;
@@ -147,7 +148,7 @@ async function validate(db: Db, customerId: number, raw: unknown, ownId?: number
   if (!address) fields.address = 'Address is required.';
   if (!city) fields.city = 'City is required.';
   else if (city.length > 80) fields.city = 'City can be at most 80 characters.';
-  if (!(INDIAN_STATES as readonly string[]).includes(i.state)) fields.state = 'Choose a state from the list.';
+  if (!(await isOption(db, 'states', i.state, currentState))) fields.state = 'Choose a state from the list.';
   if (!PINCODE_RE.test(pincode)) fields.pincode = 'Enter a valid 6-digit PIN code.';
   const zoneId = toNumber(i.zoneId);
   const zone = zoneId && Number.isInteger(zoneId) ? await getZone(db, zoneId) : null;
@@ -237,7 +238,7 @@ export async function createSite(db: Db, customerId: number, raw: unknown, userI
 
 export async function updateSite(db: Db, customerId: number, id: number, raw: unknown, userId: number) {
   const current = await getSite(db, customerId, id);
-  const values = await validate(db, customerId, raw, id, current.zoneId);
+  const values = await validate(db, customerId, raw, id, current.zoneId, current.state);
   return catchDuplicateName(async () => {
     const [row] = await db
       .update(sites)

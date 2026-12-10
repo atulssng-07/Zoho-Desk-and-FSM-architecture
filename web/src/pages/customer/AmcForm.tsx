@@ -6,6 +6,7 @@ import { Attachments } from '../../components/Attachments';
 import { useGoWithFlash } from '../../App';
 import { AmcStatusBadge } from './CustomerAmc';
 import { useCustomer } from './CustomerLayout';
+import { useValidDefault, withSaved } from '../../options';
 
 type Form = {
   contractType: string;
@@ -75,6 +76,8 @@ export function AmcForm() {
   }, [load]);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const setType = useCallback((v: string) => setForm((f) => ({ ...f, contractType: v })), []);
+  useValidDefault(editing, form.contractType, meta?.amcContractTypes, setType);
   const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
 
   const setStart = (value: string) =>
@@ -248,7 +251,7 @@ export function AmcForm() {
               Contract Type <span className="req">*</span>
             </label>
             <select value={form.contractType} onChange={(e) => set('contractType', e.target.value)} {...a11y('contractType')}>
-              {(meta?.amcContractTypes ?? ['Comprehensive', 'Non-comprehensive', 'Labour only']).map((t) => (
+              {withSaved(meta?.amcContractTypes, form.contractType, editing).map((t) => (
                 <option key={t}>{t}</option>
               ))}
             </select>
@@ -317,7 +320,7 @@ export function AmcForm() {
             Categories Covered <span className="req">*</span>
           </legend>
           <div className="check-grid">
-            {(meta?.assetCategories ?? []).map((c) => (
+            {[...(meta?.assetCategories ?? []), ...form.categories.filter((c) => !meta?.assetCategories.includes(c))].map((c) => (
               <label key={c} className="check-item">
                 <input type="checkbox" checked={form.categories.includes(c)} onChange={() => set('categories', toggle(form.categories, c))} />
                 {c}

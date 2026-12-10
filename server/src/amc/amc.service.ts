@@ -37,6 +37,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { getCustomer } from '../customers/customers.service.js';
+import { optionChecker } from '../options/options.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -186,7 +187,8 @@ async function validate(db: Db, customerId: number, raw: unknown, current?: AmcC
   const i = parsed.data;
   const f: Record<string, string> = {};
 
-  if (!(AMC_CONTRACT_TYPES as readonly string[]).includes(i.contractType)) f.contractType = 'Choose a contract type.';
+  const ok = await optionChecker(db);
+  if (!ok('amcContractTypes', i.contractType, current?.contractType)) f.contractType = 'Choose a contract type.';
 
   const startOk = isRealDate(i.startDate);
   const endOk = isRealDate(i.endDate);
@@ -209,7 +211,7 @@ async function validate(db: Db, customerId: number, raw: unknown, current?: AmcC
 
   const categories = [...new Set(i.categories)];
   if (!categories.length) f.categories = 'Tick at least one category.';
-  else if (categories.some((c) => !(ASSET_CATEGORIES as readonly string[]).includes(c))) f.categories = 'Choose categories from the list.';
+  else if (categories.some((c) => !ok('assetCategories', c, current?.categories.includes(c) ? c : null))) f.categories = 'Choose categories from the list.';
 
   if (i.contractType === 'Labour only' && i.partsCovered) f.partsCovered = 'A Labour only contract cannot cover parts.';
 

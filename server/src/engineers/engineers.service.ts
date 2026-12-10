@@ -20,6 +20,7 @@ import { ENGINEER_STATUSES, engineerSkills, engineers, skills, users, zones, typ
 import { invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
 import { getZone } from '../zones/zones.service.js';
+import { isOption } from '../options/options.service.js';
 
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -28,7 +29,7 @@ const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}
 export type EngineerListQuery = {
   q?: string;
   zoneId?: number;
-  status?: (typeof ENGINEER_STATUSES)[number];
+  status?: string;
   skillId?: number;
   canLead?: 'yes' | 'no';
   page: number;
@@ -179,7 +180,7 @@ async function validate(db: Db, raw: unknown, current?: Engineer) {
   const maxRaw = i.maxJobsPerDay === undefined || i.maxJobsPerDay === '' ? 4 : Number(i.maxJobsPerDay);
   if (!Number.isInteger(maxRaw) || maxRaw < 1 || maxRaw > 20) fields.maxJobsPerDay = 'Max jobs per day must be a whole number from 1 to 20.';
 
-  if (!(ENGINEER_STATUSES as readonly string[]).includes(i.status)) fields.status = 'Choose Active, On leave or Left.';
+  if (!(await isOption(db, 'engineerStatuses', i.status, current?.status))) fields.status = 'Choose a status from the list.';
 
   // Unique checks (the database also refuses duplicates)
   const notSelf = ownId ? ne(engineers.id, ownId) : sql`true`;
@@ -254,7 +255,7 @@ async function validate(db: Db, raw: unknown, current?: Engineer) {
       canLead: i.canLead,
       maxJobsPerDay: maxRaw,
       userId,
-      status: i.status as (typeof ENGINEER_STATUSES)[number],
+      status: i.status,
     },
     rows,
   };

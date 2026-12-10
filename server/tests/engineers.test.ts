@@ -171,7 +171,7 @@ describe('edit and list engineers', () => {
     expect(await q(`skillId=${cctv.id}`)).toEqual(['Rahul Negi']);
     expect(await q('canLead=yes')).toEqual(['Rahul Negi']);
     expect(await q('status=Left')).toEqual([]);
-    await api.get('/api/engineers?status=Busy').expect(422);
+    expect(await q('status=Busy')).toEqual([]); // values are Admin-editable: unknown = no match
 
     const skills = await api.get('/api/skills').expect(200);
     expect(skills.body.find((s: { id: number }) => s.id === fire.id).engineersCount).toBe(2);

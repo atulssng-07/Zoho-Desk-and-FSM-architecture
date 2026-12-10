@@ -163,7 +163,7 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
             <option key={s}>{s}</option>
           ))}
         </select>
-        {sel('callType', 'Any type', meta?.callTypes ?? [])}
+        {sel('callType', 'Any type', meta?.optionsAll.callTypes ?? [])}
         {sel('priority', 'Any priority', ['P1', 'P2', 'P3', 'P4'])}
         {sel('coverage', 'Any coverage', ['Warranty', 'AMC', 'Chargeable'])}
         {sel('engineerId', 'Any engineer', engineers.map((e) => [String(e.id), e.engineerName] as [string, string]))}

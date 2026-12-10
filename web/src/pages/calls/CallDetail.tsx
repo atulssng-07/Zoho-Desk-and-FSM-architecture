@@ -19,6 +19,7 @@ import {
 } from '../../api';
 import { Attachments } from '../../components/Attachments';
 import { ScheduleForm } from './ScheduleForm';
+import { useValidDefault, withSaved } from '../../options';
 
 const TABS = [
   ['overview', 'Overview'],
@@ -460,6 +461,8 @@ function Charges({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: (t
   const [error, setError] = useState('');
   const [appr, setAppr] = useState({ status: 'Approved', approvedByName: c.contact?.contactName ?? '', method: 'Phone', approvedAmount: '', note: '' });
   const [apprFields, setApprFields] = useState<Record<string, string>>({});
+  const setMethod = useCallback((v: string) => setAppr((a) => ({ ...a, method: v })), []);
+  useValidDefault(false, appr.method, meta?.approvalMethods, setMethod);
   const editable = c.can.charges && c.status !== 'Cancelled' && c.invoiceStatus !== 'Invoiced';
 
   useEffect(() => {
@@ -549,7 +552,7 @@ function Charges({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: (t
             <tr key={n}>
               <td>
                 <select aria-label={`Line ${n + 1} type`} value={l.lineType} disabled={!editable} onChange={(e) => setLine(n, { lineType: e.target.value })}>
-                  {(meta?.chargeLineTypes ?? []).map((t) => (
+                  {withSaved(meta?.chargeLineTypes, l.lineType, true).map((t) => (
                     <option key={t}>{t}</option>
                   ))}
                 </select>

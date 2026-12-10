@@ -233,7 +233,7 @@ describe('asset lists', () => {
     expect(await codes('warranty=expired')).toEqual(['AST-00002']);
     expect(await codes('warranty=none')).toEqual(['AST-00003']);
     expect((await codes(`customerId=${customer.id}`)).length).toBe(3);
-    await api.get('/api/assets?category=Toaster').expect(422);
+    expect(await codes('category=Toaster')).toEqual([]); // values are Admin-editable: unknown = no match
 
     const first = (await api.get('/api/assets?q=cam-1').expect(200)).body.items[0];
     expect(first).toMatchObject({ customerName: 'IIT Roorkee', siteName: 'Main Campus', warrantyStatus: 'In warranty' });

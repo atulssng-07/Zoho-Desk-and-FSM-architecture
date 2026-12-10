@@ -1,9 +1,10 @@
 /** 1.3 Site: add or edit, inside its customer. */
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, ApiError, getMeta, getZones, type CustomerDetailData, type Meta, type Site, type Zone } from '../api';
 import { Attachments } from '../components/Attachments';
 import { useGoWithFlash } from '../App';
+import { useValidDefault, withSaved } from '../options';
 
 type Form = {
   siteName: string;
@@ -78,6 +79,8 @@ export function SiteForm() {
   }, [customerId, siteId, editing]);
 
   const set = (key: keyof Form, value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const setState = useCallback((v: string) => setForm((f) => ({ ...f, state: v })), []);
+  useValidDefault(editing, form.state, meta?.states, setState);
 
   const onLatitude = (value: string) => {
     const both = splitCoordinates(value);
@@ -191,7 +194,7 @@ export function SiteForm() {
             </label>
             <select value={form.state} onChange={(e) => set('state', e.target.value)} {...a11y('state')}>
               <option value="">Choose…</option>
-              {meta?.states.map((s) => (
+              {withSaved(meta?.states, form.state, editing).map((s) => (
                 <option key={s}>{s}</option>
               ))}
             </select>

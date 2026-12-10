@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, ApiError, getMeta, getSkills, getZones, type Engineer, type Meta, type Skill, type UserOption, type Zone } from '../api';
 import { useGoWithFlash } from '../App';
+import { withSaved } from '../options';
 
 type Form = {
   engineerName: string;
@@ -235,7 +236,7 @@ export function EngineerForm() {
           <div className="field">
             <label htmlFor="status">Status</label>
             <select value={form.status} onChange={(e) => set('status', e.target.value)} {...a11y('status')}>
-              {(meta?.engineerStatuses ?? ['Active', 'On leave', 'Left']).map((s) => (
+              {withSaved(meta?.engineerStatuses ?? ['Active'], form.status, editing).map((s) => (
                 <option key={s}>{s}</option>
               ))}
             </select>

@@ -85,13 +85,13 @@ export function CustomerAssets() {
         </select>
         <select value={get('category')} onChange={(e) => update({ category: e.target.value })} aria-label="Category">
           <option value="">All categories</option>
-          {meta?.assetCategories.map((c) => (
+          {meta?.optionsAll.assetCategories.map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>
         <select value={get('status')} onChange={(e) => update({ status: e.target.value })} aria-label="Status">
           <option value="">All statuses</option>
-          {meta?.assetStatuses.map((s) => (
+          {meta?.optionsAll.assetStatuses.map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>

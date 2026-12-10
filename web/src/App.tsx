@@ -10,6 +10,7 @@ import { CallForm } from './pages/calls/CallForm';
 import { CallPlanner } from './pages/calls/CallPlanner';
 import { RateCard } from './pages/calls/RateCard';
 import { SyncLog } from './pages/SyncLog';
+import { DropdownOptions } from './pages/DropdownOptions';
 import { Account } from './pages/Account';
 import { UserList } from './pages/UserList';
 import { AssetForm } from './pages/AssetForm';
@@ -83,6 +84,36 @@ function FlashMessage() {
   );
 }
 
+/** Setup menu: masters and admin screens, so the top bar stays short. */
+const SETUP_LINKS: { to: string; label: string; doc: Doctype }[] = [
+  { to: '/ticket-categories', label: 'Ticket Categories', doc: 'Ticket Category' },
+  { to: '/sla', label: 'SLA Policies', doc: 'SLA Policy' },
+  { to: '/rate-card', label: 'Rate Card', doc: 'Rate Card' },
+  { to: '/options', label: 'Dropdown Options', doc: 'Dropdown Option' },
+  { to: '/sync-log', label: 'ERPNext Sync Log', doc: 'Sync Log' },
+  { to: '/users', label: 'Users', doc: 'User' },
+  { to: '/permissions', label: 'Roles & Permissions', doc: 'Role' },
+];
+
+function SetupMenu({ user }: { user: User }) {
+  const { pathname } = useLocation();
+  const links = SETUP_LINKS.filter((l) => user.perms[l.doc]?.read);
+  if (!links.length) return null;
+  const here = links.some((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));
+  return (
+    <details className={`setup-menu${here ? ' active' : ''}`} key={pathname}>
+      <summary>Setup ▾</summary>
+      <div className="setup-panel">
+        {links.map((l) => (
+          <NavLink key={l.to} to={l.to}>
+            {l.label}
+          </NavLink>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 // ---- Page frame ------------------------------------------------------------
 
 function Layout({ children }: { children: ReactNode }) {
@@ -115,12 +146,8 @@ function Layout({ children }: { children: ReactNode }) {
               {user.perms.Site?.read && <NavLink to="/sites">Sites</NavLink>}
               {user.perms.Asset?.read && <NavLink to="/assets">Assets</NavLink>}
               {user.perms.Engineer?.read && <NavLink to="/engineers">Engineers</NavLink>}
-              {user.perms['Ticket Category']?.read && <NavLink to="/ticket-categories">Categories</NavLink>}
-              {user.perms['SLA Policy']?.read && <NavLink to="/sla">SLA</NavLink>}
-              {user.perms['Sync Log']?.read && <NavLink to="/sync-log">Sync Log</NavLink>}
-              {user.perms.User?.read && <NavLink to="/users">Users</NavLink>}
-              {user.perms.Role?.read && <NavLink to="/permissions">Roles</NavLink>}
             </nav>
+            <SetupMenu user={user} />
             <span className="spacer" />
             <Bell />
             <div className="user">
@@ -207,6 +234,7 @@ export function App() {
           <Route path="/calls/:callId" element={page(<CallDetail />)} />
           <Route path="/rate-card" element={page(<RateCard />)} />
           <Route path="/sync-log" element={page(<SyncLog />)} />
+          <Route path="/options" element={page(<DropdownOptions />)} />
           <Route path="/tickets" element={page(<TicketList />)} />
           <Route path="/tickets/new" element={page(<TicketForm />)} />
           <Route path="/tickets/:ticketId" element={page(<TicketDetail />)} />

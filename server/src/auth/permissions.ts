@@ -57,6 +57,7 @@ export const DOCTYPES = {
   'SLA Policy': { actions: ['read', 'create', 'write'], owner: false, note: '' },
   Holiday: { actions: ['read', 'create', 'write', 'delete', 'sync'], owner: false, note: 'Business hours and holidays. Sync reads the ERPNext Holiday List.' },
   'Sync Log': { actions: ['read', 'sync'], owner: false, note: 'ERPNext sync runs and failures. Sync = run a sync now or retry a failed run. Readers get an alert when a sync starts failing.' },
+  'Dropdown Option': { actions: ['read', 'write'], owner: false, note: 'Setup → Dropdown Options: add, rename, hide, delete and order the values of drop-down lists. Keep it for Admin only.' },
   User: { actions: ['read', 'create', 'write'], owner: false, note: 'Users screen.' },
   Role: { actions: ['read', 'write'], owner: false, note: 'Roles, role profiles and this permission screen. Keep it for Admin only.' },
 } as const satisfies Record<string, { actions: readonly Action[]; owner: boolean; note: string }>;

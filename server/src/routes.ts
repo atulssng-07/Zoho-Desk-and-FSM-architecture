@@ -82,6 +82,7 @@ import type { FetchFn } from './erpnext/client.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
 import { listSyncLogs, syncSummary } from './erpnext/sync-log.js';
 import { retrySync, runSync } from './erpnext/sync-runner.js';
+import { activeOptions, addOption, allOptions, deleteOption, listOptionSetup, reorderOptions, updateOption } from './options/options.service.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
 import { GEOFENCE_DEFAULT, INDIAN_STATES } from './sites/constants.js';
 import { createZone, listZones } from './zones/zones.service.js';
@@ -116,8 +117,8 @@ const assetListSchema = z.object({
   q: z.string().max(100).optional(),
   customerId: optionalId,
   siteId: optionalId,
-  category: z.enum(ASSET_CATEGORIES).optional().or(z.literal('').transform(() => undefined)),
-  status: z.enum(ASSET_STATUSES).optional().or(z.literal('').transform(() => undefined)),
+  category: z.string().max(60).optional().or(z.literal('').transform(() => undefined)),
+  status: z.string().max(60).optional().or(z.literal('').transform(() => undefined)),
   warranty: z.enum(['in', 'expired', 'none']).optional().or(z.literal('').transform(() => undefined)),
   amcId: optionalId,
   amc: z.enum(['yes', 'no']).optional().or(z.literal('').transform(() => undefined)),
@@ -127,7 +128,7 @@ const assetListSchema = z.object({
 const engineerListSchema = z.object({
   q: z.string().max(100).optional(),
   zoneId: optionalId,
-  status: z.enum(ENGINEER_STATUSES).optional().or(z.literal('').transform(() => undefined)),
+  status: z.string().max(60).optional().or(z.literal('').transform(() => undefined)),
   skillId: optionalId,
   canLead: z.enum(['yes', 'no']).optional().or(z.literal('').transform(() => undefined)),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
@@ -208,6 +209,7 @@ export function apiRoutes(
     [/^\/calls\//, 'Service Call', { GET: 'read' }], // record rules in the service
     [/^\/rate-card/, 'Rate Card', { GET: 'read', POST: 'write', PUT: 'write' }],
     [/^\/users/, 'User', { GET: 'read', POST: 'write', PUT: 'write' }],
+    [/^\/options/, 'Dropdown Option', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
     [/^\/(roles|role-profiles|permissions)/, 'Role', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
   ];
   api.use((req, _res, next) => {
@@ -350,31 +352,44 @@ export function apiRoutes(
   });
 
   // Lists the screens need for drop-downs
-  api.get('/meta', (_req, res) => {
+  api.get('/meta', async (_req, res) => {
+    const active = await activeOptions(db);
     res.json({
-      states: INDIAN_STATES,
+      // Admin-editable lists (Setup → Dropdown Options): visible values for new entries
+      ...active,
+      // Every value, hidden ones too: for filters and old records
+      optionsAll: await allOptions(db),
       siteStatuses: SITE_STATUSES,
       geofenceDefault: GEOFENCE_DEFAULT,
-      assetCategories: ASSET_CATEGORIES,
-      assetStatuses: ASSET_STATUSES,
-      amcContractTypes: AMC_CONTRACT_TYPES,
-      engineerStatuses: ENGINEER_STATUSES,
       priorities: PRIORITIES,
-      ticketSources: TICKET_SOURCES,
       ticketStatuses: TICKET_STATUSES,
       coverages: COVERAGES,
       chargeTypes: CHARGE_TYPES,
-      resolutionTypes: RESOLUTION_TYPES,
       slaStatuses: SLA_STATUSES,
-      callTypes: CALL_TYPES,
       callStatuses: CALL_STATUSES,
       materialStatuses: MATERIAL_STATUSES,
-      approvalMethods: APPROVAL_METHODS,
       invoiceStatuses: INVOICE_STATUSES,
       paymentStatuses: PAYMENT_STATUSES,
-      chargeLineTypes: CHARGE_LINE_TYPES,
       today: todayIn(config.timezone),
     });
+  });
+
+  // Setup → Dropdown Options (Admin; permission 'Dropdown Option')
+  api.get('/options', async (_req, res) => {
+    res.json(await listOptionSetup(db));
+  });
+  api.post('/options/:listKey', async (req, res) => {
+    res.status(201).json(await addOption(db, String(req.params.listKey), req.body, req.user!.id));
+  });
+  api.put('/options/:listKey/order', async (req, res) => {
+    res.json(await reorderOptions(db, String(req.params.listKey), req.body, req.user!.id));
+  });
+  api.put('/options/values/:optionId', async (req, res) => {
+    res.json(await updateOption(db, id(req, 'optionId', 'Option'), req.body, req.user!.id));
+  });
+  api.delete('/options/values/:optionId', async (req, res) => {
+    await deleteOption(db, id(req, 'optionId', 'Option'));
+    res.status(204).end();
   });
 
   // 1.4 Asset: all assets (search/filter) and per customer
@@ -697,7 +712,7 @@ export function apiRoutes(
   const callListSchema = z.object({
     q: z.string().max(100).optional(),
     status: z.union([z.enum(CALL_STATUSES), z.literal('open'), z.literal('closed')]).optional().or(z.literal('').transform(() => undefined)),
-    callType: z.enum(CALL_TYPES).optional().or(z.literal('').transform(() => undefined)),
+    callType: z.string().max(60).optional().or(z.literal('').transform(() => undefined)),
     priority: z.enum(PRIORITIES).optional().or(z.literal('').transform(() => undefined)),
     coverage: z.enum(['Warranty', 'AMC', 'Chargeable']).optional().or(z.literal('').transform(() => undefined)),
     engineerId: optionalId,

@@ -13,6 +13,7 @@ import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { ASSET_CATEGORIES, skills, type Skill } from '../db/schema.js';
 import { invalid, notFound } from '../lib/errors.js';
+import { isOption } from '../options/options.service.js';
 
 export async function listSkills(db: Db) {
   return db
@@ -49,7 +50,9 @@ async function validate(db: Db, raw: unknown, ownId?: number) {
 
   if (name.length < 2 || name.length > 80) fields.name = 'Skill name must be 2 to 80 characters.';
   else if (!/^[\p{L}\p{N} .,&()'/+-]+$/u.test(name)) fields.name = 'Use letters, numbers, spaces and - & ( ) . , / + only.';
-  if (!(ASSET_CATEGORIES as readonly string[]).includes(parsed.data.category)) fields.category = 'Choose a category from the list.';
+  let currentCategory: string | null = null;
+  if (ownId) [{ c: currentCategory = null } = { c: null }] = await db.select({ c: skills.category }).from(skills).where(eq(skills.id, ownId)).limit(1);
+  if (!(await isOption(db, 'assetCategories', parsed.data.category, currentCategory))) fields.category = 'Choose a category from the list.';
 
   if (!fields.name) {
     const [dup] = await db
@@ -60,7 +63,7 @@ async function validate(db: Db, raw: unknown, ownId?: number) {
     if (dup) fields.name = `Skill "${name}" already exists.`;
   }
   if (Object.keys(fields).length) throw invalid(fields);
-  return { name, category: parsed.data.category as (typeof ASSET_CATEGORIES)[number], isActive: parsed.data.isActive };
+  return { name, category: parsed.data.category, isActive: parsed.data.isActive };
 }
 
 async function catchDuplicate<T>(name: string, run: () => Promise<T>): Promise<T> {

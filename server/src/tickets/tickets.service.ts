@@ -55,6 +55,7 @@ import { isValidMobile, normalizePhone } from '../lib/phone.js';
 import { addSlaHours, slaMinutesBetween, type Calendar } from '../sla/clock.js';
 import { loadCalendar } from '../sla/sla.service.js';
 import { notify } from '../notifications/notifications.service.js';
+import { isOption, optionChecker } from '../options/options.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Ctx = { userId: number; access?: Access; timezone: string; today: string; now?: Date };
@@ -385,7 +386,7 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
   const i = parsed.data;
   const f: Record<string, string> = {};
 
-  if (!(TICKET_SOURCES as readonly string[]).includes(i.source)) f.source = 'Choose where the call came from.';
+  if (!(await isOption(db, 'ticketSources', i.source, current?.source))) f.source = 'Choose where the call came from.';
 
   // Customer (fixed once the ticket exists)
   const customerId = current ? current.customerId : intId(i.customerId);
@@ -701,7 +702,7 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
 
   if (to === 'Cancelled' && note.length < 5) f.note = 'Write why the ticket is cancelled.';
   if (to === 'Resolved') {
-    if (!(RESOLUTION_TYPES as readonly string[]).includes(i.resolutionType ?? '')) f.resolutionType = 'Choose how it was resolved.';
+    if (!(await isOption(db, 'resolutionTypes', i.resolutionType ?? ''))) f.resolutionType = 'Choose how it was resolved.';
     if (i.resolutionNotes.trim().length < 5) f.resolutionNotes = 'Write what was done.';
     set.resolutionType = i.resolutionType ?? null;
     set.resolutionNotes = i.resolutionNotes.trim();

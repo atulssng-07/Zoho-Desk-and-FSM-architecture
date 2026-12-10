@@ -32,7 +32,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 
 export type Doctype =
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
-  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log';
+  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option';
 export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
 export type User = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms; engineerId?: number | null };
@@ -125,7 +125,7 @@ export type Meta = {
   assetCategories: string[];
   assetStatuses: string[];
   amcContractTypes: string[];
-  engineerStatuses: EngineerStatus[];
+  engineerStatuses: string[];
   priorities: string[];
   ticketSources: string[];
   ticketStatuses: string[];
@@ -140,8 +140,19 @@ export type Meta = {
   invoiceStatuses: string[];
   paymentStatuses: string[];
   chargeLineTypes: string[];
+  rateUnits: string[];
+  /** Every value of the Admin-editable lists, hidden ones too (filters). */
+  optionsAll: Record<OptionListKey, string[]>;
   today: string;
 };
+
+export type OptionListKey =
+  | 'ticketSources' | 'resolutionTypes' | 'callTypes' | 'chargeLineTypes' | 'approvalMethods' | 'rateUnits'
+  | 'assetCategories' | 'assetStatuses' | 'amcContractTypes' | 'engineerStatuses' | 'states';
+
+export type OptionValue = { id: number; value: string; isActive: boolean; isSystem: boolean; lockedReason: string | null; usedCount: number };
+export type OptionList = { key: OptionListKey; label: string; module: string; help: string; maxLength: number; usedIn: string; values: OptionValue[] };
+export type FixedList = { key: string; label: string; module: string; values: (string | number)[]; reason: string };
 
 export type AmcStatus = 'Draft' | 'Upcoming' | 'Active' | 'Expiring' | 'Expired' | 'Renewed';
 
@@ -242,6 +253,10 @@ export const getZones = () => api<Zone[]>('GET', '/zones');
 let metaCache: Promise<Meta> | null = null;
 /** Drop-down lists (states, zones); loaded once per visit. */
 export const getMeta = () => (metaCache ??= api<Meta>('GET', '/meta').catch((e) => { metaCache = null; throw e; }));
+/** After Admin changes drop-down values: load them again. */
+export const clearMeta = () => {
+  metaCache = null;
+};
 
 export type SyncLog = {
   id: number;
@@ -284,7 +299,7 @@ export const formatDateTime = (iso: string) =>
 
 // ---- 1.6 Engineer and Skill ------------------------------------------------
 
-export type EngineerStatus = 'Active' | 'On leave' | 'Left';
+export type EngineerStatus = string;
 
 export type Skill = { id: number; name: string; category: string; isActive: boolean; engineersCount?: number };
 export const getSkills = () => api<Skill[]>('GET', '/skills');
