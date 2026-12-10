@@ -78,6 +78,20 @@
       "when": 1796877173189,
       "tag": "0010_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796878288959,
+      "tag": "0011_users_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796878292577,
+      "tag": "0012_drop_is_admin",
+      "breakpoints": true
     }
   ]
 }

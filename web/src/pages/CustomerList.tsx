@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, formatDateTime, type CustomerList as ListData, type SyncLog } from '../api';
+import { Can } from '../App';
 
 export function CustomerList() {
   const [params, setParams] = useSearchParams();
@@ -75,9 +76,11 @@ export function CustomerList() {
           <h1>Customers</h1>
           <p className="muted">Synced from ERPNext. Add or change customers in ERPNext.</p>
         </div>
+        <Can perm="syncErpnext">
         <button type="button" className="btn" onClick={syncNow} disabled={syncing}>
           {syncing ? 'Syncing…' : 'Sync now'}
         </button>
+        </Can>
       </div>
 
       {message && (

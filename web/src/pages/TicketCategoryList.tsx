@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, type TicketCategoryRow } from '../api';
+import { Can } from '../App';
 
 const PRIORITY_BADGE: Record<string, string> = { P1: 'badge badge-red', P2: 'badge badge-amber', P3: 'badge badge-blue', P4: 'badge badge-grey' };
 
@@ -26,9 +27,11 @@ export function TicketCategoryList() {
           <h1>Ticket Categories</h1>
           <p className="muted">What a ticket is about. The default priority, skill and time fill in on a new ticket and guide dispatch.</p>
         </div>
+        <Can perm="editMasters">
         <Link to="/ticket-categories/new" className="btn">
           + Add category
         </Link>
+        </Can>
       </div>
 
       {error && (
@@ -88,9 +91,11 @@ export function TicketCategoryList() {
                 </td>
                 <td>
                   {!c.parentId && c.isActive && (
+                    <Can perm="editMasters">
                     <Link to={`/ticket-categories/new?parent=${c.id}`} className="link small">
                       + Sub-category
                     </Link>
+                    </Can>
                   )}
                 </td>
               </tr>

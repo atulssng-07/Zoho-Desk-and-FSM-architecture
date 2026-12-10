@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, formatDate, formatMoney, type AmcRow, type AmcStatus } from '../../api';
 import { useCustomer } from './CustomerLayout';
+import { Can } from '../../App';
 
 export function AmcStatusBadge({ status }: { status: AmcStatus }) {
   const cls: Record<AmcStatus, string> = {
@@ -34,9 +35,11 @@ export function CustomerAmc() {
       <div className="card-head">
         <h2>AMC Contracts {rows ? `(${rows.length})` : ''}</h2>
         {sites.length ? (
+          <Can perm="editMasters">
           <Link to={`${base}/new`} className="btn">
             New AMC contract
           </Link>
+          </Can>
         ) : (
           <Link to={`/customers/${customer.id}/sites/new`} className="btn btn-secondary">
             Add a site first

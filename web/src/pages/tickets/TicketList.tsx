@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, formatDateTime, PRIORITY_BADGE, SLA_BADGE, STATUS_BADGE, type TicketList as ListData, type UserOption } from '../../api';
 import { useAuth } from '../../App';
+import { Can } from '../../App';
 
 const STATUSES = ['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled'];
 
@@ -132,16 +133,20 @@ export function TicketList({ customerId }: { customerId?: number }) {
             <h1>Tickets</h1>
             <p className="muted">Service calls from every customer. Open tickets are shown first by default.</p>
           </div>
+          <Can perm="createTicket">
           <Link to={newUrl} className="btn">
             + New ticket
           </Link>
+          </Can>
         </div>
       ) : (
         <div className="section-head">
           <h2 className="section-title">Tickets</h2>
+          <Can perm="createTicket">
           <Link to={newUrl} className="btn btn-small">
             + New ticket
           </Link>
+          </Can>
         </div>
       )}
 

@@ -33,15 +33,30 @@ const timestamps = {
 };
 
 // Login users. Roles arrive with module 1.13; for now: admin or not.
-export const users = pgTable('users', {
-  id: serial('id').primaryKey(),
-  username: varchar('username', { length: 80 }).notNull().unique(),
-  fullName: varchar('full_name', { length: 140 }).notNull().default(''),
-  passwordHash: text('password_hash').notNull(),
-  isAdmin: boolean('is_admin').notNull().default(false),
-  isActive: boolean('is_active').notNull().default(true),
-  ...timestamps,
-});
+export const ROLES = ['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director'] as const;
+export type Role = (typeof ROLES)[number];
+
+/** 1.13 User: a login. Log in with the username or the email. */
+export const users = pgTable(
+  'users',
+  {
+    id: serial('id').primaryKey(),
+    username: varchar('username', { length: 80 }).notNull().unique(),
+    fullName: varchar('full_name', { length: 140 }).notNull().default(''),
+    email: varchar('email', { length: 140 }),
+    mobile: varchar('mobile', { length: 20 }).notNull().default(''),
+    telegramChatId: varchar('telegram_chat_id', { length: 40 }).notNull().default(''),
+    passwordHash: text('password_hash').notNull(),
+    role: varchar('role', { length: 30 }).$type<Role>().notNull().default('Support Agent'),
+    isActive: boolean('is_active').notNull().default(true),
+    lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('users_email_unique').on(sql`lower(${t.email})`).where(sql`${t.email} is not null`),
+    check('users_role_check', sql`${t.role} in ('Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director')`),
+  ],
+);
 
 const audit = {
   createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),

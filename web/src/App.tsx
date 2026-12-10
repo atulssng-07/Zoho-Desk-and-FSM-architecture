@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { api, type User } from './api';
+import { api, type Permission, type User } from './api';
+import { Account } from './pages/Account';
+import { UserList } from './pages/UserList';
 import { AssetForm } from './pages/AssetForm';
 import { AssetList } from './pages/AssetList';
 import { ContactForm } from './pages/ContactForm';
@@ -32,6 +34,14 @@ import { SiteList } from './pages/SiteList';
 type Auth = { user: User | null; setUser: (u: User | null) => void };
 const AuthContext = createContext<Auth>({ user: null, setUser: () => undefined });
 export const useAuth = () => useContext(AuthContext);
+
+/** Does the logged-in user's role allow this? (The server checks again.) */
+export const useCan = (permission: Permission) => !!useAuth().user?.permissions.includes(permission);
+
+/** Shows its children only to roles that have the permission. */
+export function Can({ perm, children }: { perm: Permission; children: ReactNode }) {
+  return useCan(perm) ? <>{children}</> : null;
+}
 
 // ---- Flash messages (shown once, after a redirect) -------------------------
 
@@ -75,19 +85,27 @@ function Layout({ children }: { children: ReactNode }) {
         {user && (
           <>
             <nav>
-              <NavLink to="/tickets">Tickets</NavLink>
-              <NavLink to="/customers" end={false}>
-                Customers
-              </NavLink>
-              <NavLink to="/sites">All Sites</NavLink>
-              <NavLink to="/assets">All Assets</NavLink>
-              <NavLink to="/engineers">Engineers</NavLink>
-              <NavLink to="/ticket-categories">Categories</NavLink>
-              <NavLink to="/sla">SLA</NavLink>
+              <NavLink to="/tickets">{user.role === 'Engineer' ? 'My Tickets' : 'Tickets'}</NavLink>
+              {user.role !== 'Engineer' && (
+                <>
+                  <NavLink to="/customers" end={false}>
+                    Customers
+                  </NavLink>
+                  <NavLink to="/sites">All Sites</NavLink>
+                  <NavLink to="/assets">All Assets</NavLink>
+                  <NavLink to="/engineers">Engineers</NavLink>
+                  <NavLink to="/ticket-categories">Categories</NavLink>
+                  <NavLink to="/sla">SLA</NavLink>
+                </>
+              )}
+              {user.isAdmin && <NavLink to="/users">Users</NavLink>}
             </nav>
             <span className="spacer" />
             <div className="user">
-              {user.fullName || user.username}
+              <Link to="/account" className="user-link" title="My account / change password">
+                {user.fullName || user.username}
+                <span className="role-tag">{user.role}</span>
+              </Link>
               <button type="button" onClick={logout}>
                 Log out
               </button>
@@ -157,6 +175,8 @@ export function App() {
           <Route path="/engineers/new" element={page(<EngineerForm />)} />
           <Route path="/engineers/:engineerId/edit" element={page(<EngineerForm />)} />
           <Route path="/skills" element={page(<SkillList />)} />
+          <Route path="/account" element={page(<Account />)} />
+          <Route path="/users" element={page(<UserList />)} />
           <Route path="/tickets" element={page(<TicketList />)} />
           <Route path="/tickets/new" element={page(<TicketForm />)} />
           <Route path="/tickets/:ticketId" element={page(<TicketDetail />)} />

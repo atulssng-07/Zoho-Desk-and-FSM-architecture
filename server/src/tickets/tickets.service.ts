@@ -47,14 +47,16 @@ import {
   type SlaStatus,
   type Ticket,
   type TicketStatus,
+  type User,
 } from '../db/schema.js';
+import { can, canEditTicket, canMoveTo, canSeeTicket, canWorkOnTicket, moveRefusal } from '../auth/permissions.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
 import { addSlaHours, slaMinutesBetween, type Calendar } from '../sla/clock.js';
 import { loadCalendar } from '../sla/sla.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
-type Ctx = { userId: number; timezone: string; today: string; now?: Date };
+type Ctx = { userId: number; user?: User; timezone: string; today: string; now?: Date };
 
 export const OPEN_STATUSES: TicketStatus[] = ['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material'];
 const WORKING: TicketStatus[] = ['Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material'];
@@ -118,8 +120,12 @@ export type TicketListQuery = {
   pageSize: number;
 };
 
-export async function listTickets(db: Db, query: TicketListQuery, timezone: string) {
+export async function listTickets(db: Db, query: TicketListQuery, timezone: string, user?: User) {
   const conditions = [isNull(tickets.deletedAt)];
+  // Agents see tickets assigned to or logged by them; engineers only those assigned to them
+  if (user && !can(user, 'seeAllTickets')) {
+    conditions.push(user.role === 'Engineer' ? eq(tickets.agentId, user.id) : or(eq(tickets.agentId, user.id), eq(tickets.createdBy, user.id))!);
+  }
   const q = query.q?.trim();
   if (q) {
     const p = likePattern(q);
@@ -175,8 +181,9 @@ export async function getTicket(db: Db | Tx, id: number): Promise<Ticket> {
   return row;
 }
 
-export async function getTicketDetail(db: Db, id: number, timezone: string) {
+export async function getTicketDetail(db: Db, id: number, timezone: string, user?: User) {
   const t = await getTicket(db, id);
+  if (user && !canSeeTicket(user, t)) throw notFound('Ticket');
   const name = async <T>(q: Promise<T[]>) => (await q)[0] ?? null;
   const [customer, site, contact, category, subcategory, policy, amc, agent, parent] = await Promise.all([
     name(db.select({ id: customers.id, customerName: customers.customerName, status: customers.status }).from(customers).where(eq(customers.id, t.customerId))),
@@ -220,7 +227,9 @@ export async function getTicketDetail(db: Db, id: number, timezone: string) {
     assetIds: affected.map((a) => a.id),
     assets: affected,
     timeline,
-    allowedMoves: allowedMoves(t.status),
+    allowedMoves: allowedMoves(t.status).filter((m) => !user || canMoveTo(user, t, m)),
+    canEdit: !user || canEditTicket(user, t),
+    canWork: !user || canWorkOnTicket(user, t),
     canReopen: t.status === 'Closed' ? !!t.closedAt && Date.now() - t.closedAt.getTime() <= REOPEN_DAYS * 86_400_000 : t.status === 'Resolved',
   };
 }
@@ -600,6 +609,8 @@ const CLOSED_FOR_EDIT: TicketStatus[] = ['Closed', 'Cancelled'];
 
 export async function updateTicket(db: Db, ticketId: number, raw: unknown, ctx: Ctx) {
   const current = await getTicket(db, ticketId);
+  if (ctx.user && !canSeeTicket(ctx.user, current)) throw notFound('Ticket');
+  if (ctx.user && !canEditTicket(ctx.user, current)) throw new HttpError(403, `Your role (${ctx.user.role}) cannot edit this ticket.`);
   if (CLOSED_FOR_EDIT.includes(current.status)) throw new HttpError(409, `A ${current.status} ticket can't be edited. Reopen it first.`);
   const { values, assetIds, overrideNote, amcPolicy } = await validate(db, raw, ctx, current);
 
@@ -655,6 +666,8 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
   const to = i.status as TicketStatus;
   const now = ctx.now ?? new Date();
   if (!(TICKET_STATUSES as readonly string[]).includes(to)) throw invalid({ status: 'Choose a status.' });
+  if (ctx.user && !canSeeTicket(ctx.user, t)) throw notFound('Ticket');
+  if (ctx.user && allowedMoves(t.status).includes(to) && !canMoveTo(ctx.user, t, to)) throw new HttpError(403, moveRefusal(to));
   if (!allowedMoves(t.status).includes(to)) {
     throw new HttpError(409, t.status === 'Cancelled' ? 'A Cancelled ticket cannot be changed.' : `A ticket can't move from ${t.status} to ${to}.`);
   }
@@ -721,6 +734,8 @@ export async function recordFeedback(db: Db, ticketId: number, raw: unknown, ctx
   const parsed = z.object({ rating: z.union([z.number(), z.string()]).optional(), comment: z.string().default('') }).safeParse(raw ?? {});
   if (!parsed.success) throw invalid({ rating: 'Choose a rating from 1 to 5.' });
   const t = await getTicket(db, ticketId);
+  if (ctx.user && !canSeeTicket(ctx.user, t)) throw notFound('Ticket');
+  if (ctx.user && (!canWorkOnTicket(ctx.user, t) || ctx.user.role === 'Engineer')) throw new HttpError(403, `Your role (${ctx.user.role}) cannot record feedback on this ticket.`);
   if (t.status !== 'Resolved') throw new HttpError(409, 'Feedback is taken once the ticket is Resolved.');
   const rating = Number(parsed.data.rating);
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw invalid({ rating: 'Choose a rating from 1 to 5.' });
@@ -741,7 +756,9 @@ const NOTE_TYPES = ['Note', 'Call', 'WhatsApp', 'Email'] as const;
 export async function addActivity(db: Db, ticketId: number, raw: unknown, ctx: Ctx) {
   const parsed = z.object({ activityType: z.string().default('Note'), message: z.string().default(''), isPublic: z.boolean().default(false) }).safeParse(raw ?? {});
   if (!parsed.success) throw invalid({ message: 'Write the note.' });
-  await getTicket(db, ticketId);
+  const t = await getTicket(db, ticketId);
+  if (ctx.user && !canSeeTicket(ctx.user, t)) throw notFound('Ticket');
+  if (ctx.user && !canWorkOnTicket(ctx.user, t)) throw new HttpError(403, `Your role (${ctx.user.role}) cannot add notes to this ticket.`);
   const { activityType, isPublic } = parsed.data;
   const message = parsed.data.message.trim();
   const f: Record<string, string> = {};

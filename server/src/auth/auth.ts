@@ -1,9 +1,10 @@
 import bcrypt from 'bcryptjs';
-import { eq } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 import type { NextFunction, Request, Response } from 'express';
 import type { Db } from '../db/client.js';
 import { users, type User } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
+import { can, PERMISSIONS, type Permission } from './permissions.js';
 
 declare module 'express-session' {
   interface SessionData {
@@ -20,13 +21,16 @@ declare global {
   }
 }
 
-export type PublicUser = { id: number; username: string; fullName: string; isAdmin: boolean };
+export type PublicUser = { id: number; username: string; fullName: string; email: string | null; role: User['role']; isAdmin: boolean; permissions: string[] };
 
 export const toPublicUser = (u: User): PublicUser => ({
   id: u.id,
   username: u.username,
   fullName: u.fullName,
-  isAdmin: u.isAdmin,
+  email: u.email,
+  role: u.role,
+  isAdmin: u.role === 'Admin',
+  permissions: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => can(u, p)),
 });
 
 export const hashPassword = (password: string) => bcrypt.hash(password, 12);
@@ -36,9 +40,13 @@ export const hashPassword = (password: string) => bcrypt.hash(password, 12);
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 
 export async function verifyLogin(db: Db, username: string, password: string): Promise<User | null> {
-  const [user] = await db.select().from(users).where(eq(users.username, username.trim().toLowerCase())).limit(1);
+  // Log in with the username or the email
+  const login = username.trim().toLowerCase();
+  const [user] = await db.select().from(users).where(or(eq(users.username, login), sql`lower(${users.email}) = ${login}`)).limit(1);
   const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-  return user && ok && user.isActive ? user : null;
+  if (!(user && ok && user.isActive)) return null;
+  await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+  return user;
 }
 
 /** Every /api route after this needs a logged-in, active user. */
@@ -56,3 +64,5 @@ export function requireLogin(db: Db) {
     next();
   };
 }
+
+export const checkPassword = (hash: string, password: string) => bcrypt.compare(password, hash);

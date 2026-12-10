@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, formatHours, type SlaPolicyRow } from '../api';
+import { Can } from '../App';
 
 const PRIORITIES = ['P1', 'P2', 'P3', 'P4'];
 
@@ -26,9 +27,11 @@ export function SlaPolicyList() {
           <Link to="/sla/calendar" className="btn btn-secondary">
             Business hours & holidays
           </Link>
+          <Can perm="editMasters">
           <Link to="/sla/new" className="btn">
             + Add policy
           </Link>
+          </Can>
         </div>
       </div>
 

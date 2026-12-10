@@ -1,6 +1,8 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { requireLogin, toPublicUser, verifyLogin } from './auth/auth.js';
+import { checkPassword, requireLogin, toPublicUser, verifyLogin } from './auth/auth.js';
+import { can, requirePermission } from './auth/permissions.js';
+import { changeOwnPassword, createUser, listUsers, resetPassword, updateUser } from './users/users.service.js';
 import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
@@ -31,7 +33,7 @@ import {
   updateTicket,
 } from './tickets/tickets.service.js';
 import { CHARGE_TYPES, COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
-import { getAttachment, listAttachments, parseRef, removeAttachment, saveAttachment, storedPath } from './attachments/attachments.service.js';
+import { checkAttachmentAccess, getAttachment, listAttachments, parseRef, removeAttachment, saveAttachment, storedPath } from './attachments/attachments.service.js';
 import express from 'express';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
 import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
@@ -134,6 +136,42 @@ export function apiRoutes(
 
   api.get('/auth/me', (req, res) => {
     res.json({ user: toPublicUser(req.user!) });
+  });
+
+  api.post('/auth/password', async (req, res) => {
+    await changeOwnPassword(db, req.user!, req.body, checkPassword);
+    res.json({ ok: true });
+  });
+
+  // 1.13 Roles: one guard for every change, by area. Ticket and file rules are checked per record.
+  const MASTER_PATHS = /^\/(customers|engineers|skills|ticket-categories|sla-policies|business-hours|holidays|zones)(\/|$)/;
+  api.use((req, _res, next) => {
+    const user = req.user!;
+    if (req.method === 'GET' || req.path === '/auth/password') return next();
+    if (user.role === 'Director') throw new HttpError(403, 'Your role (Director) can view everything but cannot change anything.');
+    if (/^\/sync\//.test(req.path) || req.path === '/holidays/sync-erpnext') {
+      if (!can(user, 'syncErpnext')) throw new HttpError(403, `Your role (${user.role}) cannot run the ERPNext sync.`);
+    } else if (MASTER_PATHS.test(req.path)) {
+      if (!can(user, 'editMasters')) throw new HttpError(403, `Your role (${user.role}) can view this but not change it. Ask a Service Coordinator.`);
+    } else if (req.path === '/tickets' || req.path === '/tickets/coverage') {
+      if (!can(user, 'createTicket')) throw new HttpError(403, `Your role (${user.role}) cannot log tickets.`);
+    }
+    next();
+  });
+
+  // 1.13 Users (Admin only)
+  api.get('/users', requirePermission('manageUsers'), async (_req, res) => {
+    res.json(await listUsers(db));
+  });
+  api.post('/users', requirePermission('manageUsers'), async (req, res) => {
+    res.status(201).json(await createUser(db, req.body, req.user!));
+  });
+  api.put('/users/:userId', requirePermission('manageUsers'), async (req, res) => {
+    res.json(await updateUser(db, id(req, 'userId', 'User'), req.body, req.user!));
+  });
+  api.post('/users/:userId/password', requirePermission('manageUsers'), async (req, res) => {
+    await resetPassword(db, id(req, 'userId', 'User'), req.body);
+    res.json({ ok: true });
   });
 
   // 1.1 Customer (parent): read-only
@@ -433,13 +471,13 @@ export function apiRoutes(
     agentId: optionalId,
     page: z.coerce.number().int().min(1).max(100_000).default(1),
   });
-  const ctx = (req: Request) => ({ userId: req.user!.id, timezone: config.timezone, today: today() });
+  const ctx = (req: Request) => ({ userId: req.user!.id, user: req.user!, timezone: config.timezone, today: today() });
   const tid = (req: Request) => id(req, 'ticketId', 'Ticket');
 
   api.get('/tickets', async (req, res) => {
     const parsed = ticketListSchema.safeParse(req.query);
     if (!parsed.success) throw badQuery(parsed.error);
-    res.json(await listTickets(db, { ...parsed.data, pageSize: 25 }, config.timezone));
+    res.json(await listTickets(db, { ...parsed.data, pageSize: 25 }, config.timezone, req.user!));
   });
 
   api.get('/tickets/find-customer', async (req, res) => {
@@ -456,7 +494,7 @@ export function apiRoutes(
   });
 
   api.get('/tickets/:ticketId', async (req, res) => {
-    res.json(await getTicketDetail(db, tid(req), config.timezone));
+    res.json(await getTicketDetail(db, tid(req), config.timezone, req.user!));
   });
 
   api.post('/tickets', async (req, res) => {
@@ -482,7 +520,7 @@ export function apiRoutes(
   // 1.12 Attachments: the file is the request body; name and caption in headers
   api.get('/attachments', async (req, res) => {
     const { module, refId } = parseRef(req.query.refModule, req.query.refId);
-    res.json(await listAttachments(db, module, refId));
+    res.json(await listAttachments(db, module, refId, req.user!));
   });
 
   api.post('/attachments', express.raw({ type: () => true, limit: config.maxUploadBytes }), async (req, res) => {
@@ -496,13 +534,14 @@ export function apiRoutes(
     };
     const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const row = await saveAttachment(db, config.uploadDir, config.maxUploadBytes, {
-      module, refId, fileName: decode(req.get('X-File-Name')), caption: decode(req.get('X-Caption')), body, userId: req.user!.id,
+      module, refId, fileName: decode(req.get('X-File-Name')), caption: decode(req.get('X-Caption')), body, userId: req.user!.id, user: req.user!,
     });
     res.status(201).json(row);
   });
 
   api.get('/attachments/:attachmentId/file', async (req, res) => {
     const row = await getAttachment(db, id(req, 'attachmentId', 'File'));
+    await checkAttachmentAccess(db, row.refModule, row.refId, req.user!, 'see');
     const inline = row.fileType !== 'Document' || row.mimeType === 'application/pdf';
     res.attachment(row.fileName);
     res.setHeader('Content-Type', row.mimeType);

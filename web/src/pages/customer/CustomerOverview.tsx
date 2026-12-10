@@ -2,6 +2,7 @@
 import { Link } from 'react-router';
 import { api, MOBILE_RE } from '../../api';
 import { useCustomer } from './CustomerLayout';
+import { Can } from '../../App';
 
 export function CustomerOverview() {
   const { data, act, busy } = useCustomer();
@@ -29,9 +30,11 @@ export function CustomerOverview() {
       <section className="card">
         <div className="card-head">
           <h2>Contacts ({contacts.length})</h2>
+          <Can perm="editMasters">
           <Link to={`${base}/new`} className="btn">
             Add contact
           </Link>
+          </Can>
         </div>
 
         <div className="table-wrap">

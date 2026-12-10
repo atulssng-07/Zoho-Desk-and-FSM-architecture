@@ -4,7 +4,7 @@ import { hashPassword } from '../src/auth/auth.js';
 import { eq } from 'drizzle-orm';
 import { loadConfig, type Config } from '../src/config.js';
 import { createDatabase } from '../src/db/client.js';
-import { contacts, customers, users } from '../src/db/schema.js';
+import { contacts, customers, users, type Role } from '../src/db/schema.js';
 import type { FetchFn } from '../src/erpnext/client.js';
 import { writeContact } from '../src/customers/contacts.service.js';
 import { TEST_DATABASE_URL, assertTestDatabase } from './test-db.js';
@@ -81,10 +81,10 @@ export function testApp(env: Record<string, string> = {}) {
   return { app, erp };
 }
 
-export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true) {
+export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true, role: Role = 'Service Coordinator') {
   const [user] = await db
     .insert(users)
-    .values({ username: username.toLowerCase(), fullName: 'Test Coordinator', passwordHash: await hashPassword(password), isActive })
+    .values({ username: username.toLowerCase(), fullName: 'Test Coordinator', passwordHash: await hashPassword(password), isActive, role })
     .returning();
   return user!;
 }

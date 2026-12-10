@@ -232,7 +232,7 @@ try {
 
     // 1.8 A demo SLA policy (default only if there is none yet); escalations go to the first admin
     const [anyPolicy] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(and(eq(slaPolicies.isDefault, true), isNull(slaPolicies.deletedAt))).limit(1);
-    const [admin] = await tx.select({ id: users.id }).from(users).where(eq(users.isActive, true)).orderBy(sql`${users.isAdmin} desc`, users.id).limit(1);
+    const [admin] = await tx.select({ id: users.id }).from(users).where(eq(users.isActive, true)).orderBy(sql`(${users.role} = 'Admin') desc`, users.id).limit(1);
     const [demoSla] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(eq(slaPolicies.policyName, 'Demo Standard')).limit(1);
     if (!demoSla && admin) {
       const [p] = await tx.insert(slaPolicies).values({ policyName: 'Demo Standard', isDefault: !anyPolicy, notes: 'Demo policy: change or replace it.' }).returning();

@@ -17,6 +17,7 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
 | 1.5 | AMC Contract | `amc_contracts`, `amc_contract_sites` | Added and edited here |
 | 1.7 | Ticket Category | `ticket_categories` | Added and edited here (top menu → Categories) |
+| 1.13 | User and Role | `users` (+ `engineers.user_id`) | Users screen (Admin only); My account for everyone |
 | 1.12 | Attachment | `attachments` + files in `UPLOAD_DIR` | Added on ticket, asset, AMC and site pages |
 | 1.9 | Ticket (+ 1.11 timeline) | `tickets`, `ticket_assets`, `ticket_activities` | Logged and worked here (top menu → Tickets; also each customer's Tickets tab) |
 | 1.8 | SLA Policy | `sla_policies`, `sla_policy_rules`, `business_hours`, `holidays` | Added and edited here (top menu → SLA) |
@@ -124,6 +125,24 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - Files are served only to logged-in users, with `nosniff` and a sandbox policy.
 - A Closed or Cancelled ticket takes no new files. Only the uploader or an admin can remove a file. Ticket uploads and removals go to the timeline.
 
+**Users and roles** (top menu → Users, Admin only)
+- Fields: full name, email (the login), mobile (for alerts), Telegram Chat ID, role, linked engineer, active. Log in with the email or the old username.
+- Roles, checked on the server for every request:
+
+| Role | Can |
+|---|---|
+| Admin | Everything, including users |
+| Service Coordinator | All tickets, all moves (cancel, close, hold for material), masters, ERPNext sync |
+| Manager | Same as Service Coordinator (reports and approvals come later) |
+| Support Agent | Log tickets; see and work on own tickets (assigned to or logged by them); read masters. No cancel, close or hold for material |
+| Engineer | Only tickets assigned to them: notes, photos, In Progress / Visit Required / Resolved |
+| Director | View everything, change nothing |
+
+- New user password: at least 10 characters with a letter and a digit. Admin can reset a password; everyone can change their own under **My account** (click your name, top right).
+- There is always at least one active Admin; you cannot switch off or demote yourself. Users are never deleted, only switched off.
+- Existing logins: admins became **Admin**, others **Service Coordinator**. Add their email and mobile on the Users screen.
+- Command line: `npm run create-user -- --username nitin --name "Nitin Jain" --admin` or `--role "Support Agent"`.
+
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
 - Only records changed since the last successful run are read (with 5 minutes overlap). `--full` re-reads everything. The first run is always full.
@@ -229,6 +248,7 @@ server/src/
   sla/                   1.8 SLA Policy, business hours, holidays, SLA clock
   tickets/               1.9 Ticket and 1.11 timeline: rules, coverage, SLA, status moves
   attachments/           1.12 Attachments: type checks, storage, download
+  users/                 1.13 Users; auth/permissions.ts holds the role rules
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -304,6 +324,10 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/attachments?refModule=…&refId=…` | upload: file as the body, `X-File-Name` and `X-Caption` headers (URL-encoded) |
 | GET | `/api/attachments/:id/file` | view / download |
 | DELETE | `/api/attachments/:id` | remove (uploader or admin) |
+| GET · POST | `/api/users` | users (Admin) |
+| PUT | `/api/users/:id` | edit user, role, linked engineer (Admin) |
+| POST | `/api/users/:id/password` | set a new password (Admin) |
+| POST | `/api/auth/password` | change my own password |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
@@ -311,4 +335,4 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 
 ## Next
 
-- Module 1.10 Diagnostic Questions (by the in-house developer), then 1.13 User and Role.
+- Module 1.10 Diagnostic Questions (by the in-house developer), then Phase 2 (Call Planner).

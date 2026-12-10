@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, getSkills, getZones, type EngineerList as ListData, type Skill, type Zone } from '../api';
+import { Can } from '../App';
 
 const STATUS_BADGE: Record<string, string> = { Active: 'badge', 'On leave': 'badge badge-amber', Left: 'badge badge-grey' };
 
@@ -66,9 +67,11 @@ export function EngineerList() {
           <Link to="/skills" className="btn btn-secondary">
             Skills list
           </Link>
+          <Can perm="editMasters">
           <Link to="/engineers/new" className="btn">
             + Add engineer
           </Link>
+          </Can>
         </div>
       </div>
 

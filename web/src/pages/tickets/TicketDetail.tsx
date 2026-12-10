@@ -97,7 +97,7 @@ export function TicketDetail() {
   if (!t) return error ? <div className="alert alert-error">{error}</div> : <p className="loading">Loading…</p>;
 
   const open = !['Resolved', 'Closed', 'Cancelled'].includes(t.status);
-  const editable = !['Closed', 'Cancelled'].includes(t.status);
+  const editable = !['Closed', 'Cancelled'].includes(t.status) && t.canEdit;
   const reopen = (to: string) => (t.status === 'Resolved' || t.status === 'Closed') && to === 'In Progress';
   const moves = t.allowedMoves.filter((m) => !(t.status === 'Closed' && !t.canReopen));
   const r = (k: string) =>
@@ -216,7 +216,7 @@ export function TicketDetail() {
       )}
 
       {/* Feedback, needed before closing */}
-      {t.status === 'Resolved' && (
+      {t.status === 'Resolved' && t.canWork && (
         <form className="card form" onSubmit={saveFeedback} noValidate>
           <h2 className="section-title">Customer feedback {t.feedbackAt ? '(recorded)' : '(needed before closing)'}</h2>
           {t.feedbackAt ? (
@@ -365,7 +365,7 @@ export function TicketDetail() {
       {/* Timeline */}
       <div className="card" style={{ marginTop: 16 }}>
         <h2 className="section-title">Timeline</h2>
-        <form className="inline-add" onSubmit={addNote} noValidate style={{ marginBottom: 12 }}>
+        <form className="inline-add" onSubmit={addNote} noValidate style={{ marginBottom: 12 }} hidden={!t.canWork}>
           <select aria-label="Activity type" value={note.activityType} onChange={(e) => setNote({ ...note, activityType: e.target.value })}>
             {['Note', 'Call', 'WhatsApp', 'Email'].map((x) => (
               <option key={x}>{x}</option>
@@ -394,7 +394,7 @@ export function TicketDetail() {
           <p className="hint">Closed more than 7 days ago. A repeat complaint is a new ticket with Related Ticket = {t.ticketNo}.</p>
         )}
       </div>
-      <Attachments refModule="Ticket" refId={t.id} readOnly={t.status === 'Closed' || t.status === 'Cancelled'} onChange={load} />
+      <Attachments refModule="Ticket" refId={t.id} readOnly={t.status === 'Closed' || t.status === 'Cancelled' || !t.canWork} onChange={load} />
     </>
   );
 }

@@ -21,6 +21,8 @@ import { and, asc, count, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { amcContracts, assets, attachments, ATTACHMENT_MODULES, sites, ticketActivities, tickets, users, type AttachmentModule } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
+import { can, canSeeTicket, canWorkOnTicket, isAdmin } from '../auth/permissions.js';
+import type { User } from '../db/schema.js';
 
 const MAX_PER_RECORD = 100;
 
@@ -89,6 +91,18 @@ async function findRecord(db: Db, module: AttachmentModule, refId: number): Prom
   return { label: s.code };
 }
 
+/** Tickets: the ticket's own rules. Other records: everyone sees, masters roles change. */
+export async function checkAttachmentAccess(db: Db, module: AttachmentModule, refId: number, user: User, mode: 'see' | 'work') {
+  if (module === 'Ticket') {
+    const [t] = await db.select({ agentId: tickets.agentId, createdBy: tickets.createdBy }).from(tickets).where(eq(tickets.id, refId)).limit(1);
+    if (!t) throw notFound('Ticket');
+    if (mode === 'see' && !canSeeTicket(user, t)) throw notFound('Ticket');
+    if (mode === 'work' && !canWorkOnTicket(user, t)) throw new HttpError(403, `Your role (${user.role}) cannot add or remove files on this ticket.`);
+    return;
+  }
+  if (mode === 'work' && !can(user, 'editMasters')) throw new HttpError(403, `Your role (${user.role}) cannot add or remove files here.`);
+}
+
 export function parseRef(moduleRaw: unknown, idRaw: unknown): { module: AttachmentModule; refId: number } {
   const module = String(moduleRaw ?? '') as AttachmentModule;
   const refId = Number(idRaw);
@@ -97,8 +111,9 @@ export function parseRef(moduleRaw: unknown, idRaw: unknown): { module: Attachme
   return { module, refId };
 }
 
-export async function listAttachments(db: Db, module: AttachmentModule, refId: number) {
+export async function listAttachments(db: Db, module: AttachmentModule, refId: number, user: User) {
   await findRecord(db, module, refId);
+  await checkAttachmentAccess(db, module, refId, user, 'see');
   return db
     .select({
       id: attachments.id,
@@ -117,10 +132,11 @@ export async function listAttachments(db: Db, module: AttachmentModule, refId: n
     .orderBy(asc(attachments.createdAt), asc(attachments.id));
 }
 
-export type UploadInput = { module: AttachmentModule; refId: number; fileName: string; caption: string; body: Buffer; userId: number };
+export type UploadInput = { module: AttachmentModule; refId: number; fileName: string; caption: string; body: Buffer; userId: number; user: User };
 
 export async function saveAttachment(db: Db, uploadDir: string, maxBytes: number, input: UploadInput) {
   const record = await findRecord(db, input.module, input.refId);
+  await checkAttachmentAccess(db, input.module, input.refId, input.user, 'work');
   if (record.closedTicket) throw new HttpError(409, `${record.label} is ${record.closedTicket}. Reopen it to add files.`);
 
   const fileName = cleanName(input.fileName);
@@ -178,9 +194,10 @@ export function storedPath(uploadDir: string, filePath: string) {
   return full;
 }
 
-export async function removeAttachment(db: Db, uploadDir: string, id: number, user: { id: number; isAdmin: boolean }) {
+export async function removeAttachment(db: Db, uploadDir: string, id: number, user: User) {
   const row = await getAttachment(db, id);
-  if (row.uploadedBy !== user.id && !user.isAdmin) throw new HttpError(403, 'Only the person who added this file, or an admin, can remove it.');
+  await checkAttachmentAccess(db, row.refModule, row.refId, user, 'work');
+  if (row.uploadedBy !== user.id && !isAdmin(user)) throw new HttpError(403, 'Only the person who added this file, or an admin, can remove it.');
   const record = await findRecord(db, row.refModule, row.refId).catch(() => null);
   if (record?.closedTicket) throw new HttpError(409, `${record.label} is ${record.closedTicket}. Its files can't be removed.`);
   await db.transaction(async (tx) => {

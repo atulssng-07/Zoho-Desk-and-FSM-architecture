@@ -2,10 +2,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, getMeta, type Skill } from '../api';
+import { Can, useCan } from '../App';
 
 type Draft = { name: string; category: string; isActive: boolean };
 
 export function SkillList() {
+  const canEdit = useCan('editMasters');
   const [skills, setSkills] = useState<Skill[] | null>(null);
   const [categories, setCategories] = useState<string[]>([]);
   const [add, setAdd] = useState<Draft>({ name: '', category: '', isActive: true });
@@ -89,6 +91,7 @@ export function SkillList() {
         </div>
       )}
 
+      <Can perm="editMasters">
       <form className="card inline-add" style={{ marginBottom: 16 }} onSubmit={save} noValidate>
         <input type="text" maxLength={80} placeholder="New skill name, e.g. Biometric setup" aria-label="New skill name" value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} aria-invalid={!!addFields.name} />
         {categorySelect(add.category, (v) => setAdd({ ...add, category: v }), 'New skill category', !!addFields.category)}
@@ -97,6 +100,7 @@ export function SkillList() {
         </button>
         {(addFields.name || addFields.category) && <p className="error">{[addFields.name, addFields.category].filter(Boolean).join(' ')}</p>}
       </form>
+      </Can>
 
       <div className="table-wrap">
         <table>
@@ -166,6 +170,7 @@ export function SkillList() {
                     <button
                       type="button"
                       className="link-btn"
+                      hidden={!canEdit}
                       onClick={() => {
                         setEditId(s.id);
                         setEdit({ name: s.name, category: s.category, isActive: s.isActive });

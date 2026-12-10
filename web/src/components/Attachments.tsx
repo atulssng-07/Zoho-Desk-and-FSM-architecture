@@ -1,7 +1,7 @@
 /** 1.12 Files & photos on a ticket, asset, AMC contract or site. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, formatDateTime } from '../api';
-import { useAuth } from '../App';
+import { useAuth, useCan } from '../App';
 
 type Attachment = {
   id: number;
@@ -41,6 +41,8 @@ async function upload(refModule: string, refId: number, file: File, caption: str
 
 export function Attachments({ refModule, refId, readOnly = false, onChange }: { refModule: 'Ticket' | 'Asset' | 'AMC' | 'Site'; refId: number; readOnly?: boolean; onChange?: () => void }) {
   const { user } = useAuth();
+  const canEditMasters = useCan('editMasters');
+  if (refModule !== 'Ticket' && !canEditMasters) readOnly = true;
   const [items, setItems] = useState<Attachment[] | null>(null);
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState('');

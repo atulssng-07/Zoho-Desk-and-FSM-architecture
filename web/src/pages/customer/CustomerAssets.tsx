@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, formatDate, getMeta, type AssetList, type Meta } from '../../api';
 import { WarrantyBadge } from '../AssetList';
 import { useCustomer } from './CustomerLayout';
+import { Can } from '../../App';
 
 export function CustomerAssets() {
   const { data } = useCustomer();
@@ -54,9 +55,11 @@ export function CustomerAssets() {
       <div className="card-head">
         <h2>Assets {list ? `(${list.total})` : ''}</h2>
         {sites.some((s) => s.status === 'Active') ? (
+          <Can perm="editMasters">
           <Link to={`${base}/assets/new${siteId ? `?siteId=${siteId}` : ''}`} className="btn">
             Add asset
           </Link>
+          </Can>
         ) : (
           <Link to={`${base}/sites/new`} className="btn btn-secondary">
             Add a site first

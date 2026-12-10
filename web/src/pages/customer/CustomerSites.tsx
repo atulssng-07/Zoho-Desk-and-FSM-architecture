@@ -2,6 +2,7 @@
 import { Link } from 'react-router';
 import { api } from '../../api';
 import { useCustomer } from './CustomerLayout';
+import { Can } from '../../App';
 
 export function CustomerSites() {
   const { data, act, busy } = useCustomer();
@@ -12,9 +13,11 @@ export function CustomerSites() {
     <section className="card">
       <div className="card-head">
         <h2>Sites ({sites.length})</h2>
+        <Can perm="editMasters">
         <Link to={`${base}/sites/new`} className="btn">
           Add site
         </Link>
+        </Can>
       </div>
       <div className="table-wrap">
         <table>
@@ -58,9 +61,11 @@ export function CustomerSites() {
                 <td className="actions">
                   <div className="row-actions">
                     {s.status === 'Active' && (
+                      <Can perm="editMasters">
                       <Link to={`${base}/assets/new?siteId=${s.id}`} className="link">
                         Add asset
                       </Link>
+                      </Can>
                     )}
                     <Link to={`${base}/sites/${s.id}/edit`} className="link">
                       Edit
