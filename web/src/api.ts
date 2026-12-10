@@ -32,7 +32,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 
 export type Doctype =
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
-  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card';
+  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log';
 export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
 export type User = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms; engineerId?: number | null };
@@ -244,7 +244,13 @@ let metaCache: Promise<Meta> | null = null;
 export const getMeta = () => (metaCache ??= api<Meta>('GET', '/meta').catch((e) => { metaCache = null; throw e; }));
 
 export type SyncLog = {
+  id: number;
   entity: string;
+  direction: string;
+  trigger: 'schedule' | 'manual' | 'retry';
+  triggeredBy: number | null;
+  retryOfId: number | null;
+  finishedAt: string | null;
   mode: string;
   status: 'running' | 'success' | 'failed';
   createdCount: number;
@@ -252,6 +258,23 @@ export type SyncLog = {
   skippedCount: number;
   message: string;
   startedAt: string;
+};
+
+export type SyncLogRow = SyncLog & {
+  label: string;
+  triggeredByName: string | null;
+  seconds: number | null;
+  retriedAs: { id: number; status: string } | null;
+  canRetry: boolean;
+};
+
+export type SyncSummary = {
+  entity: string;
+  label: string;
+  latest: SyncLog | null;
+  running: boolean;
+  lastSuccessAt: string | null;
+  failingRuns: number;
 };
 
 export const MOBILE_RE = /^[6-9]\d{9}$/;

@@ -162,6 +162,18 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## ERPNext Sync Log
+
+**Sync Log** in the menu shows every sync with ERPNext: Customers, Contacts and Holidays.
+
+- **Cards** at the top: last run, last success, and "Failing for the last N runs". **Sync now** runs one of them.
+- **Table**: every run with what came in (new / updated / skipped), how it started (Automatic = `npm run sync -- --every 15`, Manual = a button, Retry), who started it and how long it took. **Why?** shows the error; **Notes** shows skipped records (e.g. a contact with no valid mobile).
+- **Retry**: on the newest failed run of each kind. A retry reads everything since the last good run, so older failures are covered too. A run is retried once; the old row shows "Retried: #N success".
+- **One at a time**: a second run of the same kind while one is running is refused. A run stuck as Running for 30 minutes (server restart) is closed as failed so it can be retried.
+- **Alerts**: when a sync starts failing, everyone with Sync Log access gets a bell / phone notification, once (not every 15 minutes). Another one when it works again.
+- **Permissions** (Roles → Sync Log): Read = see the log and get alerts; Sync = Sync now and Retry. Default: Manager read + sync; Coordinator, Director, Accounts read. Admin always.
+- The cron script can also sync holidays: `npm run sync -- --only holidays`.
+
 ## Notifications (in the app and on the phone)
 
 - **Bell** (top bar): unread count and the latest notifications; tap one to open the job / ticket. **Notifications** page: all of them, mark read, and phone setup.
@@ -380,6 +392,10 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/calls/:id/approval` | customer approval (who, method, amount) |
 | PUT | `/api/calls/:id/billing` | actual charge, invoice and payment status |
 | GET · POST · PUT | `/api/rate-card`, `/api/rate-card/:id`, `/api/rate-card/tax` | rate card and default GST |
+| GET | `/api/sync/summary` | one card per sync: latest run, last success, failing runs |
+| GET | `/api/sync/logs?entity=&status=&page=` | sync runs, newest first |
+| POST | `/api/sync/run` | `{ entity: customers \| contacts \| holidays, full? }` |
+| POST | `/api/sync/logs/:id/retry` | retry the newest failed run |
 | GET | `/api/notifications?unread=1&limit=30` | my notifications and unread count |
 | POST | `/api/notifications/read` | mark read: `{ ids: [...] }` or `{ all: true }` |
 | GET | `/api/push/devices` | push public key and my phones |

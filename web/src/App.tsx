@@ -9,6 +9,7 @@ import { CallDetail } from './pages/calls/CallDetail';
 import { CallForm } from './pages/calls/CallForm';
 import { CallPlanner } from './pages/calls/CallPlanner';
 import { RateCard } from './pages/calls/RateCard';
+import { SyncLog } from './pages/SyncLog';
 import { Account } from './pages/Account';
 import { UserList } from './pages/UserList';
 import { AssetForm } from './pages/AssetForm';
@@ -116,6 +117,7 @@ function Layout({ children }: { children: ReactNode }) {
               {user.perms.Engineer?.read && <NavLink to="/engineers">Engineers</NavLink>}
               {user.perms['Ticket Category']?.read && <NavLink to="/ticket-categories">Categories</NavLink>}
               {user.perms['SLA Policy']?.read && <NavLink to="/sla">SLA</NavLink>}
+              {user.perms['Sync Log']?.read && <NavLink to="/sync-log">Sync Log</NavLink>}
               {user.perms.User?.read && <NavLink to="/users">Users</NavLink>}
               {user.perms.Role?.read && <NavLink to="/permissions">Roles</NavLink>}
             </nav>
@@ -204,6 +206,7 @@ export function App() {
           <Route path="/calls/new" element={page(<CallForm />)} />
           <Route path="/calls/:callId" element={page(<CallDetail />)} />
           <Route path="/rate-card" element={page(<RateCard />)} />
+          <Route path="/sync-log" element={page(<SyncLog />)} />
           <Route path="/tickets" element={page(<TicketList />)} />
           <Route path="/tickets/new" element={page(<TicketForm />)} />
           <Route path="/tickets/:ticketId" element={page(<TicketDetail />)} />

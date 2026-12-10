@@ -9,9 +9,9 @@ import type { Db } from '../db/client.js';
 import { contacts, customers, syncLogs, type SyncLog } from '../db/schema.js';
 import { isValidMobile } from '../lib/phone.js';
 import { ErpnextClient, type FetchFn } from './client.js';
+import { withSyncLog, type Counts, type RunMeta } from './sync-log.js';
 
 type Row = Record<string, unknown>;
-type Counts = { created: number; updated: number; skipped: number; notes: string[] };
 type Entity = 'customers' | 'contacts';
 
 const CUSTOMER_FIELDS = ['name', 'customer_name', 'customer_group', 'gstin', 'primary_address', 'disabled', 'modified'];
@@ -92,6 +92,7 @@ async function runEntity(
   settings: ErpnextSettings,
   entity: Entity,
   full: boolean,
+  meta: RunMeta,
   process: (since: Date | null, counts: Counts) => Promise<void>,
 ): Promise<SyncLog> {
   let since: Date | null = null;
@@ -100,37 +101,7 @@ async function runEntity(
     // No successful run yet = read everything (logged as full)
     if (last) since = new Date(last.getTime() - settings.overlapMinutes * 60_000);
   }
-
-  const [log] = await db
-    .insert(syncLogs)
-    .values({ entity, mode: since ? 'incremental' : 'full', status: 'running', startedAt: new Date() })
-    .returning();
-
-  const counts: Counts = { created: 0, updated: 0, skipped: 0, notes: [] };
-  let status = 'success';
-  let message = '';
-  try {
-    await process(since, counts);
-    message = counts.notes.join('\n');
-  } catch (err) {
-    status = 'failed';
-    message = (err as Error).message;
-    console.error(`ERPNext ${entity} sync failed:`, err);
-  }
-
-  const [done] = await db
-    .update(syncLogs)
-    .set({
-      status,
-      message: message.slice(0, 4000),
-      createdCount: counts.created,
-      updatedCount: counts.updated,
-      skippedCount: counts.skipped,
-      finishedAt: new Date(),
-    })
-    .where(eq(syncLogs.id, log!.id))
-    .returning();
-  return done!;
+  return withSyncLog(db, entity, since ? 'incremental' : 'full', meta, (counts) => process(since, counts));
 }
 
 function modifiedFilter(doctype: string, since: Date | null, timeZone: string): unknown[] {
@@ -143,8 +114,8 @@ function modifiedFilter(doctype: string, since: Date | null, timeZone: string): 
  *  - Disabled in ERPNext -> Blocked here
  *  - a customer removed here earlier is restored if it comes back
  */
-export function syncCustomers(db: Db, client: ErpnextClient, settings: ErpnextSettings, full = false) {
-  return runEntity(db, settings, 'customers', full, async (since, counts) => {
+export function syncCustomers(db: Db, client: ErpnextClient, settings: ErpnextSettings, full = false, meta: RunMeta = {}) {
+  return runEntity(db, settings, 'customers', full, meta, async (since, counts) => {
     const rows = client.list('Customer', CUSTOMER_FIELDS, modifiedFilter('Customer', since, settings.timezone), 'modified asc');
     for await (const row of rows) {
       const erpnextId = str(row.name);
@@ -184,8 +155,8 @@ export function syncCustomers(db: Db, client: ErpnextClient, settings: ErpnextSe
  *    (customers are always synced first)
  *  - ERPNext contacts are read-only in HelpDesk Pro
  */
-export function syncContacts(db: Db, client: ErpnextClient, settings: ErpnextSettings, full = false) {
-  return runEntity(db, settings, 'contacts', full, async (since, counts) => {
+export function syncContacts(db: Db, client: ErpnextClient, settings: ErpnextSettings, full = false, meta: RunMeta = {}) {
+  return runEntity(db, settings, 'contacts', full, meta, async (since, counts) => {
     const filters = [['Dynamic Link', 'link_doctype', '=', 'Customer'], ...modifiedFilter('Contact', since, settings.timezone)];
     const rows = client.list('Contact', CONTACT_FIELDS, filters, '`tabContact`.modified asc');
     const customerIds = new Map<string, number | null>();
@@ -252,7 +223,7 @@ export type SyncResult = { configured: boolean; logs: SyncLog[]; ok: boolean };
 export async function runErpnextSync(
   db: Db,
   settings: ErpnextSettings,
-  options: { full?: boolean; only?: Entity } = {},
+  options: { full?: boolean; only?: Entity } & RunMeta = {},
   fetchFn?: FetchFn,
   sleep?: (ms: number) => Promise<void>,
 ): Promise<SyncResult> {
@@ -260,9 +231,9 @@ export async function runErpnextSync(
   if (!client.isConfigured()) return { configured: false, logs: [], ok: false };
 
   const logs: SyncLog[] = [];
-  if (!options.only || options.only === 'customers') logs.push(await syncCustomers(db, client, settings, options.full));
+  if (!options.only || options.only === 'customers') logs.push(await syncCustomers(db, client, settings, options.full, options));
   if (options.only === 'contacts' || (!options.only && settings.syncContacts)) {
-    logs.push(await syncContacts(db, client, settings, options.full));
+    logs.push(await syncContacts(db, client, settings, options.full, options));
   }
   return { configured: true, logs, ok: logs.every((l) => l.status === 'success') };
 }

@@ -80,6 +80,8 @@ import {
 } from './amc/amc.service.js';
 import type { FetchFn } from './erpnext/client.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
+import { listSyncLogs, syncSummary } from './erpnext/sync-log.js';
+import { retrySync, runSync } from './erpnext/sync-runner.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
 import { GEOFENCE_DEFAULT, INDIAN_STATES } from './sites/constants.js';
 import { createZone, listZones } from './zones/zones.service.js';
@@ -180,6 +182,7 @@ export function apiRoutes(
   // Ticket and file rules that depend on the record (own / assigned) are checked in the services.
   const W = { POST: 'create', PUT: 'write', DELETE: 'delete' } as const;
   const RULES: [RegExp, Doctype, Partial<Record<string, Action>>][] = [
+    [/^\/sync\/(logs|summary|run)/, 'Sync Log', { GET: 'read', POST: 'sync' }],
     [/^\/sync\//, 'Customer', { GET: 'read', POST: 'sync' }],
     [/^\/holidays\/sync-erpnext$/, 'Holiday', { POST: 'sync' }],
     [/^\/customers\/\d+\/contacts\/\d+\/primary$/, 'Contact', { POST: 'write' }],
@@ -287,12 +290,33 @@ export function apiRoutes(
     res.json(await getCustomerWithContacts(db, id(req, 'customerId', 'Customer')));
   });
 
-  api.post('/sync/erpnext', async (_req, res) => {
-    const result = await runErpnextSync(db, config.erpnext, {}, erpnextFetch, erpnextSleep);
+  api.post('/sync/erpnext', async (req, res) => {
+    const result = await runErpnextSync(db, config.erpnext, { trigger: 'manual', by: req.user!.id }, erpnextFetch, erpnextSleep);
     if (!result.configured) {
       throw new HttpError(400, 'ERPNext is not configured. Add ERPNEXT_API_KEY and ERPNEXT_API_SECRET to .env.');
     }
     res.json(result);
+  });
+
+  // Sync Log: every ERPNext run, what failed, retry
+  const syncDeps = { db, config, fetchFn: erpnextFetch, sleep: erpnextSleep };
+  api.get('/sync/summary', async (_req, res) => {
+    res.json({ entities: await syncSummary(db) });
+  });
+  api.get('/sync/logs', async (req, res) => {
+    const q = req.query as Record<string, string | undefined>;
+    res.json(await listSyncLogs(db, {
+      entity: q.entity || undefined,
+      status: ['running', 'success', 'failed'].includes(q.status ?? '') ? q.status : undefined,
+      page: Number(q.page) || 1,
+      pageSize: Number(q.pageSize) || 50,
+    }));
+  });
+  api.post('/sync/run', async (req, res) => {
+    res.json(await runSync(syncDeps, req.body, { trigger: 'manual', by: req.user!.id }));
+  });
+  api.post('/sync/logs/:logId/retry', async (req, res) => {
+    res.json(await retrySync(syncDeps, id(req, 'logId', 'Sync run'), req.user!.id));
   });
 
   api.get('/sync/erpnext/latest', async (_req, res) => {
@@ -565,8 +589,8 @@ export function apiRoutes(
     res.status(204).end();
   });
 
-  api.post('/holidays/sync-erpnext', async (_req, res) => {
-    res.json(await syncHolidays(db, config.erpnext, erpnextFetch, erpnextSleep));
+  api.post('/holidays/sync-erpnext', async (req, res) => {
+    res.json(await syncHolidays(db, config.erpnext, erpnextFetch, erpnextSleep, { trigger: 'manual', by: req.user!.id }));
   });
 
   // 1.9 Ticket (+ 1.11 timeline)

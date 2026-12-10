@@ -17,7 +17,7 @@ self.addEventListener('push', (event) => {
     badge: '/icons/icon-192.png',
     tag: data.tag || undefined,
     renotify: !!data.tag,
-    requireInteraction: /^New job|^Job cancelled|^Job rescheduled/.test(title),
+    requireInteraction: /^New job|^Job cancelled|^Job rescheduled|^ERPNext sync failed/.test(title),
     vibrate: [200, 100, 200],
     data: { link: data.link || '/notifications', id: data.id },
   };

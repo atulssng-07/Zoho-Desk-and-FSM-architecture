@@ -169,7 +169,8 @@ fieldset.gps legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
 .hint { font-size: 13px; color: var(--muted); margin: 4px 0 8px; }
 .badge-grey { background: #eef1f4; color: var(--muted); }
 
-.topbar nav { display: flex; gap: 24px; }
+.topbar nav { display: flex; gap: 16px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.topbar .user { flex-shrink: 0; }
 
 .add-inline { margin-top: 6px; font-size: 13px; }
 .inline-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
@@ -369,3 +370,14 @@ table.board thead th.off { color: var(--muted); }
   .kv { grid-template-columns: 110px 1fr; }
   .bell-panel { position: fixed; left: 4vw; right: 4vw; top: 60px; width: auto; }
 }
+
+/* Sync Log */
+.sync-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 8px; }
+.sync-card { margin-bottom: 0; }
+.sync-cards { margin-bottom: 16px; }
+.sync-card p { margin: 0 0 12px; }
+.sync-card-bad { border-color: var(--red); }
+tr.row-failed td { background: #fff7f7; }
+td.actions .link-btn { margin-right: 10px; }
+tr.sync-detail td { background: #f7f8fa; }
+tr.sync-detail pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 260px; overflow: auto; }

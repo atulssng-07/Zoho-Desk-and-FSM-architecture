@@ -900,8 +900,12 @@ export const syncLogs = pgTable(
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
     source: varchar('source', { length: 30 }).notNull().default('erpnext'),
-    entity: varchar('entity', { length: 30 }).notNull(), // customers | contacts
+    entity: varchar('entity', { length: 30 }).notNull(), // customers | contacts | holidays
+    direction: varchar('direction', { length: 3 }).notNull().default('in'), // in = ERPNext -> here, out = here -> ERPNext
     mode: varchar('mode', { length: 15 }).notNull(), // incremental | full
+    trigger: varchar('trigger', { length: 15 }).notNull().default('schedule'), // schedule | manual | retry
+    triggeredBy: integer('triggered_by'), // user id; plain number so logs outlive users
+    retryOfId: bigint('retry_of_id', { mode: 'number' }), // the failed run this one retried
     status: varchar('status', { length: 15 }).notNull().default('running'), // running | success | failed
     createdCount: integer('created_count').notNull().default(0),
     updatedCount: integer('updated_count').notNull().default(0),
@@ -910,7 +914,7 @@ export const syncLogs = pgTable(
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
   },
-  (t) => [index('sync_logs_lookup_idx').on(t.source, t.entity, t.status)],
+  (t) => [index('sync_logs_lookup_idx').on(t.source, t.entity, t.status), index('sync_logs_retry_idx').on(t.retryOfId)],
 );
 
 export type User = typeof users.$inferSelect;
