@@ -1,6 +1,12 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { checkPassword, requireLogin, toPublicUser, verifyLogin } from './auth/auth.js';
+import { rateLimit } from './lib/rate-limit.js';
+import type { RoutingFetch } from './maps/routing.js';
+import { parseLocationText, resolveMapLink, SHORT_MAP_LINK } from './maps/geo.js';
+import { createLocationRequest, publicLocationRequest, saveLocationFromDevice, submitPublicLocation } from './maps/site-location.service.js';
+import { apiKeyMatches, ingestPushedLocations, jobMap, liveBoard, publicTrack, recordMyLocations, resetTrackToken, routeBetween, trackShare, trail, tripAction } from './maps/tracking.service.js';
+import { adjustClaim, claimsCsv, claimsForCompletedCall, decideClaims, getTravelSettings, listClaims, recalculateClaim, saveTravelSettings } from './maps/travel.service.js';
 import { loadAccess } from './auth/permissions.js';
 import { can, refuse, type Action, type Doctype } from './auth/permissions.js';
 import { assertAdminLeft, changeOwnPassword, createUser, listUsers, resetPassword, updateUser } from './users/users.service.js';
@@ -62,6 +68,8 @@ import {
   scheduleCall,
   suggestEngineers,
   updateCall,
+  canOnCall,
+  getCall,
 } from './calls/calls.service.js';
 import { listMine, markRead, myDevices, pushPublicKey, subscribe, unsubscribe, notify } from './notifications/notifications.service.js';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
@@ -142,8 +150,32 @@ export function apiRoutes(
   config: Config,
   erpnextFetch?: FetchFn,
   erpnextSleep?: (ms: number) => Promise<void>,
+  routingFetch?: RoutingFetch,
 ) {
   const api = Router();
+  const mapsDeps = { db, config, routingFetch };
+  // Links sent to customers: PUBLIC_URL, else the address this request came to
+  const baseUrl = (req: Request) => config.maps.publicUrl || `${req.protocol}://${req.get('host')}`;
+
+  // --- Public links (no login): customer shares site location / tracks the engineer ---------
+  const publicLimit = rateLimit(120, 10 * 60_000);
+  api.get('/public/site-location/:token', publicLimit, async (req, res) => {
+    res.json(await publicLocationRequest(db, String(req.params.token)));
+  });
+  api.post('/public/site-location/:token', rateLimit(10, 60 * 60_000), async (req, res) => {
+    res.json(await submitPublicLocation(db, String(req.params.token), req.body));
+  });
+  api.get('/public/track/:token', publicLimit, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await publicTrack(mapsDeps, String(req.params.token)));
+  });
+
+  // --- Lystloc (or another tracker) pushes engineer positions with an API key -------------
+  api.post('/integrations/locations', rateLimit(600, 60 * 60_000), async (req, res) => {
+    if (!config.maps.locationApiKey) throw new HttpError(404, 'Not found.');
+    if (!apiKeyMatches(req.get('X-Api-Key'), config.maps.locationApiKey)) throw new HttpError(401, 'Wrong or missing X-Api-Key.');
+    res.json(await ingestPushedLocations(db, req.body));
+  });
 
   // --- Login (open) -------------------------------------------------------
   api.post('/auth/login', async (req, res) => {
@@ -189,6 +221,7 @@ export function apiRoutes(
     [/^\/customers\/\d+\/contacts\/\d+\/primary$/, 'Contact', { POST: 'write' }],
     [/^\/customers\/\d+\/contacts/, 'Contact', { GET: 'read', ...W }],
     [/^\/customers\/\d+\/sites\/\d+\/assets$/, 'Asset', { GET: 'read' }],
+    [/^\/customers\/\d+\/sites\/\d+\/location-request$/, 'Site', { POST: 'write' }],
     [/^\/customers\/\d+\/(sites|sites\/\d+)$/, 'Site', { GET: 'read', ...W }],
     [/^\/customers\/\d+\/assets/, 'Asset', { GET: 'read', ...W }],
     [/^\/customers\/\d+\/amc\/\d+\/(renew|link-assets)$/, 'AMC Contract', { POST: 'write' }],
@@ -208,6 +241,10 @@ export function apiRoutes(
     [/^\/calls$/, 'Service Call', { GET: 'read', POST: 'create' }],
     [/^\/calls\//, 'Service Call', { GET: 'read' }], // record rules in the service
     [/^\/rate-card/, 'Rate Card', { GET: 'read', POST: 'write', PUT: 'write' }],
+    [/^\/travel\/claims\/decide$/, 'Travel Allowance', { POST: 'approve' }],
+    [/^\/travel\/claims/, 'Travel Allowance', { GET: 'read', POST: 'write', PUT: 'write' }],
+    [/^\/travel\/settings/, 'Travel Allowance', { GET: 'read' }], // PUT: Admin, checked below
+    [/^\/live\//, 'Live Location', { GET: 'read' }],
     [/^\/users/, 'User', { GET: 'read', POST: 'write', PUT: 'write' }],
     [/^\/options/, 'Dropdown Option', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
     [/^\/(roles|role-profiles|permissions)/, 'Role', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
@@ -756,7 +793,86 @@ export function apiRoutes(
     res.json(await scheduleCall(db, callIdOf(req), req.body, ctx(req)));
   });
   api.post('/calls/:callId/status', async (req, res) => {
-    res.json(await changeCallStatus(db, callIdOf(req), req.body, ctx(req)));
+    const row = await changeCallStatus(db, callIdOf(req), req.body, ctx(req));
+    // Travel allowance for everyone on the visit (never blocks the status change)
+    if (row.status === 'Completed') await claimsForCompletedCall(mapsDeps, row.id);
+    res.json(row);
+  });
+
+  // --- Maps: trip, job map, customer tracking link --------------------------------------
+  api.post('/calls/:callId/trip', async (req, res) => {
+    res.json(await tripAction(mapsDeps, callIdOf(req), req.body, { userId: req.user!.id }));
+  });
+  api.get('/calls/:callId/job-map', async (req, res) => {
+    res.json(await jobMap(mapsDeps, callIdOf(req), { userId: req.user!.id }));
+  });
+  api.get('/calls/:callId/track-link', async (req, res) => {
+    const c = await getCall(db, callIdOf(req));
+    if (!(await canOnCall(db, ctx(req), c, 'read'))) throw new HttpError(404, 'Service call not found.');
+    res.json(await trackShare(db, c.id, baseUrl(req)));
+  });
+  api.post('/calls/:callId/track-link/reset', async (req, res) => {
+    const c = await getCall(db, callIdOf(req));
+    if (!(await canOnCall(db, ctx(req), c, 'write'))) refuse(req.access!, 'Service Call', 'write');
+    await resetTrackToken(db, c.id);
+    res.json(await trackShare(db, c.id, baseUrl(req)));
+  });
+  api.post('/my/locations', rateLimit(240, 60 * 60_000, (req) => `u${req.user!.id}`), async (req, res) => {
+    res.json(await recordMyLocations(db, req.body, { userId: req.user!.id }));
+  });
+  api.get('/maps/route', async (req, res) => {
+    res.json(await routeBetween(mapsDeps, req.query));
+  });
+  // Read a pin from pasted text or a Google Maps link (short links are opened on the server)
+  api.post('/maps/parse', async (req, res) => {
+    const text = String((req.body as { text?: unknown } | undefined)?.text ?? '').trim().slice(0, 2000);
+    let point = parseLocationText(text);
+    if (!point && SHORT_MAP_LINK.test(text)) point = await resolveMapLink(text).catch(() => null);
+    if (!point) throw invalid({ text: 'No location found. Paste a Google Maps link or "latitude, longitude".' });
+    res.json(point);
+  });
+  api.post('/customers/:customerId/sites/:siteId/location-request', async (req, res) => {
+    res.json(await createLocationRequest(db, Number(req.params.customerId), Number(req.params.siteId), req.user!.id, baseUrl(req)));
+  });
+  api.post('/sites/:siteId/location/device', async (req, res) => {
+    res.json(await saveLocationFromDevice(db, Number(req.params.siteId), req.body, { userId: req.user!.id, access: req.access! }));
+  });
+
+  // Live map (coordinator)
+  api.get('/live/engineers', async (req, res) => {
+    const zoneId = Number(req.query.zoneId) || undefined;
+    res.json(await liveBoard(db, config.timezone, zoneId));
+  });
+  api.get('/live/engineers/:engineerId/trail', async (req, res) => {
+    res.json(await trail(db, Number(req.params.engineerId), String(req.query.date ?? today()), config.timezone));
+  });
+
+  // Travel allowance
+  api.get('/travel/settings', async (_req, res) => {
+    res.json(await getTravelSettings(db));
+  });
+  api.put('/travel/settings', async (req, res) => {
+    if (!req.access!.isAdmin) throw new HttpError(403, 'Only Admin can change Travel Settings.');
+    res.json(await saveTravelSettings(db, req.body));
+  });
+  api.get('/travel/claims', async (req, res) => {
+    const list = await listClaims(db, req.query, { userId: req.user!.id, access: req.access! });
+    if (req.query.format === 'csv') {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="travel-allowance-${req.query.from ?? 'all'}-to-${req.query.to ?? 'all'}.csv"`);
+      res.send(claimsCsv(list));
+      return;
+    }
+    res.json(list);
+  });
+  api.put('/travel/claims/:claimId', async (req, res) => {
+    res.json(await adjustClaim(db, Number(req.params.claimId), req.body));
+  });
+  api.post('/travel/claims/:claimId/recalculate', async (req, res) => {
+    res.json(await recalculateClaim(mapsDeps, Number(req.params.claimId)));
+  });
+  api.post('/travel/claims/decide', async (req, res) => {
+    res.json(await decideClaims(db, req.body, req.user!.id));
   });
   api.put('/calls/:callId/charges', async (req, res) => {
     res.json(await saveCharges(db, callIdOf(req), req.body, ctx(req)));

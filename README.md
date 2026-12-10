@@ -162,6 +162,45 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Maps, live tracking and travel allowance
+
+Maps are OpenStreetMap (free, no key). Road distance comes from an OSRM server (`ROUTING_URL`); if it can't be reached, straight line × `ROAD_FACTOR` is used and marked **Estimated**. Turn-by-turn navigation opens in the Google Maps app.
+
+**1. Site location — saved once per site**
+- A site may be saved without a location. On the site page: **📨 Ask the customer for the location** makes a link (7 days, one use) with a WhatsApp button and a ready message.
+- The customer opens it on the phone: **Use my current location** or **place the pin on the map** → saved on the site (source *Customer link*), the coordinator gets a notification.
+- Other ways: drop/drag the pin on the site form, **My current location**, or paste a Google Maps link (short `maps.app.goo.gl` links too) or `lat, lng`.
+- An engineer at the site (with a job there) can **save where they stand** (accuracy ± 150 m or better), or fix a wrong pin.
+
+**2. Engineer trip (job page on the phone)**
+- Map with the site pin, own position and the road route; distance and time; **🧭 Navigate** (Google Maps).
+- **🚗 On the way** → the phone sends its position every 30 s (or 100 m), queues it without network, keeps the screen on. Coordinator gets a notification.
+- **✅ Reached site** → checks the geo-fence; outside it asks "Reached anyway?" and records the distance from the pin.
+- ⚠️ A web app cannot send location in the background: the engineer keeps the job page open while travelling. Lystloc covers the rest (below).
+
+**3. Live Map (coordinators)** — every engineer's last position (App or Lystloc), state (On the way / At site / Live / Older / No signal), today's job sites, the current job and km left; click an engineer for today's jobs and the GPS **trail** of any day. Refreshes every 20 s. Permission: **Live Location** (Read).
+
+**4. Lystloc → HelpDesk Pro** (for the developer doing the Lystloc sync)
+```
+POST /api/integrations/locations
+X-Api-Key: <LOCATION_API_KEY>
+{ "points": [ { "employeeId": "<Lystloc ID or ERPNext Employee ID>", "latitude": 30.31, "longitude": 78.03,
+                "recordedAt": "2026-12-10T10:15:00+05:30", "accuracyM": 12, "speedKmh": 35 } ] }
+→ { "saved": 1, "unknownEmployeeIds": [] }
+```
+Up to 5000 points per call; points older than 24 h or in the future are skipped; an older point never moves the marker back. Fill **Lystloc Employee ID** on each engineer.
+
+**5. Customer tracking link** — made with every call. Call page → **📲 Customer tracking link** → WhatsApp / copy. The customer sees the visit steps (Scheduled → On the way → Reached → Work in progress → Completed), the engineer on the map **only while on the way**, ETA and road km, and a *Call Dreamzcraft* button. **Make a new link** stops the old one. The link stops 24 h after the visit ends.
+
+**6. Travel allowance** (menu **Travel**)
+- Rule: **road km from the engineer's base to the site, round trip × ₹ per km**. Base = the engineer's own base (Engineer form → *Travel base*), else the office.
+- A claim is made when the engineer presses **Reached site**, and for everyone on the call when it is **Completed** (shown as *No GPS check-in* if Reached was not pressed).
+- Pending claims: **Correct km** (with a reason) or **Recalculate**. Then **Approve / Reject / Mark paid** (one or many). **Download CSV** for payroll.
+- **Settings** (Admin): rate per km, office name and pin, office phone. A new rate updates Pending claims.
+- Permission **Travel Allowance**: Manager read/write/approve; Coordinator read/write; Accounts read/approve; Director read; Engineer reads own claims (menu *My Travel*).
+
+GPS points are kept `LOCATION_KEEP_DAYS` (90) days.
+
 ## Dropdown Options (Admin)
 
 **Setup → Dropdown Options** lets Admin change the choices in drop-down lists without a developer.
@@ -412,6 +451,22 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/calls/:id/approval` | customer approval (who, method, amount) |
 | PUT | `/api/calls/:id/billing` | actual charge, invoice and payment status |
 | GET · POST · PUT | `/api/rate-card`, `/api/rate-card/:id`, `/api/rate-card/tax` | rate card and default GST |
+| POST | `/api/customers/:id/sites/:siteId/location-request` | link for the customer to send the site location |
+| GET/POST | `/api/public/site-location/:token` | customer page (no login): read / send the location |
+| POST | `/api/sites/:siteId/location/device` | engineer saves the phone position as the site location |
+| POST | `/api/maps/parse` | `{ text }` Google Maps link or "lat, lng" → `{ lat, lng }` |
+| GET | `/api/maps/route?fromLat=&fromLng=&toLat=&toLng=` | road km, minutes and line |
+| GET | `/api/calls/:id/job-map` | engineer's job map: site, base, allowance, trip |
+| POST | `/api/calls/:id/trip` | `{ action: start \| reached \| cancel, latitude, longitude, accuracyM, confirm? }` |
+| POST | `/api/my/locations` | engineer phone: `{ points: [...], callId? }` |
+| POST | `/api/integrations/locations` | Lystloc push (X-Api-Key) |
+| GET | `/api/live/engineers`, `/api/live/engineers/:id/trail?date=` | live map, GPS trail |
+| GET / POST | `/api/calls/:id/track-link`, `/track-link/reset` | customer tracking link |
+| GET | `/api/public/track/:token` | customer tracking page (no login) |
+| GET/PUT | `/api/travel/settings` | rate, office, phone (PUT: Admin) |
+| GET | `/api/travel/claims?from=&to=&engineerId=&status=&format=csv` | claims, totals per engineer |
+| PUT | `/api/travel/claims/:id` | correct km `{ oneWayKm, reason }` |
+| POST | `/api/travel/claims/:id/recalculate`, `/api/travel/claims/decide` | road km again; `{ ids, status, note }` |
 | GET | `/api/options` | Dropdown Options: editable lists (with use counts) and fixed lists |
 | POST | `/api/options/:listKey` | add `{ value }` |
 | PUT | `/api/options/:listKey/order` | `{ ids: [...] }` in the new order |

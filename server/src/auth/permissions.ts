@@ -45,6 +45,12 @@ export const DOCTYPES = {
     note: 'Own = calls the user created or coordinates, or where the user is an assigned engineer. Overbook = assign beyond Max Jobs per Day.',
   },
   'Rate Card': { actions: ['read', 'write'], owner: false, note: 'Standard charges and the default GST rate.' },
+  'Travel Allowance': {
+    actions: ['read', 'write', 'approve'],
+    owner: true,
+    note: 'Road km base → site per visit. Own = the engineer\'s own claims. Write = correct km (with a reason). Approve here = approve / reject / mark paid. Travel settings: Admin.',
+  },
+  'Live Location': { actions: ['read'], owner: false, note: 'Live map of engineers and their GPS trail.' },
   Customer: { actions: ['read', 'sync'], owner: false, note: 'Customers come from ERPNext; Sync runs the ERPNext pull.' },
   Contact: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   Site: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },

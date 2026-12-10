@@ -32,7 +32,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 
 export type Doctype =
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
-  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option';
+  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location';
 export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
 export type User = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms; engineerId?: number | null };
@@ -89,6 +89,8 @@ export type SiteRow = {
   customerId?: number;
   customerName?: string;
   state?: string;
+  hasLocation?: boolean;
+  locationSource?: string;
 };
 
 export type Site = {
@@ -101,9 +103,12 @@ export type Site = {
   state: string;
   pincode: string;
   zoneId: number;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   geofenceM: number;
+  locationSource: string;
+  locationSetAt: string | null;
+  locationAccuracyM: number | null;
   contactId: number | null;
   accessNotes: string;
   status: SiteStatus;
@@ -332,6 +337,9 @@ export type Engineer = {
   maxJobsPerDay: number;
   userId: number | null;
   status: EngineerStatus;
+  baseLabel?: string;
+  baseLatitude?: number | null;
+  baseLongitude?: number | null;
   skills: { skillId: number; level: number; name: string; category: string; isActive: boolean }[];
 };
 
@@ -473,7 +481,7 @@ export const STATUS_BADGE: Record<string, string> = {
 
 // ---- Phase 2: Call Planner ----------------------------------------------------
 
-export type CallEngineer = { id: number; name: string; isLead: boolean };
+export type CallEngineer = { id: number; name: string; isLead: boolean; onTheWayAt?: string | null; reachedAt?: string | null; reachedDistanceM?: number | null; isMe?: boolean };
 export type CallRow = {
   id: number;
   callNo: string;
@@ -557,7 +565,7 @@ export type CallDetail = {
   erpnextVisitRef: string;
   createdAt: string;
   customer: { id: number; customerName: string; status: string } | null;
-  site: { id: number; siteCode: string; siteName: string; address: string; city: string; latitude: number | null; longitude: number | null; accessNotes: string; zone: string } | null;
+  site: { id: number; siteCode: string; siteName: string; address: string; city: string; latitude: number | null; longitude: number | null; geofenceM: number; locationSource: string; locationSetAt: string | null; accessNotes: string; zone: string } | null;
   contact: { id: number; contactName: string; mobile: string; designation: string } | null;
   categoryName: string;
   skillName: string | null;
@@ -586,3 +594,86 @@ export const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia
 export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 export const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' });
+
+
+// ---- Maps, tracking, travel allowance ------------------------------------------
+
+export type LatLngT = { lat: number; lng: number };
+export type ShareLink = { url: string; message: string; whatsappUrl: string; contactName: string | null; contactMobile: string | null; expiresAt?: string };
+
+export type JobMap = {
+  engineerId: number;
+  site: { id: number; name: string; address: string; point: LatLngT | null; geofenceM: number; locationSource: string; accessNotes: string } | null;
+  base: { label: string; point: LatLngT } | null;
+  allowance: { oneWayKm: number; roundTripKm: number; minutes: number; method: 'road' | 'estimated' | 'manual'; problem: string; ratePerKm: number };
+  trip: { onTheWayAt: string | null; reachedAt: string | null; reachedDistanceM: number | null };
+  navigateUrl: string | null;
+  callStatus: string;
+};
+
+export type LiveEngineer = {
+  id: number;
+  name: string;
+  mobile: string;
+  status: string;
+  zone: string;
+  position: LatLngT | null;
+  accuracyM: number | null;
+  speedKmh: number | null;
+  seenAt: string | null;
+  source: 'App' | 'Lystloc' | null;
+  ageMinutes: number | null;
+  state: 'on the way' | 'at site' | 'live' | 'recent' | 'no signal';
+  current: { callId: number; callNo: string; siteName: string; city: string; straightKmToSite: number | null } | null;
+  jobsToday: { callId: number; callNo: string; status: string; slot: string; siteName: string; onTheWayAt: string | null; reachedAt: string | null }[];
+};
+export type LiveBoard = { today: string; engineers: LiveEngineer[]; sites: { id: number; name: string; city: string; customerName: string; lat: number; lng: number; calls: string[] }[]; noLocationJobs: string[] };
+export type Trail = { points: { lat: number; lng: number; at: string; accuracyM: number | null; source: string; speedKmh: number | null }[]; gpsKm: number };
+
+export type TravelSettings = { officeLabel: string; office: LatLngT | null; ratePerKm: number; officePhone: string };
+export type TravelClaim = {
+  id: number;
+  callId: number;
+  engineerId: number;
+  siteId: number;
+  visitDate: string;
+  fromLabel: string;
+  oneWayKm: number;
+  roundTripKm: number;
+  method: 'road' | 'estimated' | 'manual';
+  ratePerKm: number;
+  amount: number;
+  reachedAt: string | null;
+  reachedDistanceM: number | null;
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Paid';
+  adjustReason: string;
+  decisionNote: string;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  engineerName: string;
+  callNo: string;
+  siteName: string;
+  city: string;
+  customerName: string;
+};
+export type TravelList = {
+  items: TravelClaim[];
+  totals: { claims: number; km: number; amount: number };
+  byEngineer: { engineerId: number; engineerName: string; visits: number; km: number; amount: number }[];
+};
+
+export type PublicTrack = {
+  callNo: string;
+  customerName: string;
+  site: { name: string; address: string; point: LatLngT | null } | null;
+  scheduledDate: string | null;
+  slot: string | null;
+  stage: 'Booked' | 'Scheduled' | 'On the way' | 'Reached' | 'Work in progress' | 'Completed' | 'Cancelled';
+  engineer: { name: string; designation: string; helpers: number } | null;
+  onTheWayAt: string | null;
+  reachedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  live: { lat: number; lng: number; updatedAt: string; km: number | null; etaMinutes: number | null } | null;
+  officePhone: string;
+};

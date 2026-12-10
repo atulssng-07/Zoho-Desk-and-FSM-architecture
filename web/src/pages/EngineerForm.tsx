@@ -1,6 +1,7 @@
 /** 1.6 Engineer: add or edit, with the skills child table. */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
+import { LocationEditor } from '../components/LocationEditor';
 import { api, ApiError, getMeta, getSkills, getZones, type Engineer, type Meta, type Skill, type UserOption, type Zone } from '../api';
 import { useGoWithFlash } from '../App';
 import { withSaved } from '../options';
@@ -17,6 +18,9 @@ type Form = {
   maxJobsPerDay: string;
   userId: string;
   status: string;
+  baseLabel: string;
+  baseLatitude: string;
+  baseLongitude: string;
 };
 
 type SkillRow = { skillId: string; level: string };
@@ -24,6 +28,7 @@ type SkillRow = { skillId: string; level: string };
 const EMPTY: Form = {
   engineerName: '', erpnextEmployeeId: '', lystlocEmployeeId: '', mobile: '', whatsapp: '', designation: '',
   baseZoneId: '', canLead: false, maxJobsPerDay: '4', userId: '', status: 'Active',
+  baseLabel: '', baseLatitude: '', baseLongitude: '',
 };
 
 const LEVELS = [
@@ -41,6 +46,7 @@ export function EngineerForm() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [zones, setZones] = useState<Zone[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
+  const [showBase, setShowBase] = useState(false);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [current, setCurrent] = useState<Engineer | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
@@ -69,7 +75,9 @@ export function EngineerForm() {
             engineerName: eng.engineerName, erpnextEmployeeId: eng.erpnextEmployeeId, lystlocEmployeeId: eng.lystlocEmployeeId,
             mobile: eng.mobile, whatsapp: eng.whatsapp, designation: eng.designation, baseZoneId: String(eng.baseZoneId),
             canLead: eng.canLead, maxJobsPerDay: String(eng.maxJobsPerDay), userId: eng.userId ? String(eng.userId) : '', status: eng.status,
+            baseLabel: eng.baseLabel ?? '', baseLatitude: eng.baseLatitude == null ? '' : String(eng.baseLatitude), baseLongitude: eng.baseLongitude == null ? '' : String(eng.baseLongitude),
           });
+          setShowBase(eng.baseLatitude != null);
           setRows(eng.skills.map((s) => ({ skillId: String(s.skillId), level: String(s.level) })));
         }
         setLoaded(true);
@@ -265,6 +273,43 @@ export function EngineerForm() {
             <label htmlFor="canLead">Can lead a job (team leader on multi-engineer jobs)</label>
           </div>
         </div>
+
+        <fieldset className="gps">
+          <legend>Travel base (start point for travel allowance)</legend>
+          {!showBase ? (
+            <>
+              <p className="hint">Uses the office set in Travel Allowance → Settings.</p>
+              <button type="button" className="btn btn-secondary btn-small" onClick={() => setShowBase(true)}>
+                Set a different base for this engineer
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="field">
+                <label htmlFor="baseLabel">Base name</label>
+                <input type="text" maxLength={140} placeholder='e.g. "Home, Haridwar" or "Kumaon office"' value={form.baseLabel} onChange={(e) => set('baseLabel', e.target.value)} {...a11y('baseLabel')} />
+                {err('baseLabel')}
+              </div>
+              <LocationEditor
+                latitude={form.baseLatitude}
+                longitude={form.baseLongitude}
+                errors={{ latitude: fields.baseLatitude }}
+                height={240}
+                onChange={(la, lo) => setForm((f) => ({ ...f, baseLatitude: la, baseLongitude: lo }))}
+              />
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setForm((f) => ({ ...f, baseLabel: '', baseLatitude: '', baseLongitude: '' }));
+                  setShowBase(false);
+                }}
+              >
+                Use the office instead
+              </button>
+            </>
+          )}
+        </fieldset>
 
         <fieldset className="gps">
           <legend>

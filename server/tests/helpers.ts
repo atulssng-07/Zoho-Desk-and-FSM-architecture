@@ -20,8 +20,8 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
-  await pool.query('insert into roles select * from seed.roles; insert into doc_permissions select * from seed.doc_permissions; insert into select_options select * from seed.select_options;');
+  await pool.query('truncate travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
+  await pool.query('insert into roles select * from seed.roles; insert into doc_permissions select * from seed.doc_permissions; insert into select_options select * from seed.select_options; delete from app_settings; insert into app_settings select * from seed.app_settings;');
   await pool.query("select setval('roles_id_seq', (select max(id) from roles)), setval('doc_permissions_id_seq', (select max(id) from doc_permissions)), setval('select_options_id_seq', (select max(id) from select_options))");
   await pool.query('alter sequence site_code_seq restart with 1');
   await pool.query('alter sequence asset_code_seq restart with 1');
@@ -87,11 +87,29 @@ export function fakePush() {
   return { sent, sender };
 }
 
+/** Fake OSRM road server: road = straight line × 1.25, at 40 km/h. down = true fails like a dead server. */
+export function fakeRouting() {
+  const state = { down: false, calls: 0 };
+  const fetch = async (url: string) => {
+    state.calls++;
+    if (state.down) throw new Error('connect ECONNREFUSED');
+    const m = url.match(/driving\/(-?[\d.]+),(-?[\d.]+);(-?[\d.]+),(-?[\d.]+)/);
+    if (!m) return new Response('{}', { status: 400 });
+    const [lng1, lat1, lng2, lat2] = m.slice(1).map(Number) as [number, number, number, number];
+    const rad = (d: number) => (d * Math.PI) / 180;
+    const h = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+    const metres = 2 * 6_371_000 * Math.asin(Math.sqrt(h)) * 1.25;
+    return new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: metres, duration: (metres / 1000 / 40) * 3600, geometry: { coordinates: [[lng1, lat1], [lng2, lat2]] } }] }), { status: 200 });
+  };
+  return { state, fetch };
+}
+
 export function testApp(env: Record<string, string> = {}) {
   const erp = fakeErpnext();
   const push = fakePush();
-  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent', pushSender: push.sender });
-  return { app, erp, push };
+  const routing = fakeRouting();
+  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent', pushSender: push.sender, routingFetch: routing.fetch });
+  return { app, erp, push, routing };
 }
 
 export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true, role = 'Service Coordinator') {

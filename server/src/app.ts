@@ -10,6 +10,7 @@ import type { Db } from './db/client.js';
 import type { FetchFn } from './erpnext/client.js';
 import { HttpError } from './lib/errors.js';
 import { apiRoutes } from './routes.js';
+import type { RoutingFetch } from './maps/routing.js';
 
 export type AppDeps = {
   db: Db;
@@ -19,9 +20,10 @@ export type AppDeps = {
   erpnextSleep?: (ms: number) => Promise<void>; // tests skip the retry wait
   webDist?: string; // built React screens
   pushSender?: PushSender; // tests only
+  routingFetch?: RoutingFetch; // tests pass a fake road-distance server
 };
 
-export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web', pushSender }: AppDeps) {
+export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web', pushSender, routingFetch }: AppDeps) {
   // Phone notifications: real Web Push with the VAPID keys, or a fake in tests
   configurePush(config.vapid, pushSender);
   const app = express();
@@ -46,7 +48,8 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
   // Cross-site request guard: every change must come from our own screens,
   // which add this header. Another site's form or link cannot set it.
   app.use('/api', (req, _res, next) => {
-    if (req.method !== 'GET' && req.get('X-Requested-With') !== 'HelpDeskPro') {
+    // Integrations sign in with an API key, not a cookie, so the header is not needed
+    if (req.method !== 'GET' && !req.path.startsWith('/integrations/') && req.get('X-Requested-With') !== 'HelpDeskPro') {
       throw new HttpError(403, 'Request blocked: missing X-Requested-With header.');
     }
     next();
@@ -57,7 +60,7 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
     res.json({ ok: true });
   });
 
-  app.use('/api', apiRoutes(db, config, erpnextFetch, erpnextSleep));
+  app.use('/api', apiRoutes(db, config, erpnextFetch, erpnextSleep, routingFetch));
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
 
   // React screens (production build). In development, Vite serves them.

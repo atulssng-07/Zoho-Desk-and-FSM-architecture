@@ -3,11 +3,14 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, CALL_STATUS_BADGE, PRIORITY_BADGE, shortDay, todayIST, type CallList, type CallRow } from '../api';
 import { useAuth } from '../App';
+import { subscribeTracker, type TrackerState } from '../tracker';
 
 export function MyJobs() {
   const { user } = useAuth();
   const [rows, setRows] = useState<CallRow[] | null>(null);
   const engineerId = (user as { engineerId?: number | null } | null)?.engineerId;
+  const [trip, setTrip] = useState<TrackerState | null>(null);
+  useEffect(() => subscribeTracker(setTrip), []);
 
   useEffect(() => {
     if (!engineerId) return setRows([]);
@@ -31,6 +34,11 @@ export function MyJobs() {
           <p className="muted">Your open site visits. New jobs and changes also pop up as notifications.</p>
         </div>
       </div>
+      {trip?.callId && (
+        <Link to={`/calls/${trip.callId}`} className="trip-banner block">
+          📡 You are on the way to {rows?.find((c) => c.id === trip.callId)?.siteName ?? 'a job'}: location is being shared. Tap to open the job and press "Reached site" when you arrive.
+        </Link>
+      )}
       {groups.map(([label, list]) => (
         <section key={label} style={{ marginBottom: 20 }}>
           <h2 className="section-title">

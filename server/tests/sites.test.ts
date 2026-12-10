@@ -62,10 +62,12 @@ describe('add site', () => {
     expect(await db.select().from(sites)).toHaveLength(0);
   });
 
-  it('requires GPS', async () => {
+  it('GPS may be blank (ask the customer later), but not half-filled or outside India', async () => {
     const { addSite } = await setup();
-    const res = await addSite({ latitude: '', longitude: '' }).expect(422);
-    expect(res.body.fields.latitude).toContain('inside India');
+    expect((await addSite({ latitude: '', longitude: '' }).expect(201)).body).toMatchObject({ latitude: null, longitude: null });
+    const res = await addSite({ siteName: 'Annex', latitude: '29.9', longitude: '' }).expect(422);
+    expect(res.body.fields.longitude).toContain('inside India');
+    expect((await addSite({ siteName: 'Annex', latitude: '51.5', longitude: '-0.1' }).expect(422)).body.fields.latitude).toContain('inside India');
   });
 
   it('refuses the same site name twice for one customer (any case), allows it for another', async () => {

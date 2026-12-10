@@ -48,6 +48,8 @@ export function CustomerSites() {
                 <td className="mono">{s.siteCode}</td>
                 <td>
                   <Link to={`${base}/sites/${s.id}/edit`}>{s.siteName}</Link>
+                  {s.hasLocation === false && <span className="badge badge-amber loc-badge" title="Open the site and send the customer a location link">No location</span>}
+                  {s.hasLocation && s.locationSource && s.locationSource !== 'Entered' && <span className="muted small"> · 📍 {s.locationSource}</span>}
                 </td>
                 <td>{s.city}</td>
                 <td>{s.zone}</td>

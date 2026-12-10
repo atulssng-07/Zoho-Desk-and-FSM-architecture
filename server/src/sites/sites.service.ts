@@ -66,6 +66,8 @@ export async function listSites(db: Db, query: SiteListQuery) {
       zoneId: sites.zoneId,
       zone: zones.name,
       status: sites.status,
+      hasLocation: sql<boolean>`${sites.latitude} is not null`,
+      locationSource: sites.locationSource,
     })
     .from(sites)
     .innerJoin(customers, eq(customers.id, sites.customerId))
@@ -89,6 +91,8 @@ export async function sitesOfCustomer(db: Db, customerId: number) {
       zoneId: sites.zoneId,
       zone: zones.name,
       status: sites.status,
+      hasLocation: sql<boolean>`${sites.latitude} is not null`,
+      locationSource: sites.locationSource,
       contactName: sql<string | null>`(select c.contact_name from contacts c where c.id = "sites"."contact_id" and c.deleted_at is null)`,
     })
     .from(sites)
@@ -123,6 +127,7 @@ const inputSchema = z.object({
   contactId: z.number().int().positive().nullable().optional(),
   accessNotes: z.string().default(''),
   status: z.string().default('Active'),
+  locationSource: z.string().optional(), // 'Map pin' when placed on the map
 });
 
 const toNumber = (v: unknown): number | null => {
@@ -156,13 +161,17 @@ async function validate(db: Db, customerId: number, raw: unknown, ownId?: number
   if (!zone || (!zone.isActive && zone.id !== currentZoneId)) fields.zoneId = 'Choose a zone from the list.';
   if (!(SITE_STATUSES as readonly string[]).includes(i.status)) fields.status = 'Choose Active or Inactive.';
 
+  // Location may stay blank: ask the customer for it with a link later
   const latitude = toNumber(i.latitude);
   const longitude = toNumber(i.longitude);
-  if (latitude === null || Number.isNaN(latitude) || latitude < LAT_RANGE[0] || latitude > LAT_RANGE[1]) {
-    fields.latitude = 'Enter a latitude inside India (between 6 and 38), e.g. 30.3165.';
-  }
-  if (longitude === null || Number.isNaN(longitude) || longitude < LNG_RANGE[0] || longitude > LNG_RANGE[1]) {
-    fields.longitude = 'Enter a longitude inside India (between 68 and 98), e.g. 78.0322.';
+  const noLocation = latitude === null && longitude === null;
+  if (!noLocation) {
+    if (latitude === null || Number.isNaN(latitude) || latitude < LAT_RANGE[0] || latitude > LAT_RANGE[1]) {
+      fields.latitude = 'Enter a latitude inside India (between 6 and 38), e.g. 30.3165, or leave both blank.';
+    }
+    if (longitude === null || Number.isNaN(longitude) || longitude < LNG_RANGE[0] || longitude > LNG_RANGE[1]) {
+      fields.longitude = 'Enter a longitude inside India (between 68 and 98), e.g. 78.0322, or leave both blank.';
+    }
   }
 
   const geofence = toNumber(i.geofenceM) ?? GEOFENCE_DEFAULT;
@@ -205,8 +214,9 @@ async function validate(db: Db, customerId: number, raw: unknown, ownId?: number
     state: i.state,
     pincode,
     zoneId: zone!.id,
-    latitude: Math.round(latitude! * 1e6) / 1e6,
-    longitude: Math.round(longitude! * 1e6) / 1e6,
+    latitude: noLocation ? null : Math.round(latitude! * 1e6) / 1e6,
+    longitude: noLocation ? null : Math.round(longitude! * 1e6) / 1e6,
+    locationSource: i.locationSource === 'Map pin' ? 'Map pin' : 'Entered',
     geofenceM: geofence,
     contactId,
     accessNotes,
@@ -230,19 +240,26 @@ async function catchDuplicateName<T>(run: () => Promise<T>): Promise<T> {
 export async function createSite(db: Db, customerId: number, raw: unknown, userId: number) {
   await getCustomer(db, customerId);
   const values = await validate(db, customerId, raw);
+  const located = values.latitude !== null ? { locationSetAt: new Date() } : {};
   return catchDuplicateName(async () => {
-    const [row] = await db.insert(sites).values({ ...values, customerId, createdBy: userId, updatedBy: userId }).returning();
+    const [row] = await db.insert(sites).values({ ...values, ...located, customerId, createdBy: userId, updatedBy: userId }).returning();
     return row!;
   });
 }
 
 export async function updateSite(db: Db, customerId: number, id: number, raw: unknown, userId: number) {
   const current = await getSite(db, customerId, id);
-  const values = await validate(db, customerId, raw, id, current.zoneId, current.state);
+  const v = await validate(db, customerId, raw, id, current.zoneId, current.state);
+  // Keep how the location was found (e.g. "Customer link") unless the pin really moved
+  const moved = v.latitude !== current.latitude || v.longitude !== current.longitude;
+  const { locationSource, ...values } = v;
+  const loc = moved
+    ? { locationSource: v.latitude === null ? 'Entered' : locationSource, locationSetAt: v.latitude === null ? null : new Date(), locationAccuracyM: null }
+    : {};
   return catchDuplicateName(async () => {
     const [row] = await db
       .update(sites)
-      .set({ ...values, updatedBy: userId, updatedAt: new Date() })
+      .set({ ...values, ...loc, updatedBy: userId, updatedAt: new Date() })
       .where(eq(sites.id, id))
       .returning();
     return row!;

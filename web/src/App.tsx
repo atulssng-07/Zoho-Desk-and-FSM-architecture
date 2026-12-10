@@ -11,6 +11,8 @@ import { CallPlanner } from './pages/calls/CallPlanner';
 import { RateCard } from './pages/calls/RateCard';
 import { SyncLog } from './pages/SyncLog';
 import { DropdownOptions } from './pages/DropdownOptions';
+import { LiveMap } from './pages/LiveMap';
+import { TravelAllowance } from './pages/TravelAllowance';
 import { Account } from './pages/Account';
 import { UserList } from './pages/UserList';
 import { AssetForm } from './pages/AssetForm';
@@ -146,6 +148,8 @@ function Layout({ children }: { children: ReactNode }) {
               {user.perms.Site?.read && <NavLink to="/sites">Sites</NavLink>}
               {user.perms.Asset?.read && <NavLink to="/assets">Assets</NavLink>}
               {user.perms.Engineer?.read && <NavLink to="/engineers">Engineers</NavLink>}
+              {user.perms['Live Location']?.read && <NavLink to="/live">Live Map</NavLink>}
+              {user.perms['Travel Allowance']?.read && <NavLink to="/travel">{user.perms['Travel Allowance'].read === 'own' ? 'My Travel' : 'Travel'}</NavLink>}
             </nav>
             <SetupMenu user={user} />
             <span className="spacer" />
@@ -235,6 +239,8 @@ export function App() {
           <Route path="/rate-card" element={page(<RateCard />)} />
           <Route path="/sync-log" element={page(<SyncLog />)} />
           <Route path="/options" element={page(<DropdownOptions />)} />
+          <Route path="/live" element={page(<LiveMap />)} />
+          <Route path="/travel" element={page(<TravelAllowance />)} />
           <Route path="/tickets" element={page(<TicketList />)} />
           <Route path="/tickets/new" element={page(<TicketForm />)} />
           <Route path="/tickets/:ticketId" element={page(<TicketDetail />)} />

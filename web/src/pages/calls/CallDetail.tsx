@@ -15,8 +15,11 @@ import {
   type Contact,
   type CustomerDetailData,
   type Meta,
+  type ShareLink,
   type Rate,
 } from '../../api';
+import { ShareBox } from '../../components/LocationEditor';
+import { TripCard } from '../../components/TripCard';
 import { Attachments } from '../../components/Attachments';
 import { ScheduleForm } from './ScheduleForm';
 import { useValidDefault, withSaved } from '../../options';
@@ -139,6 +142,8 @@ export function CallDetail() {
         ))}
       </nav>
 
+      {tab === 'overview' && c.engineers.some((e) => e.isMe) && <TripCard callId={c.id} onChanged={load} />}
+      {tab === 'overview' && <Tracking c={c} />}
       {tab === 'overview' && <Overview c={c} meta={meta} onSaved={() => done('Call updated.')} />}
       {tab === 'schedule' && (
         <div className="card">
@@ -240,6 +245,70 @@ function MoveForm({ c, to, onDone, onCancel }: { c: Call; to: string; onDone: (t
 }
 
 // ---- Overview (details, contact, material) --------------------------------------------------------
+
+/** Site location, who is on the way, and the customer's tracking link. */
+function Tracking({ c }: { c: Call }) {
+  const [share, setShare] = useState<ShareLink | null>(null);
+  const [err, setErr] = useState('');
+  const hasPin = c.site?.latitude != null;
+  const open = !['Completed', 'Cancelled'].includes(c.status);
+  const getLink = async (reset = false) => {
+    setErr('');
+    try {
+      setShare(await api<ShareLink>(reset ? 'POST' : 'GET', `/calls/${c.id}/track-link${reset ? '/reset' : ''}`));
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Could not get the link.');
+    }
+  };
+  const tt = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '');
+  return (
+    <div className="card tracking-card">
+      <div className="section-head">
+        <h2 className="section-title">Location &amp; tracking</h2>
+      </div>
+      <p className="small">
+        {hasPin ? (
+          <>📍 Site location: {c.site?.locationSource}{c.site?.locationSetAt ? `, ${new Date(c.site.locationSetAt).toLocaleDateString('en-IN')}` : ''} · geo-fence {c.site?.geofenceM} m</>
+        ) : (
+          <span className="warn">
+            No site location yet. <Link to={`/customers/${c.customerId}/sites/${c.siteId}/edit`}>Ask the customer for it</Link> (the engineer can also save it at the site).
+          </span>
+        )}
+      </p>
+      {c.engineers.length > 0 && (
+        <ul className="trip-list">
+          {c.engineers.map((e) => (
+            <li key={e.id}>
+              <strong>{e.name}</strong>
+              {e.isLead ? ' (lead)' : ''}:{' '}
+              {e.reachedAt
+                ? `reached ${tt(e.reachedAt)}${e.reachedDistanceM != null ? `, ${e.reachedDistanceM >= 1000 ? `${(e.reachedDistanceM / 1000).toFixed(1)} km` : `${e.reachedDistanceM} m`} from pin` : ''}`
+                : e.onTheWayAt
+                  ? `on the way since ${tt(e.onTheWayAt)}`
+                  : 'not started'}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && !share && (
+        <button type="button" className="btn btn-secondary btn-small" onClick={() => void getLink()}>
+          📲 Customer tracking link
+        </button>
+      )}
+      {share && (
+        <>
+          <ShareBox title="Send this to the customer" link={share} note="The customer sees the visit status, and the engineer on the map only while on the way. The link stops 24 hours after the visit ends." />
+          {c.can.write && (
+            <button type="button" className="link-btn small" onClick={() => window.confirm('Make a new link? The old link stops working.') && void getLink(true)}>
+              Make a new link (old one stops)
+            </button>
+          )}
+        </>
+      )}
+      {err && <p className="error">{err}</p>}
+    </div>
+  );
+}
 
 function Overview({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: () => void }) {
   const [contacts, setContacts] = useState<Contact[]>([]);

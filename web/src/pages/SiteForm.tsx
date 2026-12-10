@@ -1,7 +1,8 @@
 /** 1.3 Site: add or edit, inside its customer. */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, ApiError, getMeta, getZones, type CustomerDetailData, type Meta, type Site, type Zone } from '../api';
+import { api, ApiError, getMeta, getZones, type CustomerDetailData, type Meta, type ShareLink, type Site, type Zone } from '../api';
+import { LocationEditor, ShareBox } from '../components/LocationEditor';
 import { Attachments } from '../components/Attachments';
 import { useGoWithFlash } from '../App';
 import { useValidDefault, withSaved } from '../options';
@@ -26,12 +27,6 @@ const EMPTY: Form = {
   latitude: '', longitude: '', geofenceM: '200', contactId: '', accessNotes: '', status: 'Active',
 };
 
-/** "30.3165, 78.0322" pasted from Google Maps -> both boxes filled. */
-function splitCoordinates(text: string): [string, string] | null {
-  const m = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-  return m ? [m[1]!, m[2]!] : null;
-}
-
 export function SiteForm() {
   const { customerId, siteId } = useParams();
   const editing = !!siteId;
@@ -50,6 +45,10 @@ export function SiteForm() {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [locInfo, setLocInfo] = useState<{ source: string; setAt: string | null; accuracyM: number | null; has: boolean } | null>(null);
+  const [pinned, setPinned] = useState(false);
+  const [askLink, setAskLink] = useState<ShareLink | null>(null);
+  const [askError, setAskError] = useState('');
 
   useEffect(() => {
     Promise.all([
@@ -64,10 +63,11 @@ export function SiteForm() {
         setZones(zs);
         if (site) {
           setSiteCode(site.siteCode);
+          setLocInfo({ source: site.locationSource, setAt: site.locationSetAt, accuracyM: site.locationAccuracyM, has: site.latitude !== null });
           setCurrentZoneId(site.zoneId);
           setForm({
             siteName: site.siteName, address: site.address, city: site.city, state: site.state,
-            pincode: site.pincode, zoneId: String(site.zoneId), latitude: String(site.latitude), longitude: String(site.longitude),
+            pincode: site.pincode, zoneId: String(site.zoneId), latitude: site.latitude === null ? '' : String(site.latitude), longitude: site.longitude === null ? '' : String(site.longitude),
             geofenceM: String(site.geofenceM), contactId: site.contactId ? String(site.contactId) : '',
             accessNotes: site.accessNotes, status: site.status,
           });
@@ -82,10 +82,13 @@ export function SiteForm() {
   const setState = useCallback((v: string) => setForm((f) => ({ ...f, state: v })), []);
   useValidDefault(editing, form.state, meta?.states, setState);
 
-  const onLatitude = (value: string) => {
-    const both = splitCoordinates(value);
-    if (both) setForm((f) => ({ ...f, latitude: both[0], longitude: both[1] }));
-    else set('latitude', value);
+  const askCustomer = async () => {
+    setAskError('');
+    try {
+      setAskLink(await api<ShareLink>('POST', `/customers/${customerId}/sites/${siteId}/location-request`));
+    } catch (err) {
+      setAskError(err instanceof ApiError ? err.message : 'Could not make the link.');
+    }
   };
 
   const submit = async (e: FormEvent) => {
@@ -95,6 +98,7 @@ export function SiteForm() {
     setError('');
     const body = {
       ...form,
+      locationSource: pinned ? 'Map pin' : 'Entered',
       zoneId: form.zoneId ? Number(form.zoneId) : null,
       contactId: form.contactId ? Number(form.contactId) : null,
     };
@@ -139,9 +143,6 @@ export function SiteForm() {
     'aria-describedby': fields[key] ? `${key}-error` : undefined,
   });
 
-  const lat = Number(form.latitude);
-  const lng = Number(form.longitude);
-  const hasGps = form.latitude !== '' && form.longitude !== '' && Number.isFinite(lat) && Number.isFinite(lng);
 
   return (
     <>
@@ -257,28 +258,38 @@ export function SiteForm() {
         </div>
 
         <fieldset className="gps">
-          <legend>
-            GPS Location <span className="req">*</span>
-          </legend>
-          <p className="hint">
-            In Google Maps, right-click the site and click the numbers at the top to copy them. Paste into Latitude: both boxes fill.
-          </p>
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="latitude">Latitude</label>
-              <input type="text" inputMode="decimal" placeholder="e.g. 30.3165" value={form.latitude} onChange={(e) => onLatitude(e.target.value)} {...a11y('latitude')} />
-              {err('latitude')}
+          <legend>Site Location</legend>
+          {editing && locInfo && (
+            <p className={locInfo.has ? 'hint' : 'warn'}>
+              {locInfo.has
+                ? `Saved from: ${locInfo.source}${locInfo.setAt ? `, ${new Date(locInfo.setAt).toLocaleDateString('en-IN')}` : ''}${locInfo.accuracyM ? ` (± ${locInfo.accuracyM} m)` : ''}.`
+                : 'No location yet. Send the customer a link, or place the pin below.'}
+            </p>
+          )}
+          {!editing && <p className="hint">Not sure where it is? Leave it blank, save, then send the customer a location link from this page.</p>}
+          <LocationEditor
+            latitude={form.latitude}
+            longitude={form.longitude}
+            errors={{ latitude: fields.latitude, longitude: fields.longitude }}
+            onChange={(la, lo, how) => {
+              setForm((f) => ({ ...f, latitude: la, longitude: lo }));
+              setPinned(how === 'map' || how === 'phone' || how === 'link');
+            }}
+          />
+          {editing && (
+            <div className="ask-location">
+              <button type="button" className="btn btn-secondary btn-small" onClick={() => void askCustomer()}>
+                📨 Ask the customer for the location
+              </button>
+              {askError && <p className="error">{askError}</p>}
+              {askLink && (
+                <ShareBox
+                  title="Send this link to the customer"
+                  link={askLink}
+                  note={`Valid 7 days, one use. When they send it, the pin is saved here and you get a notification.`}
+                />
+              )}
             </div>
-            <div className="field">
-              <label htmlFor="longitude">Longitude</label>
-              <input type="text" inputMode="decimal" placeholder="e.g. 78.0322" value={form.longitude} onChange={(e) => set('longitude', e.target.value)} {...a11y('longitude')} />
-              {err('longitude')}
-            </div>
-          </div>
-          {hasGps && (
-            <a className="link" href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer">
-              Check this point on Google Maps ↗
-            </a>
           )}
         </fieldset>
 

@@ -164,9 +164,14 @@ export const sites = pgTable(
     zoneId: bigint('zone_id', { mode: 'number' })
       .notNull()
       .references(() => zones.id, { onDelete: 'restrict' }),
-    latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }).notNull(),
-    longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }).notNull(),
+    // Blank until known: the customer can send it from a link (location_requests)
+    latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }),
+    longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }),
     geofenceM: integer('geofence_m').notNull().default(200),
+    // How the location was set: Entered | Map pin | Customer link | Engineer at site
+    locationSource: varchar('location_source', { length: 30 }).notNull().default('Entered'),
+    locationSetAt: timestamp('location_set_at', { withTimezone: true }),
+    locationAccuracyM: integer('location_accuracy_m'),
     contactId: bigint('contact_id', { mode: 'number' }).references((): AnyPgColumn => contacts.id, {
       onDelete: 'set null',
     }),
@@ -185,6 +190,7 @@ export const sites = pgTable(
     check('sites_status_check', sql`${t.status} in ('Active', 'Inactive')`),
     check('sites_pincode_check', sql`${t.pincode} ~ '^[1-9][0-9]{5}$'`),
     check('sites_lat_check', sql`${t.latitude} between 6 and 38`),
+    check('sites_latlng_both', sql`(${t.latitude} is null) = (${t.longitude} is null)`),
     check('sites_lng_check', sql`${t.longitude} between 68 and 98`),
     check('sites_geofence_check', sql`${t.geofenceM} between 50 and 2000`),
   ],
@@ -349,6 +355,17 @@ export const engineers = pgTable(
     maxJobsPerDay: integer('max_jobs_per_day').notNull().default(4),
     userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
     status: varchar('status', { length: 20 }).notNull().default('Active'),
+    // Travel allowance starts here (blank = the office in Travel Settings)
+    baseLabel: varchar('base_label', { length: 140 }).notNull().default(''),
+    baseLatitude: numeric('base_latitude', { precision: 9, scale: 6, mode: 'number' }),
+    baseLongitude: numeric('base_longitude', { precision: 9, scale: 6, mode: 'number' }),
+    // Last known position (app or Lystloc)
+    lastLatitude: numeric('last_latitude', { precision: 9, scale: 6, mode: 'number' }),
+    lastLongitude: numeric('last_longitude', { precision: 9, scale: 6, mode: 'number' }),
+    lastAccuracyM: integer('last_accuracy_m'),
+    lastSpeedKmh: numeric('last_speed_kmh', { precision: 6, scale: 1, mode: 'number' }),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    lastSource: varchar('last_source', { length: 10 }),
     ...audit,
   },
   (t) => [
@@ -743,6 +760,7 @@ export const serviceCalls = pgTable(
     invoiceRef: varchar('invoice_ref', { length: 140 }).notNull().default(''),
     paymentStatus: varchar('payment_status', { length: 20 }).notNull().default('Unpaid'),
     erpnextVisitRef: varchar('erpnext_visit_ref', { length: 140 }).notNull().default(''), // Maintenance Visit (Phase 3)
+    trackToken: varchar('track_token', { length: 64 }).unique(), // customer's live-tracking link
     ...audit,
   },
   (t) => [
@@ -772,6 +790,10 @@ export const callEngineers = pgTable(
     callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'cascade' }),
     engineerId: bigint('engineer_id', { mode: 'number' }).notNull().references(() => engineers.id, { onDelete: 'restrict' }),
     isLead: boolean('is_lead').notNull().default(false),
+    // Trip, from the engineer's phone
+    onTheWayAt: timestamp('on_the_way_at', { withTimezone: true }),
+    reachedAt: timestamp('reached_at', { withTimezone: true }),
+    reachedDistanceM: integer('reached_distance_m'), // how far from the site pin "Reached" was pressed
   },
   (t) => [
     primaryKey({ columns: [t.callId, t.engineerId] }),
@@ -846,6 +868,107 @@ export const appSettings = pgTable('app_settings', {
   value: text('value').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---- Maps, tracking, travel allowance -------------------------------------------
+
+/** One-time link the customer opens to send the site's location. */
+export const locationRequests = pgTable(
+  'location_requests',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    token: varchar('token', { length: 64 }).notNull().unique(),
+    siteId: bigint('site_id', { mode: 'number' }).notNull().references(() => sites.id, { onDelete: 'cascade' }),
+    createdBy: integer('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }),
+    longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }),
+    accuracyM: integer('accuracy_m'),
+    method: varchar('method', { length: 20 }), // current | map | link
+  },
+  (t) => [index('location_requests_site_idx').on(t.siteId)],
+);
+
+export const LOCATION_SOURCES = ['App', 'Lystloc'] as const;
+
+/** Engineer GPS points (kept 90 days). */
+export const engineerLocations = pgTable(
+  'engineer_locations',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    engineerId: bigint('engineer_id', { mode: 'number' }).notNull().references(() => engineers.id, { onDelete: 'cascade' }),
+    latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }).notNull(),
+    longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }).notNull(),
+    accuracyM: integer('accuracy_m'),
+    speedKmh: numeric('speed_kmh', { precision: 6, scale: 1, mode: 'number' }),
+    heading: integer('heading'),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    source: varchar('source', { length: 10 }).notNull(),
+    callId: bigint('call_id', { mode: 'number' }).references(() => serviceCalls.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    index('engineer_locations_engineer_time_idx').on(t.engineerId, t.recordedAt),
+    index('engineer_locations_time_idx').on(t.recordedAt),
+    check('engineer_locations_source_check', inList(t.source, LOCATION_SOURCES)),
+  ],
+);
+
+/** Road distances already looked up (points rounded to ~1 m). */
+export const routeCache = pgTable(
+  'route_cache',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    fromLat: numeric('from_lat', { precision: 9, scale: 5, mode: 'number' }).notNull(),
+    fromLng: numeric('from_lng', { precision: 9, scale: 5, mode: 'number' }).notNull(),
+    toLat: numeric('to_lat', { precision: 9, scale: 5, mode: 'number' }).notNull(),
+    toLng: numeric('to_lng', { precision: 9, scale: 5, mode: 'number' }).notNull(),
+    distanceKm: numeric('distance_km', { precision: 8, scale: 2, mode: 'number' }).notNull(),
+    minutes: integer('minutes').notNull(),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('route_cache_points_unique').on(t.fromLat, t.fromLng, t.toLat, t.toLng)],
+);
+
+export const TRAVEL_STATUSES = ['Pending', 'Approved', 'Rejected', 'Paid'] as const;
+export const DISTANCE_METHODS = ['road', 'estimated', 'manual'] as const;
+
+/** Travel allowance: one row per engineer per visit (road km base → site, round trip × rate). */
+export const travelClaims = pgTable(
+  'travel_claims',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'restrict' }),
+    engineerId: bigint('engineer_id', { mode: 'number' }).notNull().references(() => engineers.id, { onDelete: 'restrict' }),
+    siteId: bigint('site_id', { mode: 'number' }).notNull().references(() => sites.id, { onDelete: 'restrict' }),
+    visitDate: date('visit_date', { mode: 'string' }).notNull(),
+    fromLabel: varchar('from_label', { length: 140 }).notNull().default(''),
+    oneWayKm: numeric('one_way_km', { precision: 8, scale: 2, mode: 'number' }).notNull().default(0),
+    roundTripKm: numeric('round_trip_km', { precision: 8, scale: 2, mode: 'number' }).notNull().default(0),
+    method: varchar('method', { length: 10 }).notNull(), // road | estimated (straight line × factor) | manual
+    ratePerKm: numeric('rate_per_km', { precision: 8, scale: 2, mode: 'number' }).notNull().default(0),
+    amount: numeric('amount', { precision: 12, scale: 2, mode: 'number' }).notNull().default(0),
+    reachedAt: timestamp('reached_at', { withTimezone: true }), // GPS check-in at site (blank = not pressed)
+    reachedDistanceM: integer('reached_distance_m'),
+    status: varchar('status', { length: 10 }).notNull().default('Pending'),
+    adjustReason: text('adjust_reason').notNull().default(''),
+    decidedBy: integer('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionNote: text('decision_note').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('travel_claims_call_engineer_unique').on(t.callId, t.engineerId),
+    index('travel_claims_engineer_date_idx').on(t.engineerId, t.visitDate),
+    index('travel_claims_date_idx').on(t.visitDate),
+    check('travel_claims_status_check', inList(t.status, TRAVEL_STATUSES)),
+    check('travel_claims_method_check', inList(t.method, DISTANCE_METHODS)),
+    check('travel_claims_km_check', sql`${t.oneWayKm} >= 0 and ${t.oneWayKm} <= 2000`),
+  ],
+);
+export type TravelClaim = typeof travelClaims.$inferSelect;
 
 /** Timeline of a service call. */
 export const callActivities = pgTable(

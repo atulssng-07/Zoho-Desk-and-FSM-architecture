@@ -43,6 +43,15 @@ const schema = z.object({
   ERPNEXT_SYNC_OVERLAP_MINUTES: int(5),
   ERPNEXT_SYNC_CONTACTS: bool(true), // false = contacts kept only in HelpDesk Pro (spec Phase 1, Q7)
   ERPNEXT_HOLIDAY_LISTS: z.string().default(''), // ERPNext Holiday List names, comma separated
+
+  // Maps: road distance from an OSRM server (free). The public demo server is for light use;
+  // for heavy use run your own OSRM or set another OSRM-compatible URL.
+  ROUTING_URL: z.string().default('https://router.project-osrm.org'),
+  ROUTING_TIMEOUT_SECONDS: int(8),
+  ROAD_FACTOR: z.string().default('1.3'), // straight line × this when the road service is down
+  PUBLIC_URL: z.string().default(''), // e.g. https://service.dreamzcraft.com (links sent to customers)
+  LOCATION_API_KEY: z.string().default(''), // Lystloc → HelpDesk Pro location push (blank = off)
+  LOCATION_KEEP_DAYS: int(90),
 });
 
 export type ErpnextSettings = {
@@ -69,6 +78,7 @@ export type Config = {
   trustProxy: boolean;
   timezone: string;
   erpnext: ErpnextSettings;
+  maps: { routingUrl: string; timeoutSeconds: number; roadFactor: number; publicUrl: string; locationApiKey: string; keepDays: number };
 };
 
 function readDotEnv(path = '.env'): void {
@@ -98,6 +108,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxUploadBytes: Math.max(1, Math.min(e.MAX_UPLOAD_MB, 200)) * 1024 * 1024,
     trustProxy: e.TRUST_PROXY,
     timezone: e.APP_TIMEZONE,
+    maps: {
+      routingUrl: e.ROUTING_URL.replace(/\/+$/, ''),
+      timeoutSeconds: Math.max(2, e.ROUTING_TIMEOUT_SECONDS),
+      roadFactor: Math.min(3, Math.max(1, Number(e.ROAD_FACTOR) || 1.3)),
+      publicUrl: e.PUBLIC_URL.replace(/\/+$/, ''),
+      locationApiKey: e.LOCATION_API_KEY,
+      keepDays: Math.max(7, e.LOCATION_KEEP_DAYS),
+    },
     erpnext: {
       url: e.ERPNEXT_URL.replace(/\/+$/, ''),
       apiKey: e.ERPNEXT_API_KEY,

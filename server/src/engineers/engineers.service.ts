@@ -21,6 +21,7 @@ import { invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
 import { getZone } from '../zones/zones.service.js';
 import { isOption } from '../options/options.service.js';
+import { IN_INDIA, round6, toPoint } from '../maps/geo.js';
 
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -135,6 +136,10 @@ const inputSchema = z.object({
   maxJobsPerDay: z.union([z.number(), z.string()]).optional(),
   userId: z.number().int().positive().nullable().optional(),
   status: z.string().default('Active'),
+  // Travel allowance start point; blank = the office (Travel Settings)
+  baseLabel: z.string().default(''),
+  baseLatitude: z.union([z.number(), z.string()]).nullable().optional(),
+  baseLongitude: z.union([z.number(), z.string()]).nullable().optional(),
   skills: z
     .array(z.object({ skillId: z.union([z.number(), z.string()]).nullable().optional(), level: z.union([z.number(), z.string()]).optional() }))
     .max(50)
@@ -241,6 +246,16 @@ async function validate(db: Db, raw: unknown, current?: Engineer) {
   });
   if (i.status === 'Active' && rows.length === 0) fields.skills = 'Add at least one skill for an Active engineer.';
 
+  const blank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+  let base: { baseLabel: string; baseLatitude: number | null; baseLongitude: number | null } = { baseLabel: '', baseLatitude: null, baseLongitude: null };
+  if (!(blank(i.baseLatitude) && blank(i.baseLongitude))) {
+    const p = toPoint(i.baseLatitude, i.baseLongitude);
+    const label = i.baseLabel.trim();
+    if (!p || !IN_INDIA(p)) fields.baseLatitude = 'Place the base pin on the map (inside India), or leave it blank to use the office.';
+    else if (!label || label.length > 140) fields.baseLabel = 'Name the base, e.g. "Home, Haridwar" (at most 140 characters).';
+    else base = { baseLabel: label, baseLatitude: round6(p.lat), baseLongitude: round6(p.lng) };
+  }
+
   if (Object.keys(fields).length) throw invalid(fields);
 
   return {
@@ -256,6 +271,7 @@ async function validate(db: Db, raw: unknown, current?: Engineer) {
       maxJobsPerDay: maxRaw,
       userId,
       status: i.status,
+      ...base,
     },
     rows,
   };

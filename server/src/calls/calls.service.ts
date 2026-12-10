@@ -57,6 +57,7 @@ import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { loadCalendar } from '../sla/sla.service.js';
 import { coverageFor, slaStatusOf } from '../tickets/tickets.service.js';
 import { slaPolicyRules } from '../db/schema.js';
+import { newTrackToken } from '../maps/tracking.service.js';
 import { notify } from '../notifications/notifications.service.js';
 import { isOption, optionChecker } from '../options/options.service.js';
 
@@ -350,7 +351,7 @@ export async function getCallDetail(db: Db, id: number, ctx: CallCtx) {
   const one = async <T>(q: Promise<T[]>) => (await q)[0] ?? null;
   const [customer, site, contact, category, ticket, coordinator, parent] = await Promise.all([
     one(db.select({ id: customers.id, customerName: customers.customerName, status: customers.status }).from(customers).where(eq(customers.id, c.customerId))),
-    one(db.select({ id: sites.id, siteCode: sites.siteCode, siteName: sites.siteName, address: sites.address, city: sites.city, latitude: sites.latitude, longitude: sites.longitude, accessNotes: sites.accessNotes, zoneId: sites.zoneId, zone: zones.name }).from(sites).innerJoin(zones, eq(zones.id, sites.zoneId)).where(eq(sites.id, c.siteId))),
+    one(db.select({ id: sites.id, siteCode: sites.siteCode, siteName: sites.siteName, address: sites.address, city: sites.city, latitude: sites.latitude, longitude: sites.longitude, geofenceM: sites.geofenceM, locationSource: sites.locationSource, locationSetAt: sites.locationSetAt, accessNotes: sites.accessNotes, zoneId: sites.zoneId, zone: zones.name }).from(sites).innerJoin(zones, eq(zones.id, sites.zoneId)).where(eq(sites.id, c.siteId))),
     c.contactId ? one(db.select({ id: contacts.id, contactName: contacts.contactName, mobile: contacts.mobile, designation: contacts.designation }).from(contacts).where(eq(contacts.id, c.contactId))) : null,
     one(db.select({ categoryName: ticketCategories.categoryName, skillId: ticketCategories.skillId, skillName: skills.name }).from(ticketCategories).leftJoin(skills, eq(skills.id, ticketCategories.skillId)).where(eq(ticketCategories.id, c.categoryId))),
     c.ticketId ? one(db.select({ id: tickets.id, ticketNo: tickets.ticketNo, status: tickets.status, resolutionDueAt: tickets.resolutionDueAt }).from(tickets).where(eq(tickets.id, c.ticketId))) : null,
@@ -381,7 +382,11 @@ export async function getCallDetail(db: Db, id: number, ctx: CallCtx) {
     coordinatorName: coordinator ? coordinator.fullName || coordinator.username : null,
     parentCall: parent,
     followUps,
-    engineers: team.map((e) => ({ id: e.engineerId, name: e.name, isLead: e.isLead })),
+    engineers: await (async () => {
+      const trips = await db.select({ engineerId: callEngineers.engineerId, onTheWayAt: callEngineers.onTheWayAt, reachedAt: callEngineers.reachedAt, reachedDistanceM: callEngineers.reachedDistanceM, userId: engineers.userId }).from(callEngineers).innerJoin(engineers, eq(engineers.id, callEngineers.engineerId)).where(eq(callEngineers.callId, c.id));
+      const by = new Map(trips.map((t) => [t.engineerId, t]));
+      return team.map((e) => ({ id: e.engineerId, name: e.name, isLead: e.isLead, onTheWayAt: by.get(e.engineerId)?.onTheWayAt ?? null, reachedAt: by.get(e.engineerId)?.reachedAt ?? null, reachedDistanceM: by.get(e.engineerId)?.reachedDistanceM ?? null, isMe: by.get(e.engineerId)?.userId === ctx.userId }));
+    })(),
     lines,
     totals: totalsOf(lines, c.taxRate),
     timeline,
@@ -503,6 +508,7 @@ export async function createCall(db: Db, raw: unknown, ctx: CallCtx) {
       .insert(serviceCalls)
       .values({
         callNo: await nextCallNo(tx, ctx.today),
+        trackToken: newTrackToken(), // customer's live-tracking link, made with the call
         ticketId: ticket?.id ?? null,
         parentCallId,
         callType: i.callType,

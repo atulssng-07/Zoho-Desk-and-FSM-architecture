@@ -73,7 +73,8 @@ describe('dispatch', () => {
     const d2 = workday(2);
     await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: d2, slotStart: '14:00', slotEnd: '16:00', leadEngineerId: rahul.id }).expect(200);
     const detail = (await coord.get(`/api/calls/${c.id}`)).body;
-    expect(detail.engineers).toEqual([{ id: rahul.id, name: 'Rahul', isLead: true }]);
+    expect(detail.engineers).toMatchObject([{ id: rahul.id, name: 'Rahul', isLead: true }]);
+    expect(detail.engineers).toHaveLength(1);
     expect(detail.timeline[0].message).toMatch(/Rescheduled from .* to .*14:00–16:00\. Engineers: Rahul\./);
     const t = (await coord.get(`/api/tickets/${ticket.id}`)).body;
     expect(t.timeline[0].message).toMatch(new RegExp(`^${c.callNo}: Rescheduled`));
