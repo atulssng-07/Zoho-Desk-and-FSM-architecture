@@ -41,8 +41,11 @@ async function upload(refModule: string, refId: number, file: File, caption: str
 
 export function Attachments({ refModule, refId, readOnly = false, onChange }: { refModule: 'Ticket' | 'Asset' | 'AMC' | 'Site'; refId: number; readOnly?: boolean; onChange?: () => void }) {
   const { user } = useAuth();
-  const canEditMasters = useCan('editMasters');
-  if (refModule !== 'Ticket' && !canEditMasters) readOnly = true;
+  const parentDoc = ({ Ticket: 'Ticket', Asset: 'Asset', AMC: 'AMC Contract', Site: 'Site' } as const)[refModule];
+  const canAdd = useCan('Attachment', 'create');
+  const canParent = useCan(parentDoc, 'write');
+  const deleteLevel = user?.perms.Attachment?.delete;
+  if (!canAdd || (refModule !== 'Ticket' && !canParent)) readOnly = true;
   const [items, setItems] = useState<Attachment[] | null>(null);
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState('');
@@ -94,7 +97,7 @@ export function Attachments({ refModule, refId, readOnly = false, onChange }: { 
 
   const photos = items?.filter((a) => a.fileType === 'Photo' && a.mimeType !== 'image/heic' && a.mimeType !== 'image/heif') ?? [];
   const others = items?.filter((a) => !photos.includes(a)) ?? [];
-  const canRemove = (a: Attachment) => !readOnly && (a.uploadedBy === user?.id || user?.isAdmin);
+  const canRemove = (a: Attachment) => !readOnly && (deleteLevel === 'all' || (deleteLevel === 'own' && a.uploadedBy === user?.id));
 
   return (
     <div className="card attachments" style={{ marginTop: 16 }}>

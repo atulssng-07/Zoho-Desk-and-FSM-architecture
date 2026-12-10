@@ -1,7 +1,8 @@
 /** 1.13 Users and roles (Admin only). */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, formatDateTime, type Role } from '../api';
-import { useAuth } from '../App';
+import { api, ApiError, formatDateTime } from '../api';
+import { useAuth, useCan } from '../App';
+import { RoleChecks } from './RolePermissions';
 
 type UserRow = {
   id: number;
@@ -10,22 +11,30 @@ type UserRow = {
   email: string | null;
   mobile: string;
   telegramChatId: string;
-  role: Role;
+  roles: string[];
+  roleIds: number[];
+  roleProfileId: number | null;
+  roleProfileName: string | null;
   isActive: boolean;
   lastLoginAt: string | null;
   engineerId: number | null;
   engineerName: string | null;
 };
 type EngineerOption = { id: number; engineerName: string; erpnextEmployeeId: string };
-type Form = { fullName: string; email: string; mobile: string; telegramChatId: string; role: string; engineerId: string; isActive: boolean; password: string };
+type Form = { fullName: string; email: string; mobile: string; telegramChatId: string; roleIds: number[]; roleProfileId: string; engineerId: string; isActive: boolean; password: string };
+type RoleOpt = { id: number; name: string; isActive: boolean };
+type ProfileOpt = { id: number; name: string; roleIds: number[] };
 
-const ROLES: Role[] = ['Admin', 'Service Coordinator', 'Manager', 'Support Agent', 'Engineer', 'Director'];
-const EMPTY: Form = { fullName: '', email: '', mobile: '', telegramChatId: '', role: 'Support Agent', engineerId: '', isActive: true, password: '' };
+const EMPTY: Form = { fullName: '', email: '', mobile: '', telegramChatId: '', roleIds: [], roleProfileId: '', engineerId: '', isActive: true, password: '' };
 
 export function UserList() {
   const { user: me } = useAuth();
   const [rows, setRows] = useState<UserRow[] | null>(null);
   const [engineers, setEngineers] = useState<EngineerOption[]>([]);
+  const [roles, setRoles] = useState<RoleOpt[]>([]);
+  const [profiles, setProfiles] = useState<ProfileOpt[]>([]);
+  const canCreate = useCan('User', 'create');
+  const canWrite = useCan('User', 'write');
   const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -48,6 +57,9 @@ export function UserList() {
     api<{ items: EngineerOption[] }>('GET', '/engineers?page=1')
       .then((r) => setEngineers(r.items))
       .catch(() => undefined);
+    // Roles and profiles need Role read; without it the lists stay empty
+    api<RoleOpt[]>('GET', '/roles').then(setRoles).catch(() => undefined);
+    api<ProfileOpt[]>('GET', '/role-profiles').then(setProfiles).catch(() => undefined);
   }, [load]);
 
   const open = (u: UserRow | 'new') => {
@@ -57,7 +69,7 @@ export function UserList() {
     setForm(
       u === 'new'
         ? EMPTY
-        : { fullName: u.fullName, email: u.email ?? '', mobile: u.mobile, telegramChatId: u.telegramChatId, role: u.role, engineerId: u.engineerId ? String(u.engineerId) : '', isActive: u.isActive, password: '' },
+        : { fullName: u.fullName, email: u.email ?? '', mobile: u.mobile, telegramChatId: u.telegramChatId, roleIds: u.roleIds, roleProfileId: u.roleProfileId ? String(u.roleProfileId) : '', engineerId: u.engineerId ? String(u.engineerId) : '', isActive: u.isActive, password: '' },
     );
   };
 
@@ -65,7 +77,7 @@ export function UserList() {
     e.preventDefault();
     setBusy(true);
     setFields({});
-    const body = { ...form, engineerId: form.engineerId ? Number(form.engineerId) : null };
+    const body = { ...form, engineerId: form.engineerId ? Number(form.engineerId) : null, roleProfileId: form.roleProfileId ? Number(form.roleProfileId) : null };
     try {
       if (editing === 'new') await api('POST', '/users', body);
       else if (editing) await api('PUT', `/users/${editing.id}`, body);
@@ -102,9 +114,11 @@ export function UserList() {
           <h1>Users and roles</h1>
           <p className="muted">Who can log in and what each person can do. Users are never deleted: switch them off instead.</p>
         </div>
-        <button type="button" className="btn" onClick={() => open('new')}>
-          + Add user
-        </button>
+        {canCreate && (
+          <button type="button" className="btn" onClick={() => open('new')}>
+            + Add user
+          </button>
+        )}
       </div>
 
       {message && (
@@ -156,15 +170,17 @@ export function UserList() {
           </div>
           <div className="field-row">
             <div className="field">
-              <label htmlFor="role">
-                Role <span className="req">*</span>
-              </label>
-              <select id="role" value={form.role} onChange={(e) => set('role', e.target.value)} aria-invalid={!!fields.role}>
-                {ROLES.map((r) => (
-                  <option key={r}>{r}</option>
+              <label htmlFor="roleProfileId">Role Profile</label>
+              <select id="roleProfileId" value={form.roleProfileId} onChange={(e) => set('roleProfileId', e.target.value)} aria-invalid={!!fields.roleProfileId}>
+                <option value="">— None —</option>
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
                 ))}
               </select>
-              {err('role')}
+              <p className="hint">The profile's roles are given automatically. Tick extra roles below if needed.</p>
+              {err('roleProfileId')}
             </div>
             <div className="field">
               <label htmlFor="engineerId">Linked Engineer</label>
@@ -180,6 +196,8 @@ export function UserList() {
               {err('engineerId')}
             </div>
           </div>
+          <RoleChecks roles={roles} value={form.roleIds} onChange={(ids) => set('roleIds', ids)} locked={profiles.find((p) => String(p.id) === form.roleProfileId)?.roleIds ?? []} />
+          {err('roleIds')}
           {editing === 'new' && (
             <div className="field">
               <label htmlFor="password">
@@ -230,7 +248,7 @@ export function UserList() {
               <th>Name</th>
               <th>Email / login</th>
               <th>Mobile</th>
-              <th>Role</th>
+              <th>Roles</th>
               <th>Engineer</th>
               <th>Last login</th>
               <th>Status</th>
@@ -256,7 +274,13 @@ export function UserList() {
                 </td>
                 <td>{u.mobile || <span className="muted">—</span>}</td>
                 <td>
-                  <span className={u.role === 'Admin' ? 'badge badge-teal' : 'badge badge-blue'}>{u.role}</span>
+                  {u.roleProfileName && <div className="small"><b>{u.roleProfileName}</b> (profile)</div>}
+                  {u.roles.map((r) => (
+                    <span key={r} className={r === 'Admin' ? 'badge badge-teal' : 'badge badge-blue'} style={{ marginRight: 4 }}>
+                      {r}
+                    </span>
+                  ))}
+                  {!u.roles.length && !u.roleProfileName && <span className="muted">no role</span>}
                 </td>
                 <td>{u.engineerName ?? <span className="muted">—</span>}</td>
                 <td>{u.lastLoginAt ? formatDateTime(u.lastLoginAt) : <span className="muted">never</span>}</td>
@@ -264,7 +288,7 @@ export function UserList() {
                   <span className={u.isActive ? 'badge' : 'badge badge-grey'}>{u.isActive ? 'Active' : 'Switched off'}</span>
                 </td>
                 <td>
-                  <div className="row-actions">
+                  <div className="row-actions" hidden={!canWrite}>
                     <button type="button" className="link-btn" onClick={() => open(u)}>
                       Edit
                     </button>

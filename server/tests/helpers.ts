@@ -4,7 +4,7 @@ import { hashPassword } from '../src/auth/auth.js';
 import { eq } from 'drizzle-orm';
 import { loadConfig, type Config } from '../src/config.js';
 import { createDatabase } from '../src/db/client.js';
-import { contacts, customers, users, type Role } from '../src/db/schema.js';
+import { contacts, customers, roles, userRoles, users } from '../src/db/schema.js';
 import type { FetchFn } from '../src/erpnext/client.js';
 import { writeContact } from '../src/customers/contacts.service.js';
 import { TEST_DATABASE_URL, assertTestDatabase } from './test-db.js';
@@ -20,7 +20,9 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users restart identity cascade');
+  await pool.query('truncate attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users, role_profiles, roles restart identity cascade');
+  await pool.query('insert into roles select * from seed.roles; insert into doc_permissions select * from seed.doc_permissions;');
+  await pool.query("select setval('roles_id_seq', (select max(id) from roles)), setval('doc_permissions_id_seq', (select max(id) from doc_permissions))");
   await pool.query('alter sequence site_code_seq restart with 1');
   await pool.query('alter sequence asset_code_seq restart with 1');
   await pool.query(
@@ -81,11 +83,16 @@ export function testApp(env: Record<string, string> = {}) {
   return { app, erp };
 }
 
-export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true, role: Role = 'Service Coordinator') {
+export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true, role = 'Service Coordinator') {
   const [user] = await db
     .insert(users)
-    .values({ username: username.toLowerCase(), fullName: 'Test Coordinator', passwordHash: await hashPassword(password), isActive, role })
+    .values({ username: username.toLowerCase(), fullName: 'Test Coordinator', passwordHash: await hashPassword(password), isActive })
     .returning();
+  if (role) {
+    const [r] = await db.select().from(roles).where(eq(roles.name, role));
+    if (!r) throw new Error(`No role ${role}`);
+    await db.insert(userRoles).values({ userId: user!.id, roleId: r.id });
+  }
   return user!;
 }
 

@@ -13,7 +13,7 @@ export function CustomerSites() {
     <section className="card">
       <div className="card-head">
         <h2>Sites ({sites.length})</h2>
-        <Can perm="editMasters">
+        <Can doc="Site" action="create">
         <Link to={`${base}/sites/new`} className="btn">
           Add site
         </Link>
@@ -61,7 +61,7 @@ export function CustomerSites() {
                 <td className="actions">
                   <div className="row-actions">
                     {s.status === 'Active' && (
-                      <Can perm="editMasters">
+                      <Can doc="Asset" action="create">
                       <Link to={`${base}/assets/new?siteId=${s.id}`} className="link">
                         Add asset
                       </Link>

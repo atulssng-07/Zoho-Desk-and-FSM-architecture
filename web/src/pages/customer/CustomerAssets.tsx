@@ -55,7 +55,7 @@ export function CustomerAssets() {
       <div className="card-head">
         <h2>Assets {list ? `(${list.total})` : ''}</h2>
         {sites.some((s) => s.status === 'Active') ? (
-          <Can perm="editMasters">
+          <Can doc="Asset" action="create">
           <Link to={`${base}/assets/new${siteId ? `?siteId=${siteId}` : ''}`} className="btn">
             Add asset
           </Link>

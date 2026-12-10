@@ -133,7 +133,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
             <h1>Tickets</h1>
             <p className="muted">Service calls from every customer. Open tickets are shown first by default.</p>
           </div>
-          <Can perm="createTicket">
+          <Can doc="Ticket" action="create">
           <Link to={newUrl} className="btn">
             + New ticket
           </Link>
@@ -142,7 +142,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
       ) : (
         <div className="section-head">
           <h2 className="section-title">Tickets</h2>
-          <Can perm="createTicket">
+          <Can doc="Ticket" action="create">
           <Link to={newUrl} className="btn btn-small">
             + New ticket
           </Link>

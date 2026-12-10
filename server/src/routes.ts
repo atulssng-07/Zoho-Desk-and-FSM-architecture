@@ -1,8 +1,10 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { checkPassword, requireLogin, toPublicUser, verifyLogin } from './auth/auth.js';
-import { can, requirePermission } from './auth/permissions.js';
-import { changeOwnPassword, createUser, listUsers, resetPassword, updateUser } from './users/users.service.js';
+import { loadAccess } from './auth/permissions.js';
+import { can, refuse, type Action, type Doctype } from './auth/permissions.js';
+import { assertAdminLeft, changeOwnPassword, createUser, listUsers, resetPassword, updateUser } from './users/users.service.js';
+import { createRole, deleteProfile, deleteRole, doctypeList, listPermissions, listProfiles, listRoles, savePermission, saveProfile, updateRole } from './users/roles.service.js';
 import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
@@ -120,11 +122,13 @@ export function apiRoutes(
 
     const user = await verifyLogin(db, parsed.data.username, parsed.data.password);
     if (!user) throw new HttpError(401, 'Username or password is wrong.');
+    const access = await loadAccess(db, user);
+    if (!access.roles.length) throw new HttpError(403, 'Your login has no role yet. Ask an Admin to give you a role.');
 
     // New session id on login, so an old cookie can never be reused
     await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
     req.session.userId = user.id;
-    res.json({ user: toPublicUser(user) });
+    res.json({ user: toPublicUser(user, access) });
   });
 
   api.post('/auth/logout', (req, res) => {
@@ -135,7 +139,7 @@ export function apiRoutes(
   api.use(requireLogin(db));
 
   api.get('/auth/me', (req, res) => {
-    res.json({ user: toPublicUser(req.user!) });
+    res.json({ user: toPublicUser(req.user!, req.access!) });
   });
 
   api.post('/auth/password', async (req, res) => {
@@ -143,33 +147,99 @@ export function apiRoutes(
     res.json({ ok: true });
   });
 
-  // 1.13 Roles: one guard for every change, by area. Ticket and file rules are checked per record.
-  const MASTER_PATHS = /^\/(customers|engineers|skills|ticket-categories|sla-policies|business-hours|holidays|zones)(\/|$)/;
+  // 1.13 Permissions: every route maps to a document type and an action (Role Permission Manager).
+  // Ticket and file rules that depend on the record (own / assigned) are checked in the services.
+  const W = { POST: 'create', PUT: 'write', DELETE: 'delete' } as const;
+  const RULES: [RegExp, Doctype, Partial<Record<string, Action>>][] = [
+    [/^\/sync\//, 'Customer', { GET: 'read', POST: 'sync' }],
+    [/^\/holidays\/sync-erpnext$/, 'Holiday', { POST: 'sync' }],
+    [/^\/customers\/\d+\/contacts\/\d+\/primary$/, 'Contact', { POST: 'write' }],
+    [/^\/customers\/\d+\/contacts/, 'Contact', { GET: 'read', ...W }],
+    [/^\/customers\/\d+\/sites\/\d+\/assets$/, 'Asset', { GET: 'read' }],
+    [/^\/customers\/\d+\/(sites|sites\/\d+)$/, 'Site', { GET: 'read', ...W }],
+    [/^\/customers\/\d+\/assets/, 'Asset', { GET: 'read', ...W }],
+    [/^\/customers\/\d+\/amc\/\d+\/(renew|link-assets)$/, 'AMC Contract', { POST: 'write' }],
+    [/^\/customers\/\d+\/(amc|amc-options)/, 'AMC Contract', { GET: 'read', ...W }],
+    [/^\/customers/, 'Customer', { GET: 'read' }],
+    [/^\/sites/, 'Site', { GET: 'read' }],
+    [/^\/assets/, 'Asset', { GET: 'read' }],
+    [/^\/zones/, 'Zone', { GET: 'read', POST: 'create' }],
+    [/^\/engineers/, 'Engineer', { GET: 'read', ...W }],
+    [/^\/skills/, 'Skill', { GET: 'read', ...W }],
+    [/^\/ticket-categories/, 'Ticket Category', { GET: 'read', ...W }],
+    [/^\/(sla-policies|sla\/)/, 'SLA Policy', { GET: 'read', ...W }],
+    [/^\/(business-hours|holidays)/, 'Holiday', { GET: 'read', ...W, PUT: 'write' }],
+    [/^\/tickets\/(find-customer|coverage)$/, 'Ticket', { GET: 'create', POST: 'create' }],
+    [/^\/tickets$/, 'Ticket', { GET: 'read', POST: 'create' }],
+    [/^\/tickets\/\d+/, 'Ticket', { GET: 'read' }], // record rules in the service
+    [/^\/users/, 'User', { GET: 'read', POST: 'write', PUT: 'write' }],
+    [/^\/(roles|role-profiles|permissions)/, 'Role', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
+  ];
   api.use((req, _res, next) => {
-    const user = req.user!;
-    if (req.method === 'GET' || req.path === '/auth/password') return next();
-    if (user.role === 'Director') throw new HttpError(403, 'Your role (Director) can view everything but cannot change anything.');
-    if (/^\/sync\//.test(req.path) || req.path === '/holidays/sync-erpnext') {
-      if (!can(user, 'syncErpnext')) throw new HttpError(403, `Your role (${user.role}) cannot run the ERPNext sync.`);
-    } else if (MASTER_PATHS.test(req.path)) {
-      if (!can(user, 'editMasters')) throw new HttpError(403, `Your role (${user.role}) can view this but not change it. Ask a Service Coordinator.`);
-    } else if (req.path === '/tickets' || req.path === '/tickets/coverage') {
-      if (!can(user, 'createTicket')) throw new HttpError(403, `Your role (${user.role}) cannot log tickets.`);
+    if (req.path === '/auth/password' || req.path === '/auth/me' || req.path === '/meta' || req.path === '/user-options') return next();
+    const rule = RULES.find(([re]) => re.test(req.path));
+    if (!rule) return next(); // attachments: checked in the service
+    const [, doctype, actions] = rule;
+    const action = actions[req.method];
+    if (!action) return next();
+    if (req.path === '/users' && req.method === 'POST') {
+      if (!can(req.access!, 'User', 'create')) refuse(req.access!, 'User', 'create');
+      return next();
     }
+    if (!can(req.access!, doctype, action)) refuse(req.access!, doctype, action);
     next();
   });
 
   // 1.13 Users (Admin only)
-  api.get('/users', requirePermission('manageUsers'), async (_req, res) => {
+  api.get('/users', async (_req, res) => {
     res.json(await listUsers(db));
   });
-  api.post('/users', requirePermission('manageUsers'), async (req, res) => {
+  api.post('/users', async (req, res) => {
     res.status(201).json(await createUser(db, req.body, req.user!));
   });
-  api.put('/users/:userId', requirePermission('manageUsers'), async (req, res) => {
+  api.put('/users/:userId', async (req, res) => {
     res.json(await updateUser(db, id(req, 'userId', 'User'), req.body, req.user!));
   });
-  api.post('/users/:userId/password', requirePermission('manageUsers'), async (req, res) => {
+  // Roles, role profiles, Role Permission Manager
+  api.get('/roles', async (_req, res) => {
+    res.json(await listRoles(db));
+  });
+  api.post('/roles', async (req, res) => {
+    res.status(201).json(await createRole(db, req.body));
+  });
+  api.put('/roles/:roleId', async (req, res) => {
+    res.json(await updateRole(db, id(req, 'roleId', 'Role'), req.body));
+  });
+  api.delete('/roles/:roleId', async (req, res) => {
+    await deleteRole(db, id(req, 'roleId', 'Role'));
+    res.status(204).end();
+  });
+  api.get('/role-profiles', async (_req, res) => {
+    res.json(await listProfiles(db));
+  });
+  api.post('/role-profiles', async (req, res) => {
+    res.status(201).json(await saveProfile(db, req.body));
+  });
+  api.put('/role-profiles/:profileId', async (req, res) => {
+    // Editing a profile must not leave the app without an Admin
+    res.json(await saveProfile(db, req.body, id(req, 'profileId', 'Role profile'), () => assertAdminLeft(db)));
+  });
+  api.delete('/role-profiles/:profileId', async (req, res) => {
+    await deleteProfile(db, id(req, 'profileId', 'Role profile'));
+    res.status(204).end();
+  });
+  api.get('/permissions/doctypes', (_req, res) => {
+    res.json(doctypeList());
+  });
+  api.get('/permissions', async (req, res) => {
+    const roleId = req.query.roleId ? Number(req.query.roleId) : undefined;
+    res.json(await listPermissions(db, { doctype: typeof req.query.doctype === 'string' ? req.query.doctype : undefined, roleId: Number.isInteger(roleId) ? roleId : undefined }));
+  });
+  api.put('/permissions', async (req, res) => {
+    res.json(await savePermission(db, req.body, req.user!.id));
+  });
+
+  api.post('/users/:userId/password', async (req, res) => {
     await resetPassword(db, id(req, 'userId', 'User'), req.body);
     res.json({ ok: true });
   });
@@ -471,13 +541,14 @@ export function apiRoutes(
     agentId: optionalId,
     page: z.coerce.number().int().min(1).max(100_000).default(1),
   });
-  const ctx = (req: Request) => ({ userId: req.user!.id, user: req.user!, timezone: config.timezone, today: today() });
+  const ctx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, today: today() });
+  const viewer = (req: Request) => ({ userId: req.user!.id, access: req.access! });
   const tid = (req: Request) => id(req, 'ticketId', 'Ticket');
 
   api.get('/tickets', async (req, res) => {
     const parsed = ticketListSchema.safeParse(req.query);
     if (!parsed.success) throw badQuery(parsed.error);
-    res.json(await listTickets(db, { ...parsed.data, pageSize: 25 }, config.timezone, req.user!));
+    res.json(await listTickets(db, { ...parsed.data, pageSize: 25 }, config.timezone, viewer(req)));
   });
 
   api.get('/tickets/find-customer', async (req, res) => {
@@ -494,7 +565,7 @@ export function apiRoutes(
   });
 
   api.get('/tickets/:ticketId', async (req, res) => {
-    res.json(await getTicketDetail(db, tid(req), config.timezone, req.user!));
+    res.json(await getTicketDetail(db, tid(req), config.timezone, viewer(req)));
   });
 
   api.post('/tickets', async (req, res) => {
@@ -520,7 +591,7 @@ export function apiRoutes(
   // 1.12 Attachments: the file is the request body; name and caption in headers
   api.get('/attachments', async (req, res) => {
     const { module, refId } = parseRef(req.query.refModule, req.query.refId);
-    res.json(await listAttachments(db, module, refId, req.user!));
+    res.json(await listAttachments(db, module, refId, viewer(req)));
   });
 
   api.post('/attachments', express.raw({ type: () => true, limit: config.maxUploadBytes }), async (req, res) => {
@@ -534,14 +605,14 @@ export function apiRoutes(
     };
     const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const row = await saveAttachment(db, config.uploadDir, config.maxUploadBytes, {
-      module, refId, fileName: decode(req.get('X-File-Name')), caption: decode(req.get('X-Caption')), body, userId: req.user!.id, user: req.user!,
+      module, refId, fileName: decode(req.get('X-File-Name')), caption: decode(req.get('X-Caption')), body, userId: req.user!.id, viewer: viewer(req),
     });
     res.status(201).json(row);
   });
 
   api.get('/attachments/:attachmentId/file', async (req, res) => {
     const row = await getAttachment(db, id(req, 'attachmentId', 'File'));
-    await checkAttachmentAccess(db, row.refModule, row.refId, req.user!, 'see');
+    await checkAttachmentAccess(db, row.refModule, row.refId, viewer(req), 'see');
     const inline = row.fileType !== 'Document' || row.mimeType === 'application/pdf';
     res.attachment(row.fileName);
     res.setHeader('Content-Type', row.mimeType);
@@ -555,7 +626,7 @@ export function apiRoutes(
   });
 
   api.delete('/attachments/:attachmentId', async (req, res) => {
-    await removeAttachment(db, config.uploadDir, id(req, 'attachmentId', 'File'), req.user!);
+    await removeAttachment(db, config.uploadDir, id(req, 'attachmentId', 'File'), viewer(req));
     res.status(204).end();
   });
 

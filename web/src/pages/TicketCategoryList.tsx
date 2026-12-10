@@ -27,7 +27,7 @@ export function TicketCategoryList() {
           <h1>Ticket Categories</h1>
           <p className="muted">What a ticket is about. The default priority, skill and time fill in on a new ticket and guide dispatch.</p>
         </div>
-        <Can perm="editMasters">
+        <Can doc="Ticket Category" action="create">
         <Link to="/ticket-categories/new" className="btn">
           + Add category
         </Link>
@@ -91,7 +91,7 @@ export function TicketCategoryList() {
                 </td>
                 <td>
                   {!c.parentId && c.isActive && (
-                    <Can perm="editMasters">
+                    <Can doc="Ticket Category" action="create">
                     <Link to={`/ticket-categories/new?parent=${c.id}`} className="link small">
                       + Sub-category
                     </Link>

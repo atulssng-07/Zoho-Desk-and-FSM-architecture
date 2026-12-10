@@ -4,7 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Db } from '../db/client.js';
 import { users, type User } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { can, PERMISSIONS, type Permission } from './permissions.js';
+import { loadAccess, type Access, type Perms } from './permissions.js';
 
 declare module 'express-session' {
   interface SessionData {
@@ -21,16 +21,16 @@ declare global {
   }
 }
 
-export type PublicUser = { id: number; username: string; fullName: string; email: string | null; role: User['role']; isAdmin: boolean; permissions: string[] };
+export type PublicUser = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms };
 
-export const toPublicUser = (u: User): PublicUser => ({
+export const toPublicUser = (u: User, access: Access): PublicUser => ({
   id: u.id,
   username: u.username,
   fullName: u.fullName,
   email: u.email,
-  role: u.role,
-  isAdmin: u.role === 'Admin',
-  permissions: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => can(u, p)),
+  roles: access.roles,
+  isAdmin: access.isAdmin,
+  perms: access.perms,
 });
 
 export const hashPassword = (password: string) => bcrypt.hash(password, 12);
@@ -61,6 +61,7 @@ export function requireLogin(db: Db) {
       throw new HttpError(401, 'Please log in.');
     }
     req.user = user;
+    req.access = await loadAccess(db, user);
     next();
   };
 }

@@ -266,3 +266,15 @@ details.more summary { cursor: pointer; color: var(--teal); font-size: 14px; mar
 .user-link { color: #fff; text-decoration: none; display: inline-flex; gap: 8px; align-items: center; }
 .user-link:hover { text-decoration: underline; }
 .role-tag { font-size: 11px; background: rgba(255,255,255,.18); border-radius: 10px; padding: 2px 8px; }
+
+/* Roles & permissions */
+.perm-table { width: 100%; border-collapse: collapse; }
+.perm-table th { text-align: left; font-size: 12px; text-transform: uppercase; color: var(--muted); padding: 8px; border-bottom: 1px solid var(--line); }
+.perm-table td { padding: 12px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.perm-who { width: 220px; }
+.perm-who .check-item { display: flex; margin-top: 8px; font-size: 13px; }
+.perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; }
+.roles-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.tabs a { cursor: pointer; }
+
+.topbar nav a, .topbar .user, .brand { white-space: nowrap; }

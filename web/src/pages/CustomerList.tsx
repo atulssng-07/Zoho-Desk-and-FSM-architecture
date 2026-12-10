@@ -76,7 +76,7 @@ export function CustomerList() {
           <h1>Customers</h1>
           <p className="muted">Synced from ERPNext. Add or change customers in ERPNext.</p>
         </div>
-        <Can perm="syncErpnext">
+        <Can doc="Customer" action="sync">
         <button type="button" className="btn" onClick={syncNow} disabled={syncing}>
           {syncing ? 'Syncing…' : 'Sync now'}
         </button>

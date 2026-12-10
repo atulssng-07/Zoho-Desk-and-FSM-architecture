@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { api, type Permission, type User } from './api';
+import { api, type Action, type Doctype, type User } from './api';
+import { RolePermissions } from './pages/RolePermissions';
 import { Account } from './pages/Account';
 import { UserList } from './pages/UserList';
 import { AssetForm } from './pages/AssetForm';
@@ -35,12 +36,12 @@ type Auth = { user: User | null; setUser: (u: User | null) => void };
 const AuthContext = createContext<Auth>({ user: null, setUser: () => undefined });
 export const useAuth = () => useContext(AuthContext);
 
-/** Does the logged-in user's role allow this? (The server checks again.) */
-export const useCan = (permission: Permission) => !!useAuth().user?.permissions.includes(permission);
+/** Do the user's roles allow this action on this document type? (The server checks again.) */
+export const useCan = (doc: Doctype, action: Action) => !!useAuth().user?.perms[doc]?.[action];
 
-/** Shows its children only to roles that have the permission. */
-export function Can({ perm, children }: { perm: Permission; children: ReactNode }) {
-  return useCan(perm) ? <>{children}</> : null;
+/** Shows its children only when the user's roles allow the action. */
+export function Can({ doc, action, children }: { doc: Doctype; action: Action; children: ReactNode }) {
+  return useCan(doc, action) ? <>{children}</> : null;
 }
 
 // ---- Flash messages (shown once, after a redirect) -------------------------
@@ -85,26 +86,25 @@ function Layout({ children }: { children: ReactNode }) {
         {user && (
           <>
             <nav>
-              <NavLink to="/tickets">{user.role === 'Engineer' ? 'My Tickets' : 'Tickets'}</NavLink>
-              {user.role !== 'Engineer' && (
-                <>
-                  <NavLink to="/customers" end={false}>
-                    Customers
-                  </NavLink>
-                  <NavLink to="/sites">All Sites</NavLink>
-                  <NavLink to="/assets">All Assets</NavLink>
-                  <NavLink to="/engineers">Engineers</NavLink>
-                  <NavLink to="/ticket-categories">Categories</NavLink>
-                  <NavLink to="/sla">SLA</NavLink>
-                </>
+              {user.perms.Ticket?.read && <NavLink to="/tickets">{user.perms.Ticket.read === 'own' ? 'My Tickets' : 'Tickets'}</NavLink>}
+              {user.perms.Customer?.read && (
+                <NavLink to="/customers" end={false}>
+                  Customers
+                </NavLink>
               )}
-              {user.isAdmin && <NavLink to="/users">Users</NavLink>}
+              {user.perms.Site?.read && <NavLink to="/sites">Sites</NavLink>}
+              {user.perms.Asset?.read && <NavLink to="/assets">Assets</NavLink>}
+              {user.perms.Engineer?.read && <NavLink to="/engineers">Engineers</NavLink>}
+              {user.perms['Ticket Category']?.read && <NavLink to="/ticket-categories">Categories</NavLink>}
+              {user.perms['SLA Policy']?.read && <NavLink to="/sla">SLA</NavLink>}
+              {user.perms.User?.read && <NavLink to="/users">Users</NavLink>}
+              {user.perms.Role?.read && <NavLink to="/permissions">Roles</NavLink>}
             </nav>
             <span className="spacer" />
             <div className="user">
               <Link to="/account" className="user-link" title="My account / change password">
                 {user.fullName || user.username}
-                <span className="role-tag">{user.role}</span>
+                <span className="role-tag">{user.roles.length > 1 ? `${user.roles.length} roles` : user.roles[0]}</span>
               </Link>
               <button type="button" onClick={logout}>
                 Log out
@@ -177,6 +177,7 @@ export function App() {
           <Route path="/skills" element={page(<SkillList />)} />
           <Route path="/account" element={page(<Account />)} />
           <Route path="/users" element={page(<UserList />)} />
+          <Route path="/permissions" element={page(<RolePermissions />)} />
           <Route path="/tickets" element={page(<TicketList />)} />
           <Route path="/tickets/new" element={page(<TicketForm />)} />
           <Route path="/tickets/:ticketId" element={page(<TicketDetail />)} />

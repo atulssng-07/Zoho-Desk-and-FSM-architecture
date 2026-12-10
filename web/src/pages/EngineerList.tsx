@@ -67,7 +67,7 @@ export function EngineerList() {
           <Link to="/skills" className="btn btn-secondary">
             Skills list
           </Link>
-          <Can perm="editMasters">
+          <Can doc="Engineer" action="create">
           <Link to="/engineers/new" className="btn">
             + Add engineer
           </Link>

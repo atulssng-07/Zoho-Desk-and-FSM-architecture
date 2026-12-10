@@ -63,9 +63,9 @@ describe('attachments', () => {
     const { app, api, site } = await setup();
     const a = (await api.upload(`/api/attachments?refModule=Site&refId=${site.id}`, '../../etc/pass wd.pdf', PDF).expect(201)).body;
     expect(a.fileName).toBe('pass wd.pdf');
-    await makeUser('other');
+    await makeUser('other', 'test-pass-123', true, 'Support Agent');
     const other = await loggedIn(app, 'other');
-    expect((await other.del(`/api/attachments/${a.id}`).expect(403)).body.error).toMatch(/Only the person/);
+    expect((await other.del(`/api/attachments/${a.id}`).expect(403)).body.error).toMatch(/Not permitted/);
   });
 
   it('ticket files go to the timeline; a closed ticket takes no new files', async () => {

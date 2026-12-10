@@ -30,9 +30,12 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 
 // ---- Shapes the API returns ---------------------------------------------
 
-export type Role = 'Admin' | 'Service Coordinator' | 'Support Agent' | 'Engineer' | 'Manager' | 'Director';
-export type Permission = 'manageUsers' | 'editMasters' | 'syncErpnext' | 'createTicket' | 'seeAllTickets' | 'read';
-export type User = { id: number; username: string; fullName: string; email: string | null; role: Role; isAdmin: boolean; permissions: Permission[] };
+export type Doctype =
+  | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
+  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role';
+export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync';
+export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
+export type User = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms };
 
 export type CustomerRow = {
   id: number;
@@ -287,7 +290,7 @@ export type Engineer = {
   skills: { skillId: number; level: number; name: string; category: string; isActive: boolean }[];
 };
 
-export type UserOption = { id: number; username: string; fullName: string; isActive: boolean; role: Role; engineerId: number | null };
+export type UserOption = { id: number; username: string; fullName: string; isActive: boolean; engineerId: number | null };
 
 // ---- 1.7 Ticket Category ---------------------------------------------------
 

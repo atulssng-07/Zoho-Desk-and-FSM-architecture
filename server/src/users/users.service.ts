@@ -1,22 +1,24 @@
 /**
- * 1.13 User: logins and their roles (Admin only screen).
+ * 1.13 User: logins (Users screen).
  *
  * Rules:
- *  - full name, email (unique, also the login), mobile (valid Indian mobile, for alerts) and role are required
+ *  - full name, email (unique, also the login), mobile (valid Indian mobile, for alerts) required
+ *  - roles: one or more roles and/or a Role Profile; an active user needs at least one role
  *  - new users: username = the email; password at least 10 characters with a letter and a digit
  *  - Telegram Chat ID optional, digits (a group id may start with -)
  *  - linked engineer: an engineer not linked to another login (kept on the engineer record)
- *  - there must always be at least one active Admin; you cannot switch off or demote yourself
+ *  - there must always be at least one active Admin; you cannot switch yourself off or remove your own Admin
  *  - users are never deleted (tickets and history point to them); switch them off instead
  */
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { engineers, ROLES, users, type Role, type User } from '../db/schema.js';
+import { ADMIN_ROLE, engineers, roleProfileRoles, roleProfiles, roles, userRoles, users, type User } from '../db/schema.js';
 import { hashPassword } from '../auth/auth.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
 
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function passwordProblem(pw: string) {
@@ -27,7 +29,7 @@ export function passwordProblem(pw: string) {
 }
 
 export async function listUsers(db: Db) {
-  return db
+  const rows = await db
     .select({
       id: users.id,
       username: users.username,
@@ -35,14 +37,24 @@ export async function listUsers(db: Db) {
       email: users.email,
       mobile: users.mobile,
       telegramChatId: users.telegramChatId,
-      role: users.role,
       isActive: users.isActive,
       lastLoginAt: users.lastLoginAt,
+      roleProfileId: users.roleProfileId,
+      roleProfileName: roleProfiles.name,
       engineerId: sql<number | null>`(select e.id::int from engineers e where e.user_id = "users"."id" and e.deleted_at is null limit 1)`,
       engineerName: sql<string | null>`(select e.engineer_name from engineers e where e.user_id = "users"."id" and e.deleted_at is null limit 1)`,
     })
     .from(users)
+    .leftJoin(roleProfiles, eq(roleProfiles.id, users.roleProfileId))
     .orderBy(sql`${users.isActive} desc`, asc(users.fullName), asc(users.username));
+  const links = rows.length
+    ? await db.select({ userId: userRoles.userId, roleId: roles.id, name: roles.name }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(inArray(userRoles.userId, rows.map((r) => r.id)))
+    : [];
+  return rows.map((r) => ({
+    ...r,
+    roleIds: links.filter((l) => l.userId === r.id).map((l) => l.roleId),
+    roles: links.filter((l) => l.userId === r.id).map((l) => l.name).sort(),
+  }));
 }
 
 export async function getUser(db: Db, id: number): Promise<User> {
@@ -51,24 +63,33 @@ export async function getUser(db: Db, id: number): Promise<User> {
   return u;
 }
 
+/** Active users who have Admin, directly or through their role profile. */
+export async function activeAdminIds(db: Db | Tx): Promise<number[]> {
+  const rows = await db.execute<{ id: number }>(sql`
+    select distinct u.id from users u
+    join roles r on r.name = ${ADMIN_ROLE} and r.is_active
+    where u.is_active and (
+      exists (select 1 from user_roles ur where ur.user_id = u.id and ur.role_id = r.id)
+      or exists (select 1 from role_profile_roles pr where pr.profile_id = u.role_profile_id and pr.role_id = r.id))`);
+  return rows.rows.map((r) => Number(r.id));
+}
+
+/** Throws if the change left no active Admin. Called inside the transaction, after the change. */
+export async function assertAdminLeft(tx: Db | Tx) {
+  if ((await activeAdminIds(tx)).length === 0) throw invalid({ roleIds: 'There must always be at least one active Admin. Give Admin to someone else first.' });
+}
+
 const inputSchema = z.object({
   fullName: z.string().default(''),
   email: z.string().default(''),
   mobile: z.string().default(''),
   telegramChatId: z.string().default(''),
-  role: z.string().default(''),
+  roleIds: z.array(z.number().int()).max(100).default([]),
+  roleProfileId: z.number().int().nullable().optional(),
   engineerId: z.union([z.number(), z.string()]).nullable().optional(),
   isActive: z.boolean().default(true),
   password: z.string().optional(),
 });
-
-async function activeAdmins(db: Db, exceptId?: number) {
-  const [r] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(users)
-    .where(and(eq(users.role, 'Admin'), eq(users.isActive, true), exceptId ? ne(users.id, exceptId) : sql`true`));
-  return r?.n ?? 0;
-}
 
 async function validate(db: Db, raw: unknown, me: User, current?: User) {
   const parsed = inputSchema.safeParse(raw ?? {});
@@ -85,7 +106,6 @@ async function validate(db: Db, raw: unknown, me: User, current?: User) {
   if (!mobile) f.mobile = 'Mobile is required (used for alerts).';
   else if (!isValidMobile(mobile)) f.mobile = 'Enter a valid 10-digit Indian mobile number.';
   if (telegramChatId && !/^-?\d{4,20}$/.test(telegramChatId)) f.telegramChatId = 'Telegram Chat ID is digits only (a group starts with -).';
-  if (!(ROLES as readonly string[]).includes(i.role)) f.role = 'Choose a role.';
 
   if (!f.email) {
     const [dup] = await db
@@ -96,17 +116,28 @@ async function validate(db: Db, raw: unknown, me: User, current?: User) {
     if (dup) f.email = `Already used by ${dup.fullName || 'another user'}.`;
   }
 
+  // Roles and role profile
+  const roleIds = [...new Set(i.roleIds)];
+  const roleProfileId = i.roleProfileId ?? null;
+  if (roleIds.length && (await db.select({ id: roles.id }).from(roles).where(inArray(roles.id, roleIds))).length !== roleIds.length) f.roleIds = 'Choose roles from the list.';
+  let profileRoleIds: number[] = [];
+  if (roleProfileId) {
+    const [p] = await db.select().from(roleProfiles).where(eq(roleProfiles.id, roleProfileId)).limit(1);
+    if (!p) f.roleProfileId = 'Choose a role profile from the list.';
+    else profileRoleIds = (await db.select({ id: roleProfileRoles.roleId }).from(roleProfileRoles).where(eq(roleProfileRoles.profileId, p.id))).map((r) => r.id);
+  }
+  if (i.isActive && !f.roleIds && !roleIds.length && !profileRoleIds.length) f.roleIds = 'Give at least one role, or a role profile.';
+
   if (!current) {
     const problem = passwordProblem(i.password ?? '');
     if (problem) f.password = problem;
   }
 
-  // Never leave the app without an active Admin, and don't lock yourself out
-  if (current) {
-    const losingAdmin = current.role === 'Admin' && current.isActive && (i.role !== 'Admin' || !i.isActive);
-    if (current.id === me.id && !i.isActive) f.isActive = 'You cannot switch off your own login.';
-    else if (current.id === me.id && i.role !== 'Admin' && current.role === 'Admin') f.role = 'You cannot remove your own Admin role. Ask another Admin.';
-    else if (losingAdmin && (await activeAdmins(db, current.id)) === 0) f.role = 'This is the last active Admin. Make someone else Admin first.';
+  if (current && current.id === me.id && !i.isActive) f.isActive = 'You cannot switch off your own login.';
+  if (current && current.id === me.id && !f.roleIds) {
+    const [admin] = await db.select({ id: roles.id }).from(roles).where(eq(roles.name, ADMIN_ROLE)).limit(1);
+    const wasAdmin = (await activeAdminIds(db)).includes(me.id);
+    if (wasAdmin && admin && !roleIds.includes(admin.id) && !profileRoleIds.includes(admin.id)) f.roleIds = 'You cannot remove your own Admin role. Ask another Admin.';
   }
 
   // Linked engineer (stored on the engineer record)
@@ -120,33 +151,36 @@ async function validate(db: Db, raw: unknown, me: User, current?: User) {
   }
 
   if (Object.keys(f).length) throw invalid(f);
-  return { values: { fullName, email, mobile, telegramChatId, role: i.role as Role, isActive: i.isActive }, engineerId, password: i.password ?? '' };
+  return { values: { fullName, email, mobile, telegramChatId, isActive: i.isActive, roleProfileId }, roleIds, engineerId, password: i.password ?? '' };
 }
 
-async function linkEngineer(tx: Parameters<Parameters<Db['transaction']>[0]>[0], userId: number, engineerId: number | null) {
+async function setLinks(tx: Tx, userId: number, roleIds: number[], engineerId: number | null) {
+  await tx.delete(userRoles).where(eq(userRoles.userId, userId));
+  if (roleIds.length) await tx.insert(userRoles).values(roleIds.map((roleId) => ({ userId, roleId })));
   await tx.update(engineers).set({ userId: null }).where(and(eq(engineers.userId, userId), engineerId ? ne(engineers.id, engineerId) : sql`true`));
   if (engineerId) await tx.update(engineers).set({ userId }).where(eq(engineers.id, engineerId));
 }
 
-const publicRow = ({ passwordHash: _p, ...rest }: User) => rest;
+const publicRow = ({ passwordHash: _p, ...rest }: User, roleIds: number[]) => ({ ...rest, roleIds });
 
 export async function createUser(db: Db, raw: unknown, me: User) {
-  const { values, engineerId, password } = await validate(db, raw, me);
+  const { values, roleIds, engineerId, password } = await validate(db, raw, me);
   const passwordHash = await hashPassword(password);
   return db.transaction(async (tx) => {
     const [u] = await tx.insert(users).values({ ...values, username: values.email, passwordHash }).returning();
-    await linkEngineer(tx, u!.id, engineerId);
-    return publicRow(u!);
+    await setLinks(tx, u!.id, roleIds, engineerId);
+    return publicRow(u!, roleIds);
   });
 }
 
 export async function updateUser(db: Db, id: number, raw: unknown, me: User) {
-  const current = await getUser(db, id);
-  const { values, engineerId } = await validate(db, raw, me, current);
+  await getUser(db, id);
+  const { values, roleIds, engineerId } = await validate(db, raw, me, await getUser(db, id));
   return db.transaction(async (tx) => {
     const [u] = await tx.update(users).set({ ...values, updatedAt: new Date() }).where(eq(users.id, id)).returning();
-    await linkEngineer(tx, id, engineerId);
-    return publicRow(u!);
+    await setLinks(tx, id, roleIds, engineerId);
+    await assertAdminLeft(tx);
+    return publicRow(u!, roleIds);
   });
 }
 

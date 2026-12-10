@@ -33,8 +33,7 @@ const timestamps = {
 };
 
 // Login users. Roles arrive with module 1.13; for now: admin or not.
-export const ROLES = ['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director'] as const;
-export type Role = (typeof ROLES)[number];
+export const ADMIN_ROLE = 'Admin';
 
 /** 1.13 User: a login. Log in with the username or the email. */
 export const users = pgTable(
@@ -47,14 +46,14 @@ export const users = pgTable(
     mobile: varchar('mobile', { length: 20 }).notNull().default(''),
     telegramChatId: varchar('telegram_chat_id', { length: 40 }).notNull().default(''),
     passwordHash: text('password_hash').notNull(),
-    role: varchar('role', { length: 30 }).$type<Role>().notNull().default('Support Agent'),
     isActive: boolean('is_active').notNull().default(true),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+    // ERPNext-style: a role profile gives the user that profile's roles
+    roleProfileId: integer('role_profile_id').references((): AnyPgColumn => roleProfiles.id, { onDelete: 'set null' }),
     ...timestamps,
   },
   (t) => [
     uniqueIndex('users_email_unique').on(sql`lower(${t.email})`).where(sql`${t.email} is not null`),
-    check('users_role_check', sql`${t.role} in ('Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director')`),
   ],
 );
 
@@ -634,6 +633,69 @@ export const attachments = pgTable(
     check('attachments_type_check', inList(t.fileType, FILE_TYPES)),
     check('attachments_size_check', sql`${t.sizeBytes} > 0`),
   ],
+);
+
+// ---- 1.13 Roles and permissions (ERPNext style) ---------------------------------
+
+/** A role, e.g. "Support Agent". Admin is a system role with every permission. */
+export const roles = pgTable(
+  'roles',
+  {
+    id: serial('id').primaryKey(),
+    name: varchar('name', { length: 60 }).notNull(),
+    description: varchar('description', { length: 300 }).notNull().default(''),
+    isSystem: boolean('is_system').notNull().default(false),
+    isActive: boolean('is_active').notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('roles_name_unique').on(sql`lower(${t.name})`)],
+);
+
+/** Roles a user has (a user can have many). */
+export const userRoles = pgTable(
+  'user_roles',
+  {
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    roleId: integer('role_id').notNull().references(() => roles.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.roleId] }), index('user_roles_role_idx').on(t.roleId)],
+);
+
+/** A named set of roles, e.g. "Business Developer" = Sales User + Support Team. */
+export const roleProfiles = pgTable(
+  'role_profiles',
+  {
+    id: serial('id').primaryKey(),
+    name: varchar('name', { length: 60 }).notNull(),
+    description: varchar('description', { length: 300 }).notNull().default(''),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('role_profiles_name_unique').on(sql`lower(${t.name})`)],
+);
+
+export const roleProfileRoles = pgTable(
+  'role_profile_roles',
+  {
+    profileId: integer('profile_id').notNull().references(() => roleProfiles.id, { onDelete: 'cascade' }),
+    roleId: integer('role_id').notNull().references(() => roles.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.profileId, t.roleId] })],
+);
+
+/** Role Permission Manager: what a role may do on a document type. */
+export const docPermissions = pgTable(
+  'doc_permissions',
+  {
+    id: serial('id').primaryKey(),
+    roleId: integer('role_id').notNull().references(() => roles.id, { onDelete: 'cascade' }),
+    doctype: varchar('doctype', { length: 40 }).notNull(),
+    actions: text('actions').array().notNull().default(sql`'{}'::text[]`),
+    // ERPNext "Only If Creator": only records the user created (tickets: or is assigned to)
+    onlyIfOwner: boolean('only_if_owner').notNull().default(false),
+    updatedBy: integer('updated_by'), // who changed it last (no link, so it survives user clean-ups)
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('doc_permissions_role_doctype_unique').on(t.roleId, t.doctype)],
 );
 
 /** One row per sync run with ERPNext: when, what changed, why it failed. */

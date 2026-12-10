@@ -35,7 +35,7 @@ export function CustomerAmc() {
       <div className="card-head">
         <h2>AMC Contracts {rows ? `(${rows.length})` : ''}</h2>
         {sites.length ? (
-          <Can perm="editMasters">
+          <Can doc="AMC Contract" action="create">
           <Link to={`${base}/new`} className="btn">
             New AMC contract
           </Link>

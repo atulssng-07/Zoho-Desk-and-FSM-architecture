@@ -9,7 +9,8 @@ import { parseArgs } from 'node:util';
 import { hashPassword } from '../auth/auth.js';
 import { loadConfig } from '../config.js';
 import { createDatabase } from '../db/client.js';
-import { ROLES, users, type Role } from '../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { roles, userRoles, users } from '../db/schema.js';
 
 const { values } = parseArgs({
   options: {
@@ -26,11 +27,7 @@ if (!/^[a-z0-9._@-]{3,80}$/.test(username)) {
   process.exit(1);
 }
 
-const role: Role | undefined = values.admin ? 'Admin' : (values.role as Role | undefined);
-if (role && !(ROLES as readonly string[]).includes(role)) {
-  console.error(`--role must be one of: ${ROLES.join(', ')}`);
-  process.exit(1);
-}
+const roleName: string | undefined = values.admin ? 'Admin' : values.role;
 
 let password = process.env.HDP_PASSWORD ?? '';
 if (!password) {
@@ -46,14 +43,21 @@ if (password.length < 10) {
 const { db, pool } = createDatabase(loadConfig().databaseUrl);
 try {
   const passwordHash = await hashPassword(password);
-  await db
-    .insert(users)
-    .values({ username, fullName: values.name ?? '', passwordHash, role: role ?? 'Support Agent', email: username.includes('@') ? username : null })
-    .onConflictDoUpdate({
-      target: users.username,
-      set: { passwordHash, fullName: values.name || undefined, role: role ?? undefined, isActive: true, updatedAt: new Date() },
-    });
-  console.log(`User "${username}" is ready.`);
+  const [role] = roleName ? await db.select().from(roles).where(eq(roles.name, roleName)).limit(1) : [];
+  if (roleName && !role) {
+    const all = await db.select({ name: roles.name }).from(roles);
+    console.error(`No role "${roleName}". Roles: ${all.map((r) => r.name).join(', ')}`);
+    process.exitCode = 1;
+  } else {
+    const [user] = await db
+      .insert(users)
+      .values({ username, fullName: values.name ?? '', passwordHash, email: username.includes('@') ? username : null })
+      .onConflictDoUpdate({ target: users.username, set: { passwordHash, fullName: values.name || undefined, isActive: true, updatedAt: new Date() } })
+      .returning();
+    if (role) await db.insert(userRoles).values({ userId: user!.id, roleId: role.id }).onConflictDoNothing();
+    const has = await db.select({ name: roles.name }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(eq(userRoles.userId, user!.id));
+    console.log(`User "${username}" is ready. Roles: ${has.map((r) => r.name).join(', ') || 'none (give a role with --role or on the Users screen)'}.`);
+  }
 } finally {
   await pool.end();
 }

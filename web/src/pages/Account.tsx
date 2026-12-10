@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api';
 import { useAuth } from '../App';
 
-const ROLE_TEXT: Record<string, string> = {
+const ROLE_TEXT: Record<string, string | undefined> = {
   Admin: 'Everything, including users and roles.',
   'Service Coordinator': 'All tickets, the call planner and the masters (sites, assets, AMC, engineers, categories, SLA).',
   Manager: 'All tickets, reports and approvals.',
@@ -50,8 +50,13 @@ export function Account() {
         </div>
       </div>
       <div className="card form" style={{ marginBottom: 16 }}>
-        <h2 className="section-title">Role: {user.role}</h2>
-        <p className="muted">{ROLE_TEXT[user.role]}</p>
+        <h2 className="section-title">My roles</h2>
+        {user.roles.map((r) => (
+          <p key={r}>
+            <b>{r}</b> {ROLE_TEXT[r] && <span className="muted">– {ROLE_TEXT[r]}</span>}
+          </p>
+        ))}
+        <p className="hint">What each role may do is set by an Admin under Roles &amp; Permissions.</p>
       </div>
       {message && (
         <div className="alert alert-success" role="status">

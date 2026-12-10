@@ -27,7 +27,7 @@ export function SlaPolicyList() {
           <Link to="/sla/calendar" className="btn btn-secondary">
             Business hours & holidays
           </Link>
-          <Can perm="editMasters">
+          <Can doc="SLA Policy" action="create">
           <Link to="/sla/new" className="btn">
             + Add policy
           </Link>

@@ -30,7 +30,7 @@ export function CustomerOverview() {
       <section className="card">
         <div className="card-head">
           <h2>Contacts ({contacts.length})</h2>
-          <Can perm="editMasters">
+          <Can doc="Contact" action="create">
           <Link to={`${base}/new`} className="btn">
             Add contact
           </Link>

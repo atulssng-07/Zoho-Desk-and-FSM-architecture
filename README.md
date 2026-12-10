@@ -17,7 +17,7 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
 | 1.5 | AMC Contract | `amc_contracts`, `amc_contract_sites` | Added and edited here |
 | 1.7 | Ticket Category | `ticket_categories` | Added and edited here (top menu → Categories) |
-| 1.13 | User and Role | `users` (+ `engineers.user_id`) | Users screen (Admin only); My account for everyone |
+| 1.13 | User and Role | `users`, `roles`, `user_roles`, `role_profiles`, `doc_permissions` | Users and Roles screens (ERPNext-style permissions); My account for everyone |
 | 1.12 | Attachment | `attachments` + files in `UPLOAD_DIR` | Added on ticket, asset, AMC and site pages |
 | 1.9 | Ticket (+ 1.11 timeline) | `tickets`, `ticket_assets`, `ticket_activities` | Logged and worked here (top menu → Tickets; also each customer's Tickets tab) |
 | 1.8 | SLA Policy | `sla_policies`, `sla_policy_rules`, `business_hours`, `holidays` | Added and edited here (top menu → SLA) |
@@ -125,22 +125,15 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - Files are served only to logged-in users, with `nosniff` and a sandbox policy.
 - A Closed or Cancelled ticket takes no new files. Only the uploader or an admin can remove a file. Ticket uploads and removals go to the timeline.
 
-**Users and roles** (top menu → Users, Admin only)
-- Fields: full name, email (the login), mobile (for alerts), Telegram Chat ID, role, linked engineer, active. Log in with the email or the old username.
-- Roles, checked on the server for every request:
-
-| Role | Can |
-|---|---|
-| Admin | Everything, including users |
-| Service Coordinator | All tickets, all moves (cancel, close, hold for material), masters, ERPNext sync |
-| Manager | Same as Service Coordinator (reports and approvals come later) |
-| Support Agent | Log tickets; see and work on own tickets (assigned to or logged by them); read masters. No cancel, close or hold for material |
-| Engineer | Only tickets assigned to them: notes, photos, In Progress / Visit Required / Resolved |
-| Director | View everything, change nothing |
-
-- New user password: at least 10 characters with a letter and a digit. Admin can reset a password; everyone can change their own under **My account** (click your name, top right).
-- There is always at least one active Admin; you cannot switch off or demote yourself. Users are never deleted, only switched off.
-- Existing logins: admins became **Admin**, others **Service Coordinator**. Add their email and mobile on the Users screen.
+**Users, roles and permissions (ERPNext style)** (top menu → Users, Roles)
+- **Roles**: add your own roles (e.g. Store Keeper). *Admin* is a system role: every permission, always; it can't be renamed, switched off or deleted. A role can be deleted only when no user or profile has it; otherwise switch it off.
+- **Role Profiles**: a named set of roles (e.g. Business Developer = Support Agent + Store Keeper). A user with the profile gets all its roles.
+- **Users**: full name, email (the login), mobile, Telegram Chat ID, role profile and/or role tick boxes (Select All / Unselect All), linked engineer, active. A user gets the roles ticked **plus** the profile's roles; with several roles the rights add up.
+- **Role Permission Manager**: pick a Document Type (or a Role) and tick, per role: Read, Create, Write, Delete, and the special actions (Ticket: Change status, Cancel, Close, Reopen; Customer / Holiday: Sync from ERPNext), plus **Only If Creator** (Ticket: logged by or assigned to the user; Attachment: added by the user). Ticks save at once and apply on the user's next click. Ticking Create/Write/Delete also ticks Read.
+- Document types: Ticket, Attachment, Customer, Contact, Site, Zone, Asset, AMC Contract, Engineer, Skill, Ticket Category, SLA Policy, Holiday (business hours and holidays), User, Role.
+- Everything is checked on the server for each request; the screens only hide buttons the user can't use. Error messages say which permission is missing and the user's roles.
+- Starting setup (same rights as before): Service Coordinator and Manager: everything except User and Role. Support Agent: Ticket with Only If Creator (no Cancel / Close), read-only masters. Engineer: own tickets, Read + Change status; read customers, contacts, sites, assets. Director: Read everywhere.
+- A login with no role can't log in. There is always at least one active Admin; you can't switch yourself off or remove your own Admin.
 - Command line: `npm run create-user -- --username nitin --name "Nitin Jain" --admin` or `--role "Support Agent"`.
 
 **Sync** (`npm run sync`)
@@ -248,7 +241,7 @@ server/src/
   sla/                   1.8 SLA Policy, business hours, holidays, SLA clock
   tickets/               1.9 Ticket and 1.11 timeline: rules, coverage, SLA, status moves
   attachments/           1.12 Attachments: type checks, storage, download
-  users/                 1.13 Users; auth/permissions.ts holds the role rules
+  users/                 1.13 Users, roles, role profiles; auth/permissions.ts = document types, actions, checks
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -328,6 +321,10 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | PUT | `/api/users/:id` | edit user, role, linked engineer (Admin) |
 | POST | `/api/users/:id/password` | set a new password (Admin) |
 | POST | `/api/auth/password` | change my own password |
+| GET · POST · PUT · DELETE | `/api/roles`, `/api/role-profiles` | roles and role profiles |
+| GET | `/api/permissions?doctype=Ticket` or `?roleId=3` | Role Permission Manager rows |
+| PUT | `/api/permissions` | save one row: `roleId`, `doctype`, `actions`, `onlyIfOwner` |
+| GET | `/api/permissions/doctypes` | document types and their actions |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |

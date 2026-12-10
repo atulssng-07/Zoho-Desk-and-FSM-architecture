@@ -114,7 +114,6 @@ export async function userOptions(db: Db) {
       username: users.username,
       fullName: users.fullName,
       isActive: users.isActive,
-      role: users.role,
       engineerId: sql<number | null>`(select e.id::int from engineers e where e.user_id = "users"."id" and e.deleted_at is null limit 1)`,
     })
     .from(users)

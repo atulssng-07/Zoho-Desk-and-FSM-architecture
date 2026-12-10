@@ -92,6 +92,20 @@
       "when": 1796878292577,
       "tag": "0012_drop_is_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796879652514,
+      "tag": "0013_roles_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796879658371,
+      "tag": "0014_drop_users_role",
+      "breakpoints": true
     }
   ]
 }
