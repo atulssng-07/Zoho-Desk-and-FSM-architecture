@@ -26,6 +26,12 @@ export const ACTION_LABELS = {
   close: 'Close',
   reopen: 'Reopen',
   sync: 'Sync from ERPNext',
+  assign: 'Schedule / assign',
+  overbook: 'Overbook engineer',
+  charges: 'Edit charges',
+  approve: 'Record customer approval',
+  billing: 'Invoice & payment',
+  complete: 'Start / complete work',
 } as const;
 export type Action = keyof typeof ACTION_LABELS;
 
@@ -33,6 +39,12 @@ export type Action = keyof typeof ACTION_LABELS;
 export const DOCTYPES = {
   Ticket: { actions: ['read', 'create', 'write', 'status', 'cancel', 'close', 'reopen'], owner: true, note: 'Own = logged by or assigned to the user. Write = edit fields, notes, feedback. Change status = the normal moves.' },
   Attachment: { actions: ['create', 'delete'], owner: true, note: 'Own = files the user added. Also needs the right to work on the record the file belongs to.' },
+  'Service Call': {
+    actions: ['read', 'create', 'write', 'assign', 'overbook', 'charges', 'approve', 'billing', 'complete', 'cancel'],
+    owner: true,
+    note: 'Own = calls the user created or coordinates, or where the user is an assigned engineer. Overbook = assign beyond Max Jobs per Day.',
+  },
+  'Rate Card': { actions: ['read', 'write'], owner: false, note: 'Standard charges and the default GST rate.' },
   Customer: { actions: ['read', 'sync'], owner: false, note: 'Customers come from ERPNext; Sync runs the ERPNext pull.' },
   Contact: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   Site: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },

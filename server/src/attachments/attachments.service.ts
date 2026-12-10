@@ -19,12 +19,13 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, count, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { amcContracts, assets, attachments, ATTACHMENT_MODULES, sites, ticketActivities, tickets, users, type AttachmentModule } from '../db/schema.js';
+import { amcContracts, assets, attachments, ATTACHMENT_MODULES, serviceCalls, sites, ticketActivities, tickets, users, type AttachmentModule } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
+import { canOnCall } from '../calls/calls.service.js';
 import { can, canOnTicket, canWorkOnTicket, level, refuse, type Access, type Doctype } from '../auth/permissions.js';
 
 type Viewer = { userId: number; access: Access };
-const PARENT: Record<AttachmentModule, Doctype> = { Ticket: 'Ticket', Asset: 'Asset', AMC: 'AMC Contract', Site: 'Site' };
+const PARENT: Record<AttachmentModule, Doctype> = { Ticket: 'Ticket', Asset: 'Asset', AMC: 'AMC Contract', Site: 'Site', Call: 'Service Call' };
 
 const MAX_PER_RECORD = 100;
 
@@ -88,6 +89,11 @@ async function findRecord(db: Db, module: AttachmentModule, refId: number): Prom
     if (!c) throw notFound('AMC contract');
     return { label: c.no };
   }
+  if (module === 'Call') {
+    const [c] = await db.select({ no: serviceCalls.callNo, status: serviceCalls.status }).from(serviceCalls).where(and(eq(serviceCalls.id, refId), isNull(serviceCalls.deletedAt))).limit(1);
+    if (!c) throw notFound('Service call');
+    return { label: c.no, closedTicket: c.status === 'Cancelled' ? 'Cancelled' : undefined };
+  }
   const [s] = await db.select({ code: sites.siteCode }).from(sites).where(and(eq(sites.id, refId), isNull(sites.deletedAt))).limit(1);
   if (!s) throw notFound('Site');
   return { label: s.code };
@@ -106,6 +112,12 @@ export async function checkAttachmentAccess(db: Db, module: AttachmentModule, re
     if (!t) throw notFound('Ticket');
     if (!canOnTicket(access, userId, t, 'read')) throw notFound('Ticket');
     if (mode !== 'see' && !canWorkOnTicket(access, userId, t)) refuse(access, 'Ticket', 'write');
+    return;
+  }
+  if (module === 'Call') {
+    const [c] = await db.select().from(serviceCalls).where(eq(serviceCalls.id, refId)).limit(1);
+    if (!c || !(await canOnCall(db, viewer, c, 'read'))) throw notFound('Service call');
+    if (mode !== 'see' && !(await canOnCall(db, viewer, c, 'write'))) refuse(access, 'Service Call', 'write');
     return;
   }
   const parent = PARENT[module];

@@ -37,6 +37,30 @@ import {
 import { CHARGE_TYPES, COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
 import { checkAttachmentAccess, getAttachment, listAttachments, parseRef, removeAttachment, saveAttachment, storedPath } from './attachments/attachments.service.js';
 import express from 'express';
+import {
+  addCallNote,
+  APPROVAL_METHODS,
+  board,
+  CALL_STATUSES,
+  CALL_TYPES,
+  changeCallStatus,
+  CHARGE_LINE_TYPES,
+  createCall,
+  getCallDetail,
+  INVOICE_STATUSES,
+  listCalls,
+  listRates,
+  MATERIAL_STATUSES,
+  PAYMENT_STATUSES,
+  recordApproval,
+  saveBilling,
+  saveCharges,
+  saveDefaultTaxRate,
+  saveRate,
+  scheduleCall,
+  suggestEngineers,
+  updateCall,
+} from './calls/calls.service.js';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
 import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
 import { createSkill, listSkills, updateSkill } from './engineers/skills.service.js';
@@ -172,6 +196,9 @@ export function apiRoutes(
     [/^\/tickets\/(find-customer|coverage)$/, 'Ticket', { GET: 'create', POST: 'create' }],
     [/^\/tickets$/, 'Ticket', { GET: 'read', POST: 'create' }],
     [/^\/tickets\/\d+/, 'Ticket', { GET: 'read' }], // record rules in the service
+    [/^\/calls$/, 'Service Call', { GET: 'read', POST: 'create' }],
+    [/^\/calls\//, 'Service Call', { GET: 'read' }], // record rules in the service
+    [/^\/rate-card/, 'Rate Card', { GET: 'read', POST: 'write', PUT: 'write' }],
     [/^\/users/, 'User', { GET: 'read', POST: 'write', PUT: 'write' }],
     [/^\/(roles|role-profiles|permissions)/, 'Role', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
   ];
@@ -310,6 +337,13 @@ export function apiRoutes(
       chargeTypes: CHARGE_TYPES,
       resolutionTypes: RESOLUTION_TYPES,
       slaStatuses: SLA_STATUSES,
+      callTypes: CALL_TYPES,
+      callStatuses: CALL_STATUSES,
+      materialStatuses: MATERIAL_STATUSES,
+      approvalMethods: APPROVAL_METHODS,
+      invoiceStatuses: INVOICE_STATUSES,
+      paymentStatuses: PAYMENT_STATUSES,
+      chargeLineTypes: CHARGE_LINE_TYPES,
       today: todayIn(config.timezone),
     });
   });
@@ -628,6 +662,83 @@ export function apiRoutes(
   api.delete('/attachments/:attachmentId', async (req, res) => {
     await removeAttachment(db, config.uploadDir, id(req, 'attachmentId', 'File'), viewer(req));
     res.status(204).end();
+  });
+
+  // Phase 2: Call Planner
+  const callListSchema = z.object({
+    q: z.string().max(100).optional(),
+    status: z.union([z.enum(CALL_STATUSES), z.literal('open'), z.literal('closed')]).optional().or(z.literal('').transform(() => undefined)),
+    callType: z.enum(CALL_TYPES).optional().or(z.literal('').transform(() => undefined)),
+    priority: z.enum(PRIORITIES).optional().or(z.literal('').transform(() => undefined)),
+    coverage: z.enum(['Warranty', 'AMC', 'Chargeable']).optional().or(z.literal('').transform(() => undefined)),
+    engineerId: optionalId,
+    zoneId: optionalId,
+    customerId: optionalId,
+    siteId: optionalId,
+    ticketId: optionalId,
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+    unscheduled: z.enum(['1', 'true']).optional().transform((v) => !!v),
+    material: z.enum(MATERIAL_STATUSES).optional().or(z.literal('').transform(() => undefined)),
+    approval: z.enum(['Not needed', 'Pending', 'Approved', 'Rejected']).optional().or(z.literal('').transform(() => undefined)),
+    sort: z.enum(['scheduled', 'created']).optional(),
+    page: z.coerce.number().int().min(1).max(100_000).default(1),
+    pageSize: z.coerce.number().int().min(10).max(500).default(25),
+  });
+  const callIdOf = (req: Request) => id(req, 'callId', 'Service call');
+
+  api.get('/calls', async (req, res) => {
+    const parsed = callListSchema.safeParse(req.query);
+    if (!parsed.success) throw badQuery(parsed.error);
+    res.json(await listCalls(db, parsed.data, config.timezone, viewer(req)));
+  });
+  api.get('/calls/board', async (req, res) => {
+    const zoneId = req.query.zoneId ? Number(req.query.zoneId) : undefined;
+    res.json(await board(db, { from: String(req.query.from ?? ''), to: String(req.query.to ?? ''), zoneId: Number.isInteger(zoneId) ? zoneId : undefined }, config.timezone, viewer(req)));
+  });
+  api.get('/calls/:callId', async (req, res) => {
+    res.json(await getCallDetail(db, callIdOf(req), ctx(req)));
+  });
+  api.get('/calls/:callId/suggest', async (req, res) => {
+    res.json(await suggestEngineers(db, callIdOf(req), String(req.query.date ?? ''), ctx(req)));
+  });
+  api.post('/calls', async (req, res) => {
+    res.status(201).json(await createCall(db, req.body, ctx(req)));
+  });
+  api.put('/calls/:callId', async (req, res) => {
+    res.json(await updateCall(db, callIdOf(req), req.body, ctx(req)));
+  });
+  api.put('/calls/:callId/schedule', async (req, res) => {
+    res.json(await scheduleCall(db, callIdOf(req), req.body, ctx(req)));
+  });
+  api.post('/calls/:callId/status', async (req, res) => {
+    res.json(await changeCallStatus(db, callIdOf(req), req.body, ctx(req)));
+  });
+  api.put('/calls/:callId/charges', async (req, res) => {
+    res.json(await saveCharges(db, callIdOf(req), req.body, ctx(req)));
+  });
+  api.post('/calls/:callId/approval', async (req, res) => {
+    res.json(await recordApproval(db, callIdOf(req), req.body, ctx(req)));
+  });
+  api.put('/calls/:callId/billing', async (req, res) => {
+    res.json(await saveBilling(db, callIdOf(req), req.body, ctx(req)));
+  });
+  api.post('/calls/:callId/activities', async (req, res) => {
+    res.status(201).json(await addCallNote(db, callIdOf(req), req.body, ctx(req)));
+  });
+
+  // Rate card
+  api.get('/rate-card', async (_req, res) => {
+    res.json(await listRates(db));
+  });
+  api.post('/rate-card', async (req, res) => {
+    res.status(201).json(await saveRate(db, req.body));
+  });
+  api.put('/rate-card/tax', async (req, res) => {
+    res.json(await saveDefaultTaxRate(db, req.body));
+  });
+  api.put('/rate-card/:rateId', async (req, res) => {
+    res.json(await saveRate(db, req.body, id(req, 'rateId', 'Rate')));
   });
 
   return api;

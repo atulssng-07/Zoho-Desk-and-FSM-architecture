@@ -33,6 +33,7 @@ import {
   sites,
   slaPolicies,
   slaPolicyRules,
+  serviceCalls,
   ticketActivities,
   ticketAssets,
   ticketCategories,
@@ -210,6 +211,11 @@ export async function getTicketDetail(db: Db, id: number, timezone: string, view
     .leftJoin(users, eq(users.id, ticketActivities.userId))
     .where(eq(ticketActivities.ticketId, id))
     .orderBy(desc(ticketActivities.createdAt), desc(ticketActivities.id));
+  const visits = await db
+    .select({ id: serviceCalls.id, callNo: serviceCalls.callNo, status: serviceCalls.status, scheduledDate: serviceCalls.scheduledDate, slotStart: serviceCalls.slotStart, callType: serviceCalls.callType })
+    .from(serviceCalls)
+    .where(and(eq(serviceCalls.ticketId, id), isNull(serviceCalls.deletedAt)))
+    .orderBy(asc(serviceCalls.id));
   const rules = await rulesFor(db, [t]);
   const rule = rules.get(`${t.slaPolicyId}:${t.priority}`);
   const cal = await loadCalendar(db, timezone);
@@ -229,6 +235,7 @@ export async function getTicketDetail(db: Db, id: number, timezone: string, view
     assetIds: affected.map((a) => a.id),
     assets: affected,
     timeline,
+    visits,
     allowedMoves: allowedMoves(t.status).filter((m) => !viewer || canOnTicket(viewer.access, viewer.userId, t, actionForMove(t.status, m))),
     canEdit: !viewer || canOnTicket(viewer.access, viewer.userId, t, 'write'),
     canWork: !viewer || canWorkOnTicket(viewer.access, viewer.userId, t),

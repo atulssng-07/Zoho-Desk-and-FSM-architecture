@@ -607,7 +607,7 @@ export const ticketActivities = pgTable(
   (t) => [index('ticket_activities_ticket_idx').on(t.ticketId, t.createdAt), check('ticket_activities_type_check', inList(t.activityType, ACTIVITY_TYPES))],
 );
 
-export const ATTACHMENT_MODULES = ['Ticket', 'Asset', 'AMC', 'Site'] as const;
+export const ATTACHMENT_MODULES = ['Ticket', 'Asset', 'AMC', 'Site', 'Call'] as const;
 export type AttachmentModule = (typeof ATTACHMENT_MODULES)[number];
 export const FILE_TYPES = ['Photo', 'Video', 'Document'] as const;
 
@@ -698,6 +698,161 @@ export const docPermissions = pgTable(
   (t) => [uniqueIndex('doc_permissions_role_doctype_unique').on(t.roleId, t.doctype)],
 );
 
+// ---- Phase 2: Call Planner ------------------------------------------------------
+
+export const CALL_TYPES = ['Complaint', 'AMC Visit', 'Warranty', 'Installation', 'Inspection', 'Preventive Maintenance'] as const;
+export const CALL_STATUSES = ['Pending Assignment', 'Scheduled', 'In Progress', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'] as const;
+export type CallStatus = (typeof CALL_STATUSES)[number];
+export const MATERIAL_STATUSES = ['Not required', 'Required', 'Pending', 'Available'] as const;
+export const APPROVAL_STATUSES = ['Not needed', 'Pending', 'Approved', 'Rejected'] as const;
+export const APPROVAL_METHODS = ['Phone', 'WhatsApp', 'Email', 'Signed document', 'In person'] as const;
+export const INVOICE_STATUSES = ['Not invoiced', 'Invoiced', 'Not billable'] as const;
+export const PAYMENT_STATUSES = ['Unpaid', 'Part paid', 'Paid', 'Not applicable'] as const;
+export const CHARGE_LINE_TYPES = ['Visit charge', 'Special service', 'Labour', 'Travel', 'Transportation', 'Material', 'Additional visit', 'Discount'] as const;
+
+/** A service call = one planned site visit. A ticket can have several (follow-ups, extra work). */
+export const serviceCalls = pgTable(
+  'service_calls',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    callNo: varchar('call_no', { length: 20 }).notNull().unique(),
+    ticketId: bigint('ticket_id', { mode: 'number' }).references(() => tickets.id, { onDelete: 'restrict' }),
+    parentCallId: bigint('parent_call_id', { mode: 'number' }).references((): AnyPgColumn => serviceCalls.id, { onDelete: 'set null' }),
+    callType: varchar('call_type', { length: 30 }).notNull(),
+    customerId: bigint('customer_id', { mode: 'number' }).notNull().references(() => customers.id, { onDelete: 'restrict' }),
+    siteId: bigint('site_id', { mode: 'number' }).notNull().references(() => sites.id, { onDelete: 'restrict' }),
+    contactId: bigint('contact_id', { mode: 'number' }).references(() => contacts.id, { onDelete: 'set null' }),
+    categoryId: bigint('category_id', { mode: 'number' }).notNull().references(() => ticketCategories.id, { onDelete: 'restrict' }),
+    subject: varchar('subject', { length: 120 }).notNull(),
+    description: text('description').notNull().default(''),
+    priority: varchar('priority', { length: 2 }).$type<Priority>().notNull(),
+    coverage: varchar('coverage', { length: 20 }).$type<Coverage>().notNull(),
+    amcId: bigint('amc_id', { mode: 'number' }).references(() => amcContracts.id, { onDelete: 'restrict' }),
+    status: varchar('status', { length: 30 }).$type<CallStatus>().notNull().default('Pending Assignment'),
+    scheduledDate: date('scheduled_date', { mode: 'string' }),
+    slotStart: varchar('slot_start', { length: 5 }), // HH:MM
+    slotEnd: varchar('slot_end', { length: 5 }),
+    estHours: numeric('est_hours', { precision: 5, scale: 2, mode: 'number' }),
+    materialStatus: varchar('material_status', { length: 20 }).notNull().default('Not required'),
+    materialNotes: text('material_notes').notNull().default(''),
+    coordinatorId: integer('coordinator_id').references(() => users.id, { onDelete: 'set null' }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    workDone: text('work_done').notNull().default(''),
+    cancelReason: text('cancel_reason').notNull().default(''),
+    // Charges (lines in service_charge_lines)
+    chargeType: varchar('charge_type', { length: 20 }).$type<ChargeType>().notNull(),
+    taxRate: numeric('tax_rate', { precision: 5, scale: 2, mode: 'number' }).notNull().default(18),
+    estimatedTotal: numeric('estimated_total', { precision: 12, scale: 2, mode: 'number' }).notNull().default(0),
+    approvalStatus: varchar('approval_status', { length: 20 }).notNull().default('Not needed'),
+    approvedAmount: numeric('approved_amount', { precision: 12, scale: 2, mode: 'number' }),
+    approvedByName: varchar('approved_by_name', { length: 140 }).notNull().default(''),
+    approvalMethod: varchar('approval_method', { length: 20 }).notNull().default(''),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    approvalNote: text('approval_note').notNull().default(''),
+    actualCharge: numeric('actual_charge', { precision: 12, scale: 2, mode: 'number' }),
+    invoiceStatus: varchar('invoice_status', { length: 20 }).notNull().default('Not invoiced'),
+    invoiceRef: varchar('invoice_ref', { length: 140 }).notNull().default(''),
+    paymentStatus: varchar('payment_status', { length: 20 }).notNull().default('Unpaid'),
+    erpnextVisitRef: varchar('erpnext_visit_ref', { length: 140 }).notNull().default(''), // Maintenance Visit (Phase 3)
+    ...audit,
+  },
+  (t) => [
+    index('service_calls_ticket_idx').on(t.ticketId),
+    index('service_calls_customer_idx').on(t.customerId),
+    index('service_calls_site_idx').on(t.siteId),
+    index('service_calls_date_idx').on(t.scheduledDate),
+    index('service_calls_status_idx').on(t.status),
+    check('service_calls_type_check', inList(t.callType, CALL_TYPES)),
+    check('service_calls_status_check', inList(t.status, CALL_STATUSES)),
+    check('service_calls_material_check', inList(t.materialStatus, MATERIAL_STATUSES)),
+    check('service_calls_approval_check', inList(t.approvalStatus, APPROVAL_STATUSES)),
+    check('service_calls_invoice_check', inList(t.invoiceStatus, INVOICE_STATUSES)),
+    check('service_calls_payment_check', inList(t.paymentStatus, PAYMENT_STATUSES)),
+    check('service_calls_coverage_check', inList(t.coverage, COVERAGES)),
+    check('service_calls_charge_type_check', inList(t.chargeType, CHARGE_TYPES)),
+    check('service_calls_priority_check', sql`${t.priority} in ('P1', 'P2', 'P3', 'P4')`),
+    check('service_calls_slot_check', sql`(${t.slotStart} is null and ${t.slotEnd} is null) or (${t.slotStart} is not null and ${t.slotEnd} is not null and ${t.slotEnd} > ${t.slotStart})`),
+    check('service_calls_tax_check', sql`${t.taxRate} between 0 and 50`),
+    check('service_calls_scheduled_check', sql`${t.status} in ('Pending Assignment', 'Cancelled') or ${t.scheduledDate} is not null`),
+  ],
+);
+
+/** Engineers on a call: one lead, any helpers. */
+export const callEngineers = pgTable(
+  'call_engineers',
+  {
+    callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'cascade' }),
+    engineerId: bigint('engineer_id', { mode: 'number' }).notNull().references(() => engineers.id, { onDelete: 'restrict' }),
+    isLead: boolean('is_lead').notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.callId, t.engineerId] }),
+    index('call_engineers_engineer_idx').on(t.engineerId),
+    uniqueIndex('call_engineers_one_lead').on(t.callId).where(sql`${t.isLead}`),
+  ],
+);
+
+/** Charge lines of a call (estimate). Discount lines reduce the total. */
+export const serviceChargeLines = pgTable(
+  'service_charge_lines',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'cascade' }),
+    lineType: varchar('line_type', { length: 20 }).notNull(),
+    description: varchar('description', { length: 200 }).notNull().default(''),
+    qty: numeric('qty', { precision: 10, scale: 2, mode: 'number' }).notNull().default(1),
+    rate: numeric('rate', { precision: 12, scale: 2, mode: 'number' }).notNull(),
+    amount: numeric('amount', { precision: 12, scale: 2, mode: 'number' }).notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [
+    index('service_charge_lines_call_idx').on(t.callId),
+    check('service_charge_lines_type_check', inList(t.lineType, CHARGE_LINE_TYPES)),
+    check('service_charge_lines_values_check', sql`${t.qty} > 0 and ${t.rate} >= 0 and ${t.amount} >= 0`),
+  ],
+);
+
+/** Rate card: standard charges the coordinator picks from (configurable, nothing hardcoded). */
+export const chargeRates = pgTable(
+  'charge_rates',
+  {
+    id: serial('id').primaryKey(),
+    lineType: varchar('line_type', { length: 20 }).notNull(),
+    name: varchar('name', { length: 100 }).notNull(),
+    unit: varchar('unit', { length: 20 }).notNull().default('per visit'),
+    rate: numeric('rate', { precision: 12, scale: 2, mode: 'number' }).notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('charge_rates_name_unique').on(sql`lower(${t.name})`),
+    check('charge_rates_type_check', inList(t.lineType, CHARGE_LINE_TYPES)),
+    check('charge_rates_rate_check', sql`${t.rate} >= 0`),
+  ],
+);
+
+/** Settings that admins can change (e.g. default GST rate). */
+export const appSettings = pgTable('app_settings', {
+  key: varchar('key', { length: 60 }).primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Timeline of a service call. */
+export const callActivities = pgTable(
+  'call_activities',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'cascade' }),
+    activityType: varchar('activity_type', { length: 20 }).notNull(),
+    message: text('message').notNull(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('call_activities_call_idx').on(t.callId, t.createdAt)],
+);
+
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
 export const syncLogs = pgTable(
   'sync_logs',
@@ -732,3 +887,4 @@ export type SlaPolicy = typeof slaPolicies.$inferSelect;
 export type SlaRule = typeof slaPolicyRules.$inferSelect;
 export type BusinessHour = typeof businessHours.$inferSelect;
 export type Ticket = typeof tickets.$inferSelect;
+export type ServiceCall = typeof serviceCalls.$inferSelect;

@@ -32,8 +32,8 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 
 export type Doctype =
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
-  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role';
-export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync';
+  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card';
+export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
 export type User = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms };
 
@@ -133,6 +133,13 @@ export type Meta = {
   chargeTypes: string[];
   resolutionTypes: string[];
   slaStatuses: string[];
+  callTypes: string[];
+  callStatuses: string[];
+  materialStatuses: string[];
+  approvalMethods: string[];
+  invoiceStatuses: string[];
+  paymentStatuses: string[];
+  chargeLineTypes: string[];
   today: string;
 };
 
@@ -403,6 +410,7 @@ export type Ticket = {
   assetIds: number[];
   assets: { id: number; assetCode: string; category: string; brand: string; modelNo: string; locationDetail: string; warrantyEnd: string | null }[];
   timeline: TimelineEntry[];
+  visits: { id: number; callNo: string; status: string; scheduledDate: string | null; slotStart: string | null; callType: string }[];
   allowedMoves: string[];
   canReopen: boolean;
   canEdit: boolean;
@@ -424,3 +432,119 @@ export const STATUS_BADGE: Record<string, string> = {
   New: 'badge badge-teal', Acknowledged: 'badge', 'In Progress': 'badge', 'Visit Required': 'badge badge-blue',
   'On Hold: Customer': 'badge badge-amber', 'On Hold: Material': 'badge badge-amber', Resolved: 'badge badge-blue', Closed: 'badge badge-grey', Cancelled: 'badge badge-grey',
 };
+
+// ---- Phase 2: Call Planner ----------------------------------------------------
+
+export type CallEngineer = { id: number; name: string; isLead: boolean };
+export type CallRow = {
+  id: number;
+  callNo: string;
+  ticketId: number | null;
+  ticketNo: string | null;
+  callType: string;
+  customerId: number;
+  customerName: string;
+  siteName: string;
+  city: string;
+  zone: string;
+  contactName: string | null;
+  contactMobile: string | null;
+  categoryName: string;
+  subject: string;
+  priority: string;
+  coverage: string;
+  chargeType: string;
+  estimatedTotal: number;
+  approvalStatus: string;
+  status: string;
+  scheduledDate: string | null;
+  slotStart: string | null;
+  slotEnd: string | null;
+  materialStatus: string;
+  completedAt: string | null;
+  createdAt: string;
+  invoiceStatus: string;
+  erpnextVisitRef: string;
+  slaStatus: SlaStatus | null;
+  engineers: CallEngineer[];
+};
+export type CallList = { items: CallRow[]; page: number; pageSize: number; total: number; pages: number };
+export type BoardData = {
+  from: string;
+  to: string;
+  engineers: { id: number; name: string; zoneId: number; zone: string; maxJobsPerDay: number; status: string; canLead: boolean }[];
+  calls: CallRow[];
+  waiting: CallRow[];
+};
+export type ChargeLine = { id?: number; lineType: string; description: string; qty: number; rate: number; amount?: number };
+export type CallDetail = {
+  id: number;
+  callNo: string;
+  ticketId: number | null;
+  callType: string;
+  customerId: number;
+  siteId: number;
+  contactId: number | null;
+  categoryId: number;
+  subject: string;
+  description: string;
+  priority: string;
+  coverage: string;
+  amcId: number | null;
+  status: string;
+  scheduledDate: string | null;
+  slotStart: string | null;
+  slotEnd: string | null;
+  estHours: number | null;
+  materialStatus: string;
+  materialNotes: string;
+  coordinatorId: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  workDone: string;
+  cancelReason: string;
+  chargeType: string;
+  taxRate: number;
+  estimatedTotal: number;
+  approvalStatus: string;
+  approvedAmount: number | null;
+  approvedByName: string;
+  approvalMethod: string;
+  approvedAt: string | null;
+  approvalNote: string;
+  actualCharge: number | null;
+  invoiceStatus: string;
+  invoiceRef: string;
+  paymentStatus: string;
+  erpnextVisitRef: string;
+  createdAt: string;
+  customer: { id: number; customerName: string; status: string } | null;
+  site: { id: number; siteCode: string; siteName: string; address: string; city: string; latitude: number | null; longitude: number | null; accessNotes: string; zone: string } | null;
+  contact: { id: number; contactName: string; mobile: string; designation: string } | null;
+  categoryName: string;
+  skillName: string | null;
+  ticket: { id: number; ticketNo: string; status: string; resolutionDueAt: string } | null;
+  coordinatorName: string | null;
+  parentCall: { id: number; callNo: string } | null;
+  followUps: { id: number; callNo: string; status: string }[];
+  engineers: CallEngineer[];
+  lines: ChargeLine[];
+  totals: { gross: number; discount: number; taxable: number; taxRate: number; tax: number; total: number };
+  timeline: TimelineEntry[];
+  allowedMoves: string[];
+  can: Record<'write' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'cancel' | 'complete', boolean>;
+};
+export type Suggestion = {
+  id: number; name: string; status: string; zone: string; designation: string; maxJobsPerDay: number; canLead: boolean;
+  skillLevel: number; sameZone: boolean; jobs: number; full: boolean; available: boolean; slots: { callNo: string; start: string | null; end: string | null }[];
+};
+export type Rate = { id: number; lineType: string; name: string; unit: string; rate: number; isActive: boolean };
+
+export const CALL_STATUS_BADGE: Record<string, string> = {
+  'Pending Assignment': 'badge badge-amber', Scheduled: 'badge badge-blue', 'In Progress': 'badge', 'Awaiting Material': 'badge badge-amber',
+  'Awaiting Approval': 'badge badge-amber', Completed: 'badge badge-grey', Cancelled: 'badge badge-grey',
+};
+export const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+export const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
+export const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' });

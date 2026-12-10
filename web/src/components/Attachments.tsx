@@ -39,13 +39,13 @@ async function upload(refModule: string, refId: number, file: File, caption: str
   }
 }
 
-export function Attachments({ refModule, refId, readOnly = false, onChange }: { refModule: 'Ticket' | 'Asset' | 'AMC' | 'Site'; refId: number; readOnly?: boolean; onChange?: () => void }) {
+export function Attachments({ refModule, refId, readOnly = false, onChange }: { refModule: 'Ticket' | 'Asset' | 'AMC' | 'Site' | 'Call'; refId: number; readOnly?: boolean; onChange?: () => void }) {
   const { user } = useAuth();
-  const parentDoc = ({ Ticket: 'Ticket', Asset: 'Asset', AMC: 'AMC Contract', Site: 'Site' } as const)[refModule];
+  const parentDoc = ({ Ticket: 'Ticket', Asset: 'Asset', AMC: 'AMC Contract', Site: 'Site', Call: 'Service Call' } as const)[refModule];
   const canAdd = useCan('Attachment', 'create');
   const canParent = useCan(parentDoc, 'write');
   const deleteLevel = user?.perms.Attachment?.delete;
-  if (!canAdd || (refModule !== 'Ticket' && !canParent)) readOnly = true;
+  if (!canAdd || (refModule !== 'Ticket' && refModule !== 'Call' && !canParent)) readOnly = true;
   const [items, setItems] = useState<Attachment[] | null>(null);
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState('');

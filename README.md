@@ -136,6 +136,32 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - A login with no role can't log in. There is always at least one active Admin; you can't switch yourself off or remove your own Admin.
 - Command line: `npm run create-user -- --username nitin --name "Nitin Jain" --admin` or `--role "Support Agent"`.
 
+## Phase 2: Call Planner
+
+**Service calls** (top menu → Call Planner). A service call is one planned site visit. A ticket can have several (first visit, follow-ups); AMC visits, installations, inspections and PM visits can be made without a ticket.
+- Number `CALL-YYMM-####`. Types: Complaint (needs an open ticket), AMC Visit, Warranty, Installation, Inspection, Preventive Maintenance.
+- **Plan a visit** on a ticket copies customer, site, contact, category, subject, priority, coverage and AMC; the ticket moves to Visit Required. Every scheduling step is written to the call timeline and the ticket timeline.
+- **Statuses**: Pending Assignment → Scheduled → In Progress → Completed, plus Awaiting Material, Awaiting Approval and Cancelled. Completed needs work-done notes (and the actual charge if chargeable); Cancel needs a reason; a Completed call can be reopened within 7 days, after that plan a follow-up visit.
+
+**Dispatch** (Schedule & Engineers tab, or drag and drop on the Dispatch Board)
+- Date (today or later), optional time slot, one lead engineer and any helpers. Only Active engineers; with helpers, the lead must have "Can lead a job".
+- **Max Jobs per Day**: a full day is refused unless the user has the *Overbook engineer* permission and gives a reason (logged).
+- Clashing time slots, holidays and non-working days are shown and must be confirmed.
+- Engineer suggestions are ranked by: available, skill level for the category's skill, same zone as the site, fewest jobs that day.
+
+**Views**: List (search + filters: status, type, priority, coverage, engineer, zone, material, approval, date range, not scheduled), Dispatch Board (engineers × week, waiting queue, drag to schedule or move), Calendar (month), Kanban (drag between statuses; moves needing details open the call).
+
+**Service charges** (Charges & Approval tab)
+- Coverage and charge type follow the ticket rules (Warranty / AMC = free; Chargeable = Visit charge or Quoted). Overriding coverage needs a reason (logged).
+- Charge lines: Visit charge, Special service, Labour, Travel, Transportation, Material, Additional visit, Discount; qty × rate; GST % per call (default from the Rate Card). Totals: charges − discount = taxable, + GST = total estimate.
+- **Rate Card** (Call Planner → Rate Card): standard rates and the default GST %, all configurable; nothing is hardcoded.
+- **Customer approval**: a chargeable call can't start (In Progress) until the customer's approval is recorded (who, how, amount; attach proof under Files). Changing an approved estimate asks for approval again.
+- **Billing** tab: estimated, approved and actual amounts; invoice status with the ERPNext Sales Invoice number; payment status. Invoice only after the call is Completed. Completing a call never creates an invoice by itself. The estimate is locked once invoiced.
+
+**Permissions** (Role Permission Manager → Service Call): Read, Create, Write, Schedule / assign, Overbook engineer, Edit charges, Record customer approval, Invoice & payment, Start / complete work, Cancel, and Only If Creator (own = created or coordinates the call, or an engineer on it). New role **Accounts Team**: reads calls and handles invoice & payment.
+
+Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
+
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
 - Only records changed since the last successful run are read (with 5 minutes overlap). `--full` re-reads everything. The first run is always full.
@@ -241,6 +267,7 @@ server/src/
   sla/                   1.8 SLA Policy, business hours, holidays, SLA clock
   tickets/               1.9 Ticket and 1.11 timeline: rules, coverage, SLA, status moves
   attachments/           1.12 Attachments: type checks, storage, download
+  calls/                 Phase 2 Call Planner: calls, dispatch, charges, approval, billing, rate card
   users/                 1.13 Users, roles, role profiles; auth/permissions.ts = document types, actions, checks
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
@@ -325,6 +352,17 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET | `/api/permissions?doctype=Ticket` or `?roleId=3` | Role Permission Manager rows |
 | PUT | `/api/permissions` | save one row: `roleId`, `doctype`, `actions`, `onlyIfOwner` |
 | GET | `/api/permissions/doctypes` | document types and their actions |
+| GET | `/api/calls` | Call Planner list (filters as on screen, `page`, `pageSize`) |
+| GET | `/api/calls/board?from=&to=&zoneId=` | Dispatch Board: engineers, calls, waiting queue |
+| GET | `/api/calls/:id` | call with engineers, charges, timeline, allowed moves |
+| GET | `/api/calls/:id/suggest?date=` | engineers ranked for the call |
+| POST · PUT | `/api/calls`, `/api/calls/:id` | create (`ticketId` or customer/site/category), edit details |
+| PUT | `/api/calls/:id/schedule` | date, slot, lead, helpers (`overbookReason`, `confirmWarnings`) |
+| POST | `/api/calls/:id/status` | move status (`workDone`, `actualCharge`, `note`) |
+| PUT | `/api/calls/:id/charges` | charge lines, GST, coverage override |
+| POST | `/api/calls/:id/approval` | customer approval (who, method, amount) |
+| PUT | `/api/calls/:id/billing` | actual charge, invoice and payment status |
+| GET · POST · PUT | `/api/rate-card`, `/api/rate-card/:id`, `/api/rate-card/tax` | rate card and default GST |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |

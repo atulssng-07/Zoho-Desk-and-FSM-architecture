@@ -1,7 +1,8 @@
 /** 1.9 Ticket page: details, SLA, status moves, feedback and the timeline (1.11). */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, ApiError, formatDate, formatDateTime, formatMoney, getMeta, PRIORITY_BADGE, SLA_BADGE, STATUS_BADGE, type Meta, type Ticket } from '../../api';
+import { api, ApiError, CALL_STATUS_BADGE, formatDate, formatDateTime, formatMoney, getMeta, PRIORITY_BADGE, shortDay, SLA_BADGE, STATUS_BADGE, type Meta, type Ticket } from '../../api';
+import { Can } from '../../App';
 
 const MOVE_LABEL: Record<string, string> = {
   Acknowledged: 'Acknowledge',
@@ -360,6 +361,37 @@ export function TicketDetail() {
             )}
           </dl>
         </div>
+      </div>
+
+      {/* Site visits (Call Planner) */}
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="section-head">
+          <h2 className="section-title">Site visits {t.visits.length > 0 && <span className="count">{t.visits.length}</span>}</h2>
+          {!['Resolved', 'Closed', 'Cancelled'].includes(t.status) && (
+            <Can doc="Service Call" action="create">
+              <Link to={`/calls/new?ticketId=${t.id}`} className="btn btn-small">
+                + Plan a visit
+              </Link>
+            </Can>
+          )}
+        </div>
+        {t.visits.length === 0 ? (
+          <p className="muted">{t.visitNeeded ? 'A site visit is needed but not planned yet.' : 'No site visit.'}</p>
+        ) : (
+          <ul className="file-list">
+            {t.visits.map((v) => (
+              <li key={v.id}>
+                <Link to={`/calls/${v.id}`} className="mono">
+                  {v.callNo}
+                </Link>{' '}
+                <span className={CALL_STATUS_BADGE[v.status] ?? 'badge'}>{v.status}</span>{' '}
+                <span className="muted small">
+                  {v.callType} · {v.scheduledDate ? `${shortDay(v.scheduledDate)}${v.slotStart ? ` ${v.slotStart}` : ''}` : 'not scheduled'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* Timeline */}

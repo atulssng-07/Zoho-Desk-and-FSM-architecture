@@ -1,8 +1,10 @@
 /* HelpDesk Pro: plain CSS, no build step. Teal accent as in the current app. */
 :root {
-    --teal: #0f6e56;
-    --teal-dark: #0b5442;
-    --teal-light: #e6f2ee;
+    /* accent (name kept from the first theme) */
+    --teal: #1d5fbf;
+    --teal-dark: #164a96;
+    --teal-light: #e8f0fb;
+    --navy: #14213d;
     --ink: #1f2933;
     --muted: #616e7c;
     --line: #d9e2ec;
@@ -31,10 +33,10 @@ a { color: var(--teal); }
     gap: 32px;
     padding: 0 24px;
     height: 56px;
-    background: var(--teal);
+    background: var(--navy);
 }
 .topbar .brand { color: #fff; font-weight: 700; font-size: 17px; text-decoration: none; }
-.topbar nav a { color: #cfe8e0; text-decoration: none; padding: 18px 4px; }
+.topbar nav a { color: #c3cde0; text-decoration: none; padding: 18px 4px; }
 .topbar nav a.active, .topbar nav a:hover { color: #fff; border-bottom: 3px solid #fff; }
 
 .container { max-width: 1180px; margin: 0 auto; padding: 24px; }
@@ -278,3 +280,57 @@ details.more summary { cursor: pointer; color: var(--teal); font-size: 14px; mar
 .tabs a { cursor: pointer; }
 
 .topbar nav a, .topbar .user, .brand { white-space: nowrap; }
+
+
+/* ---- Phase 2: Call Planner ---- */
+.planner-table td { font-size: 13.5px; }
+.num { text-align: right; white-space: nowrap; }
+.muted-row td, .muted-row th { opacity: .55; }
+.warn-row td { background: #fffaf0; }
+.call-card { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font-size: 13px; cursor: default; }
+.call-card[draggable="true"] { cursor: grab; }
+.call-card.p-P1 { border-left-color: var(--red); }
+.call-card.p-P2 { border-left-color: #c77700; }
+.call-card.p-P3 { border-left-color: var(--teal); }
+.call-card.p-P4 { border-left-color: #9aa5b1; }
+.call-card-head { display: flex; justify-content: space-between; align-items: center; }
+.call-card-subject { font-weight: 600; margin: 2px 0; }
+.board-wrap { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
+.board-queue { max-height: 80vh; overflow: auto; position: sticky; top: 12px; }
+.board-main { min-width: 0; }
+table.board { border-collapse: collapse; width: 100%; min-width: 980px; background: #fff; }
+table.board th, table.board td { border: 1px solid var(--line); vertical-align: top; }
+table.board thead th { font-size: 12px; padding: 6px; background: #f8fafc; }
+table.board thead th.today { background: var(--teal-light); color: var(--teal-dark); }
+table.board thead th.off { color: var(--muted); }
+.board-eng { text-align: left; padding: 8px; width: 150px; background: #f8fafc; font-size: 13px; }
+.board-cell { padding: 4px; min-width: 120px; height: 64px; }
+.board-cell.today { background: #f7faff; }
+.board-cell.full { background: #fff8ee; }
+.drop-over { outline: 2px dashed var(--teal); outline-offset: -3px; background: var(--teal-light) !important; }
+.month-grid { display: grid; grid-template-columns: repeat(7, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.month-head { font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #f8fafc; }
+.month-cell { min-height: 96px; padding: 4px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; }
+.month-cell.other { background: #f8fafc; }
+.month-cell.today { background: var(--teal-light); }
+.month-day { font-size: 12px; font-weight: 600; color: var(--muted); }
+.month-chip { display: block; font-size: 12px; padding: 1px 4px; margin-top: 2px; border-radius: 3px; text-decoration: none; color: var(--ink); background: #eef2f7; border-left: 3px solid var(--teal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.month-chip.p-P1 { border-left-color: var(--red); }
+.month-chip.p-P2 { border-left-color: #c77700; }
+.month-chip.done { opacity: .5; text-decoration: line-through; }
+.kanban { display: grid; grid-template-columns: repeat(6, minmax(190px, 1fr)); gap: 12px; overflow-x: auto; align-items: start; }
+.kanban-col { background: #eef2f7; border-radius: 8px; padding: 8px; min-height: 300px; }
+.kanban-head { font-weight: 600; font-size: 13px; margin-bottom: 8px; display: flex; justify-content: space-between; }
+.call-when { padding: 10px 14px; min-width: 200px; }
+.charges input[type=number], .charges input[type=text], .charges select { width: 100%; }
+.charges td.num, .charges th.num { width: 120px; }
+.charges tfoot td { padding-top: 4px; }
+.total-row td { font-weight: 700; border-top: 2px solid var(--line); }
+.approval-box { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.amounts { display: flex; flex-wrap: wrap; gap: 28px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.suggest td { vertical-align: middle; }
+@media (max-width: 900px) { .board-wrap { grid-template-columns: 1fr; } .board-queue { position: static; max-height: none; } }
+
+.child-table input[type=number], .child-table input[type=text], .form input[type=time] { border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; font: inherit; font-size: 14px; background: #fff; }
+.form input[type=time] { width: 120px; }
+.form .inline-add input[type=time] { flex: 0 0 auto; }

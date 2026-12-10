@@ -2,6 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, type Action, type Doctype, type User } from './api';
 import { RolePermissions } from './pages/RolePermissions';
+import { CallDetail } from './pages/calls/CallDetail';
+import { CallForm } from './pages/calls/CallForm';
+import { CallPlanner } from './pages/calls/CallPlanner';
+import { RateCard } from './pages/calls/RateCard';
 import { Account } from './pages/Account';
 import { UserList } from './pages/UserList';
 import { AssetForm } from './pages/AssetForm';
@@ -87,6 +91,7 @@ function Layout({ children }: { children: ReactNode }) {
           <>
             <nav>
               {user.perms.Ticket?.read && <NavLink to="/tickets">{user.perms.Ticket.read === 'own' ? 'My Tickets' : 'Tickets'}</NavLink>}
+              {user.perms['Service Call']?.read && <NavLink to="/planner">Call Planner</NavLink>}
               {user.perms.Customer?.read && (
                 <NavLink to="/customers" end={false}>
                   Customers
@@ -178,6 +183,10 @@ export function App() {
           <Route path="/account" element={page(<Account />)} />
           <Route path="/users" element={page(<UserList />)} />
           <Route path="/permissions" element={page(<RolePermissions />)} />
+          <Route path="/planner" element={page(<CallPlanner />)} />
+          <Route path="/calls/new" element={page(<CallForm />)} />
+          <Route path="/calls/:callId" element={page(<CallDetail />)} />
+          <Route path="/rate-card" element={page(<RateCard />)} />
           <Route path="/tickets" element={page(<TicketList />)} />
           <Route path="/tickets/new" element={page(<TicketForm />)} />
           <Route path="/tickets/:ticketId" element={page(<TicketDetail />)} />
