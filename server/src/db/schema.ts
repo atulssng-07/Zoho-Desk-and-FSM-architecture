@@ -593,6 +593,34 @@ export const ticketActivities = pgTable(
   (t) => [index('ticket_activities_ticket_idx').on(t.ticketId, t.createdAt), check('ticket_activities_type_check', inList(t.activityType, ACTIVITY_TYPES))],
 );
 
+export const ATTACHMENT_MODULES = ['Ticket', 'Asset', 'AMC', 'Site'] as const;
+export type AttachmentModule = (typeof ATTACHMENT_MODULES)[number];
+export const FILE_TYPES = ['Photo', 'Video', 'Document'] as const;
+
+/** 1.12 Attachment: a file kept on the server, linked to a ticket, asset, AMC or site. */
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    refModule: varchar('ref_module', { length: 10 }).$type<AttachmentModule>().notNull(),
+    refId: bigint('ref_id', { mode: 'number' }).notNull(),
+    filePath: varchar('file_path', { length: 255 }).notNull().unique(), // inside UPLOAD_DIR
+    fileName: varchar('file_name', { length: 255 }).notNull(), // original name, for download
+    fileType: varchar('file_type', { length: 10 }).$type<(typeof FILE_TYPES)[number]>().notNull(),
+    mimeType: varchar('mime_type', { length: 100 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    caption: varchar('caption', { length: 300 }).notNull().default(''),
+    uploadedBy: integer('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('attachments_ref_idx').on(t.refModule, t.refId),
+    check('attachments_module_check', inList(t.refModule, ATTACHMENT_MODULES)),
+    check('attachments_type_check', inList(t.fileType, FILE_TYPES)),
+    check('attachments_size_check', sql`${t.sizeBytes} > 0`),
+  ],
+);
+
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
 export const syncLogs = pgTable(
   'sync_logs',

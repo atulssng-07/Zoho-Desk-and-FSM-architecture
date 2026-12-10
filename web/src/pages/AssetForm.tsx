@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, formatDate, getMeta, type AmcOption, type Asset, type AssetBrief, type CustomerDetailData, type Meta } from '../api';
+import { Attachments } from '../components/Attachments';
 import { useGoWithFlash } from '../App';
 import { WarrantyBadge } from './AssetList';
 
@@ -310,6 +311,7 @@ export function AssetForm() {
           </Link>
         </div>
       </form>
+      {editing && <Attachments refModule="Asset" refId={Number(assetId)} />}
     </>
   );
 }

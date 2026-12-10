@@ -17,6 +17,7 @@ Built phase by phase from the spec **HelpDesk Pro: Phase-wise Build Spec**.
 | 1.4 | Asset (equipment at a site) | `assets` | Added and edited here |
 | 1.5 | AMC Contract | `amc_contracts`, `amc_contract_sites` | Added and edited here |
 | 1.7 | Ticket Category | `ticket_categories` | Added and edited here (top menu → Categories) |
+| 1.12 | Attachment | `attachments` + files in `UPLOAD_DIR` | Added on ticket, asset, AMC and site pages |
 | 1.9 | Ticket (+ 1.11 timeline) | `tickets`, `ticket_assets`, `ticket_activities` | Logged and worked here (top menu → Tickets; also each customer's Tickets tab) |
 | 1.8 | SLA Policy | `sla_policies`, `sla_policy_rules`, `business_hours`, `holidays` | Added and edited here (top menu → SLA) |
 | 1.6 | Engineer + Skill | `engineers`, `engineer_skills`, `skills` | Added and edited here (top menu → Engineers) |
@@ -115,6 +116,13 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - **Timeline** (1.11): ticket logged, status changes, assignments, coverage overrides, priority changes, charges, feedback, and notes / calls / WhatsApp / emails added by hand.
 - Blocked customers get a warning; tickets are still allowed.
 - Coming next: diagnostic questions (1.10), attachments (1.12), roles (1.13: who may close/cancel).
+
+**Attachments** ("Files & photos" on the ticket, asset, AMC contract and site pages)
+- Files are kept on the server in `UPLOAD_DIR` (default `uploads/`, a Docker volume in production). Back this folder up together with the database.
+- Max `MAX_UPLOAD_MB` (25 MB) each. Photos: jpg, png, webp, heic. Videos: mp4, mov, m4v, 3gp, webm, mkv. Documents: pdf, doc(x), xls(x), ppt(x), csv, txt.
+- The first bytes must match the extension (a renamed .exe is refused). File names are cleaned; files are stored under random names.
+- Files are served only to logged-in users, with `nosniff` and a sandbox policy.
+- A Closed or Cancelled ticket takes no new files. Only the uploader or an admin can remove a file. Ticket uploads and removals go to the timeline.
 
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
@@ -220,6 +228,7 @@ server/src/
   ticket-categories/     1.7 Ticket Category
   sla/                   1.8 SLA Policy, business hours, holidays, SLA clock
   tickets/               1.9 Ticket and 1.11 timeline: rules, coverage, SLA, status moves
+  attachments/           1.12 Attachments: type checks, storage, download
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
   lib/phone.ts           Indian mobile number rules
@@ -291,6 +300,10 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/tickets/:id/status` | move status (`status`, `note`, `resolutionType`, `resolutionNotes`) |
 | POST | `/api/tickets/:id/feedback` | customer feedback (`rating` 1–5, `comment`) |
 | POST | `/api/tickets/:id/activities` | add a note / call / WhatsApp / email to the timeline |
+| GET | `/api/attachments?refModule=Ticket&refId=1` | files of a record |
+| POST | `/api/attachments?refModule=…&refId=…` | upload: file as the body, `X-File-Name` and `X-Caption` headers (URL-encoded) |
+| GET | `/api/attachments/:id/file` | view / download |
+| DELETE | `/api/attachments/:id` | remove (uploader or admin) |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
@@ -298,4 +311,4 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 
 ## Next
 
-- Module 1.10 Diagnostic Questions.
+- Module 1.10 Diagnostic Questions (by the in-house developer), then 1.13 User and Role.

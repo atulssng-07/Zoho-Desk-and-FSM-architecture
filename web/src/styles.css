@@ -252,3 +252,12 @@ tr.top-row td { background: #fafbfc; }
 .customer-strip { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
 details.more { margin: 8px 0 16px; }
 details.more summary { cursor: pointer; color: var(--teal); font-size: 14px; margin-bottom: 8px; }
+
+/* 1.12 Attachments */
+.attachments .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-top: 12px; }
+.attachments figure { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.attachments figure img { width: 100%; height: 120px; object-fit: cover; display: block; }
+.attachments figcaption { padding: 6px 8px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.file-list { list-style: none; padding: 0; margin: 12px 0 0; }
+.file-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.btn.disabled { opacity: .6; pointer-events: none; }

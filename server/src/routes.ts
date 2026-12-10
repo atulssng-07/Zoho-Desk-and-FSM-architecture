@@ -31,6 +31,8 @@ import {
   updateTicket,
 } from './tickets/tickets.service.js';
 import { CHARGE_TYPES, COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
+import { getAttachment, listAttachments, parseRef, removeAttachment, saveAttachment, storedPath } from './attachments/attachments.service.js';
+import express from 'express';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
 import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
 import { createSkill, listSkills, updateSkill } from './engineers/skills.service.js';
@@ -475,6 +477,47 @@ export function apiRoutes(
 
   api.post('/tickets/:ticketId/activities', async (req, res) => {
     res.status(201).json(await addActivity(db, tid(req), req.body, ctx(req)));
+  });
+
+  // 1.12 Attachments: the file is the request body; name and caption in headers
+  api.get('/attachments', async (req, res) => {
+    const { module, refId } = parseRef(req.query.refModule, req.query.refId);
+    res.json(await listAttachments(db, module, refId));
+  });
+
+  api.post('/attachments', express.raw({ type: () => true, limit: config.maxUploadBytes }), async (req, res) => {
+    const { module, refId } = parseRef(req.query.refModule, req.query.refId);
+    const decode = (v: string | undefined) => {
+      try {
+        return decodeURIComponent(v ?? '');
+      } catch {
+        return '';
+      }
+    };
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const row = await saveAttachment(db, config.uploadDir, config.maxUploadBytes, {
+      module, refId, fileName: decode(req.get('X-File-Name')), caption: decode(req.get('X-Caption')), body, userId: req.user!.id,
+    });
+    res.status(201).json(row);
+  });
+
+  api.get('/attachments/:attachmentId/file', async (req, res) => {
+    const row = await getAttachment(db, id(req, 'attachmentId', 'File'));
+    const inline = row.fileType !== 'Document' || row.mimeType === 'application/pdf';
+    res.attachment(row.fileName);
+    res.setHeader('Content-Type', row.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    if (inline) res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(row.fileName)}`);
+    res.sendFile(storedPath(config.uploadDir, row.filePath), (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: 'The file is missing on the server.' });
+    });
+  });
+
+  api.delete('/attachments/:attachmentId', async (req, res) => {
+    await removeAttachment(db, config.uploadDir, id(req, 'attachmentId', 'File'), req.user!);
+    res.status(204).end();
   });
 
   return api;

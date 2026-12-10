@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError, formatDate, formatMoney, getMeta, type AmcDetail, type Meta, type SlaPolicyRow } from '../../api';
+import { Attachments } from '../../components/Attachments';
 import { useGoWithFlash } from '../../App';
 import { AmcStatusBadge } from './CustomerAmc';
 import { useCustomer } from './CustomerLayout';
@@ -436,6 +437,7 @@ export function AmcForm() {
           </div>
         </section>
       )}
+      {amcId && <Attachments refModule="AMC" refId={Number(amcId)} />}
     </>
   );
 }

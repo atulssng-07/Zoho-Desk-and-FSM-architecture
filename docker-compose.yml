@@ -5,6 +5,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
     ports:
       - "${APP_PORT:-8000}:3000"
     depends_on:
@@ -42,3 +45,4 @@ services:
 
 volumes:
   dbdata:
+  uploads:

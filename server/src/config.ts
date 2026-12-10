@@ -29,6 +29,8 @@ const schema = z.object({
   COOKIE_SECURE: bool(false), // true once the app is served over HTTPS
   TRUST_PROXY: bool(false), // true when behind nginx / a load balancer
   APP_TIMEZONE: z.string().default('Asia/Kolkata'),
+  UPLOAD_DIR: z.string().default('uploads'), // attachments are kept here on the server
+  MAX_UPLOAD_MB: int(25),
 
   ERPNEXT_URL: z.string().default('https://dreamzcraft.m.frappe.cloud'),
   ERPNEXT_API_KEY: z.string().default(''),
@@ -58,6 +60,8 @@ export type Config = {
   databaseUrl: string;
   sessionSecret: string;
   cookieSecure: boolean;
+  uploadDir: string;
+  maxUploadBytes: number;
   trustProxy: boolean;
   timezone: string;
   erpnext: ErpnextSettings;
@@ -85,6 +89,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: e.DATABASE_URL,
     sessionSecret: e.SESSION_SECRET || (e.NODE_ENV === 'test' ? 'test-only-session-secret-not-for-real-use' : ''),
     cookieSecure: e.COOKIE_SECURE,
+    uploadDir: e.UPLOAD_DIR,
+    maxUploadBytes: Math.max(1, Math.min(e.MAX_UPLOAD_MB, 200)) * 1024 * 1024,
     trustProxy: e.TRUST_PROXY,
     timezone: e.APP_TIMEZONE,
     erpnext: {

@@ -87,6 +87,13 @@ try {
         else {
           await tx.delete(slaPolicies).where(eq(slaPolicies.id, demoSla.id));
           console.log('Removed the Demo Standard SLA policy.');
+          // There must always be a default: hand it to the oldest active policy
+          const [hasDefault] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(and(eq(slaPolicies.isDefault, true), isNull(slaPolicies.deletedAt))).limit(1);
+          const [next] = await tx.select({ id: slaPolicies.id, name: slaPolicies.policyName }).from(slaPolicies).where(and(eq(slaPolicies.isActive, true), isNull(slaPolicies.deletedAt))).orderBy(slaPolicies.id).limit(1);
+          if (!hasDefault && next) {
+            await tx.update(slaPolicies).set({ isDefault: true }).where(eq(slaPolicies.id, next.id));
+            console.log(`"${next.name}" is now the default SLA policy.`);
+          }
         }
       }
       console.log(`Removed ${demoIds.length} demo customers with their sites, assets and AMC contracts.`);
@@ -224,7 +231,7 @@ try {
     console.log(`Added ${engineersAdded} demo engineers.`);
 
     // 1.8 A demo SLA policy (default only if there is none yet); escalations go to the first admin
-    const [anyPolicy] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(isNull(slaPolicies.deletedAt)).limit(1);
+    const [anyPolicy] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(and(eq(slaPolicies.isDefault, true), isNull(slaPolicies.deletedAt))).limit(1);
     const [admin] = await tx.select({ id: users.id }).from(users).where(eq(users.isActive, true)).orderBy(sql`${users.isAdmin} desc`, users.id).limit(1);
     const [demoSla] = await tx.select({ id: slaPolicies.id }).from(slaPolicies).where(eq(slaPolicies.policyName, 'Demo Standard')).limit(1);
     if (!demoSla && admin) {

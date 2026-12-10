@@ -69,6 +69,10 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
       res.status(err.status).json({ error: err.message, ...(err.fields ? { fields: err.fields } : {}), ...(err.data ?? {}) });
       return;
     }
+    if ((err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: `The file is larger than ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB.`, fields: { file: `The file is larger than ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB.` } });
+      return;
+    }
     if (err instanceof SyntaxError && 'body' in err) {
       res.status(400).json({ error: 'The request body is not valid JSON.' });
       return;

@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, ApiError, getMeta, getZones, type CustomerDetailData, type Meta, type Site, type Zone } from '../api';
+import { Attachments } from '../components/Attachments';
 import { useGoWithFlash } from '../App';
 
 type Form = {
@@ -324,6 +325,7 @@ export function SiteForm() {
           </Link>
         </div>
       </form>
+      {editing && <Attachments refModule="Site" refId={Number(siteId)} />}
     </>
   );
 }

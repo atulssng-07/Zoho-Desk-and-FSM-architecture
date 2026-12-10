@@ -1,12 +1,17 @@
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth/auth.js';
+import { eq } from 'drizzle-orm';
 import { loadConfig, type Config } from '../src/config.js';
 import { createDatabase } from '../src/db/client.js';
 import { contacts, customers, users } from '../src/db/schema.js';
 import type { FetchFn } from '../src/erpnext/client.js';
 import { writeContact } from '../src/customers/contacts.service.js';
 import { TEST_DATABASE_URL, assertTestDatabase } from './test-db.js';
+import os from 'node:os';
+import path from 'node:path';
+
+export const TEST_UPLOAD_DIR = path.join(os.tmpdir(), 'helpdesk-test-uploads');
 
 assertTestDatabase(TEST_DATABASE_URL);
 export const { db, pool } = createDatabase(TEST_DATABASE_URL);
@@ -15,7 +20,7 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users restart identity cascade');
+  await pool.query('truncate attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users restart identity cascade');
   await pool.query('alter sequence site_code_seq restart with 1');
   await pool.query('alter sequence asset_code_seq restart with 1');
   await pool.query(
@@ -30,6 +35,8 @@ export function testConfig(env: Record<string, string> = {}): Config {
   return loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: TEST_DATABASE_URL,
+    UPLOAD_DIR: TEST_UPLOAD_DIR,
+    MAX_UPLOAD_MB: '1',
     ERPNEXT_URL: 'https://erp.test',
     ERPNEXT_API_KEY: 'key',
     ERPNEXT_API_SECRET: 'secret',
@@ -83,13 +90,16 @@ export async function makeUser(username = 'coordinator', password = 'test-pass-1
 }
 
 /** A supertest agent that is logged in and sends the required header. */
-export async function loggedIn(app: ReturnType<typeof testApp>['app']) {
-  const user = await makeUser();
+/** Logs in; makes the 'coordinator' user unless an existing username is given. */
+export async function loggedIn(app: ReturnType<typeof testApp>['app'], existingUsername?: string) {
+  const user = existingUsername
+    ? (await db.select().from(users).where(eq(users.username, existingUsername)))[0]!
+    : await makeUser();
   const agent = request.agent(app);
   await agent
     .post('/api/auth/login')
     .set('X-Requested-With', 'HelpDeskPro')
-    .send({ username: 'coordinator', password: 'test-pass-123' })
+    .send({ username: existingUsername ?? 'coordinator', password: 'test-pass-123' })
     .expect(200);
   const h = { 'X-Requested-With': 'HelpDeskPro' };
   return {
@@ -98,6 +108,9 @@ export async function loggedIn(app: ReturnType<typeof testApp>['app']) {
     post: (url: string, body?: object) => agent.post(url).set(h).send(body ?? {}),
     put: (url: string, body?: object) => agent.put(url).set(h).send(body ?? {}),
     del: (url: string) => agent.delete(url).set(h),
+    upload: (url: string, fileName: string, body: Buffer, caption = '') =>
+      agent.post(url).set(h).set('Content-Type', 'application/octet-stream').set('X-File-Name', encodeURIComponent(fileName)).set('X-Caption', encodeURIComponent(caption)).send(body),
+    agent,
   };
 }
 
