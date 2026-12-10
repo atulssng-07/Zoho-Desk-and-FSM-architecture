@@ -3,7 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, formatDate, getMeta, type AmcOption, type Asset, type AssetBrief, type CustomerDetailData, type Meta } from '../api';
 import { Attachments } from '../components/Attachments';
-import { useGoWithFlash } from '../App';
+import { useCan, useGoWithFlash } from '../App';
+import { QuickSite } from '../components/QuickSite';
 import { WarrantyBadge } from './AssetList';
 import { withSaved } from '../options';
 
@@ -45,6 +46,12 @@ export function AssetForm() {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const canAddSite = useCan('Site', 'create');
+  // Open the new-site box straight away when the customer has no site yet
+  const [newSite, setNewSite] = useState(false);
+  useEffect(() => {
+    if (detail && !editing && detail.sites.length === 0 && canAddSite) setNewSite(true);
+  }, [detail, editing, canAddSite]);
 
   useEffect(() => {
     Promise.all([
@@ -173,10 +180,8 @@ export function AssetForm() {
         </div>
       )}
 
-      {detail && detail.sites.length === 0 && (
-        <div className="alert alert-warning" role="alert">
-          This customer has no sites yet. <Link to={`/customers/${customerId}/sites/new`}>Add a site</Link> first.
-        </div>
+      {!editing && (
+        <p className="muted small">Saved in HelpDesk Pro only. Nothing is sent to ERPNext.</p>
       )}
 
       {editing && asset && asset.children.length > 0 && (
@@ -196,20 +201,50 @@ export function AssetForm() {
       )}
 
       <form className="card form" onSubmit={submit} noValidate>
+        {newSite && (
+          <QuickSite
+            customerId={customerId!}
+            meta={meta}
+            onCancel={() => setNewSite(false)}
+            onSaved={(site) => {
+              setDetail((d) => (d ? { ...d, sites: [...d.sites, { ...site, zone: '', contactName: null, assetsCount: 0 }] } : d));
+              changeSite(String(site.id));
+              setNewSite(false);
+            }}
+          />
+        )}
         <div className="field-row">
           <div className="field">
             <label htmlFor="siteId">
               Site <span className="req">*</span>
             </label>
-            <select value={form.siteId} onChange={(e) => changeSite(e.target.value)} {...a11y('siteId')}>
-              <option value="">Choose…</option>
+            <select
+              value={newSite ? '__new' : form.siteId}
+              onChange={(e) => {
+                if (e.target.value === '__new') return setNewSite(true);
+                setNewSite(false);
+                changeSite(e.target.value);
+              }}
+              {...a11y('siteId')}
+            >
+              <option value="">{sites.length ? 'Choose…' : 'No sites yet'}</option>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.siteName} ({s.siteCode}){s.status === 'Inactive' ? ' – Inactive' : ''}
                 </option>
               ))}
+              {canAddSite && <option value="__new">+ New site…</option>}
             </select>
             {err('siteId')}
+            {detail && sites.length === 0 && !newSite && (
+              canAddSite ? (
+                <button type="button" className="link-btn add-inline" onClick={() => setNewSite(true)}>
+                  + Add the customer&apos;s first site here
+                </button>
+              ) : (
+                <p className="hint">This customer has no sites. Ask someone who can add sites.</p>
+              )
+            )}
           </div>
           <div className="field">
             <label htmlFor="category">

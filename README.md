@@ -162,6 +162,10 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Adding assets by hand
+
+Assets live only in HelpDesk Pro (nothing is sent to ERPNext). Customer → **Assets → Add asset**. If the customer has no site yet, a **New site** box opens inside the asset form (name, address, city, state, PIN; zone picked from the city); save it and carry on with the asset. **+ New site…** is also in the Site list of the form.
+
 ## Zones (Setup → Zones)
 
 - A zone has a **name**, a **state** (blank = across states, e.g. Delhi NCR) and the **cities / districts / areas** it covers.

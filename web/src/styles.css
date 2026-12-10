@@ -538,3 +538,5 @@ tr.muted td { color: var(--muted); }
 .zone-group th:nth-child(1) { width: 24%; } .zone-group th:nth-child(2) { width: 46%; }
 .zone-group th:nth-child(3), .zone-group th:nth-child(4) { width: 9%; } .zone-group th:nth-child(5) { width: 12%; }
 @media (max-width: 700px) { .zone-group table { table-layout: auto; } }
+.quick-site { border: 1px dashed var(--teal); background: var(--teal-light); border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+.quick-site .hint { margin: 4px 0 10px; }

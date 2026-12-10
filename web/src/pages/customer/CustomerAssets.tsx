@@ -54,17 +54,11 @@ export function CustomerAssets() {
     <section className="card">
       <div className="card-head">
         <h2>Assets {list ? `(${list.total})` : ''}</h2>
-        {sites.some((s) => s.status === 'Active') ? (
-          <Can doc="Asset" action="create">
+        <Can doc="Asset" action="create">
           <Link to={`${base}/assets/new${siteId ? `?siteId=${siteId}` : ''}`} className="btn">
             Add asset
           </Link>
-          </Can>
-        ) : (
-          <Link to={`${base}/sites/new`} className="btn btn-secondary">
-            Add a site first
-          </Link>
-        )}
+        </Can>
       </div>
 
       {error && (
