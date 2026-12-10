@@ -334,3 +334,38 @@ table.board thead th.off { color: var(--muted); }
 .child-table input[type=number], .child-table input[type=text], .form input[type=time] { border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; font: inherit; font-size: 14px; background: #fff; }
 .form input[type=time] { width: 120px; }
 .form .inline-add input[type=time] { flex: 0 0 auto; }
+
+/* ---- Notifications ---- */
+.bell { position: relative; }
+.bell-btn { background: none; border: 0; color: #c3cde0; cursor: pointer; padding: 6px; position: relative; display: flex; }
+.bell-btn:hover { color: #fff; }
+.bell-count { position: absolute; top: -2px; right: -4px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 700; border-radius: 9px; padding: 1px 5px; min-width: 18px; text-align: center; }
+.bell-panel { position: absolute; right: 0; top: 40px; width: 360px; max-width: 92vw; background: #fff; color: var(--ink); border-radius: 10px; box-shadow: 0 12px 32px rgba(15, 23, 42, .18); z-index: 50; overflow: hidden; }
+.bell-head, .bell-foot { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.bell-foot { border-top: 1px solid var(--line); border-bottom: 0; font-size: 13px; }
+.bell-panel ul, .notice-list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
+.notice-list { max-height: none; }
+.bell-panel li button, .notice-list li button { all: unset; display: flex; flex-direction: column; gap: 2px; width: 100%; box-sizing: border-box; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--line); }
+.bell-panel li button:hover, .notice-list li button:hover { background: #f5f7fa; }
+.bell-panel li.unread button, .notice-list li.unread button { background: var(--teal-light); }
+.bell-title { font-weight: 600; font-size: 14px; }
+.bell-body { font-size: 13px; color: var(--ink); }
+.steps { margin: 4px 0 0 18px; }
+.job-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.job-card { display: block; text-decoration: none; color: var(--ink); padding: 10px 12px; }
+.job-card:hover { box-shadow: 0 2px 8px rgba(15, 23, 42, .1); }
+
+/* ---- Phones ---- */
+@media (max-width: 760px) {
+  .topbar { gap: 8px 12px; padding: 8px 10px 0; height: auto; flex-wrap: wrap; }
+  .topbar nav { order: 3; width: 100%; display: flex; gap: 14px; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; }
+  .topbar nav a { padding: 10px 2px; }
+  .topbar .brand { font-size: 15px; }
+  .topbar .user .role-tag { display: none; }
+  .container { padding: 12px; }
+  .page-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .field-row, .field-row.three { grid-template-columns: 1fr !important; }
+  .detail-grid { grid-template-columns: 1fr; }
+  .kv { grid-template-columns: 110px 1fr; }
+  .bell-panel { position: fixed; left: 4vw; right: 4vw; top: 60px; width: auto; }
+}

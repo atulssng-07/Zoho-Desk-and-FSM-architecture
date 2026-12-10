@@ -20,7 +20,7 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users, role_profiles, roles restart identity cascade');
+  await pool.query('truncate notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, users, role_profiles, roles restart identity cascade');
   await pool.query('insert into roles select * from seed.roles; insert into doc_permissions select * from seed.doc_permissions;');
   await pool.query("select setval('roles_id_seq', (select max(id) from roles)), setval('doc_permissions_id_seq', (select max(id) from doc_permissions))");
   await pool.query('alter sequence site_code_seq restart with 1');
@@ -77,10 +77,21 @@ export function fakeErpnext() {
 
 export const noWait = async () => undefined;
 
+/** Fake push service: records what would go to phones; endpoints containing "gone" answer 410. */
+export function fakePush() {
+  const sent: { endpoint: string; payload: { title: string; body: string; link: string } }[] = [];
+  const sender = async (sub: { endpoint: string }, payload: string) => {
+    if (sub.endpoint.includes('gone')) throw Object.assign(new Error('Gone'), { statusCode: 410 });
+    sent.push({ endpoint: sub.endpoint, payload: JSON.parse(payload) });
+  };
+  return { sent, sender };
+}
+
 export function testApp(env: Record<string, string> = {}) {
   const erp = fakeErpnext();
-  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent' });
-  return { app, erp };
+  const push = fakePush();
+  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent', pushSender: push.sender });
+  return { app, erp, push };
 }
 
 export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true, role = 'Service Coordinator') {

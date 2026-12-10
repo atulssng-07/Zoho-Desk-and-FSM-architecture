@@ -57,6 +57,7 @@ import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { loadCalendar } from '../sla/sla.service.js';
 import { coverageFor, slaStatusOf } from '../tickets/tickets.service.js';
 import { slaPolicyRules } from '../db/schema.js';
+import { notify } from '../notifications/notifications.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type CallCtx = { userId: number; access?: Access; timezone: string; today: string; now?: Date };
@@ -151,6 +152,27 @@ export async function defaultTaxRate(db: Db | Tx) {
 const fmtDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const slotText = (c: { scheduledDate: string | null; slotStart: string | null; slotEnd: string | null }) =>
   c.scheduledDate ? `${fmtDate(c.scheduledDate)}${c.slotStart ? ` ${c.slotStart}–${c.slotEnd}` : ' (whole day)'}` : 'not scheduled';
+
+// ---- Notifications to the engineers on the call (and its coordinator) -----------------------
+
+/** engineerId -> login user id (engineers without a login get nothing). */
+async function engineerUsers(db: Db | Tx, engineerIds: number[]) {
+  if (!engineerIds.length) return new Map<number, number>();
+  const rows = await db.select({ id: engineers.id, userId: engineers.userId }).from(engineers).where(inArray(engineers.id, engineerIds));
+  return new Map(rows.filter((r) => r.userId).map((r) => [r.id, r.userId!]));
+}
+
+async function placeText(db: Db | Tx, c: Pick<ServiceCall, 'customerId' | 'siteId'>) {
+  const [r] = await db.select({ customer: customers.customerName, site: sites.siteName, city: sites.city }).from(sites).innerJoin(customers, eq(customers.id, sites.customerId)).where(eq(sites.id, c.siteId)).limit(1);
+  return r ? `${r.customer} – ${r.site}, ${r.city}` : '';
+}
+
+/** Notify everyone on the call (engineers with a login, plus the coordinator) except the actor. */
+async function notifyTeam(db: Db, c: ServiceCall, kind: string, title: string, body: string, actorId: number, includeCoordinator = true) {
+  const team = await db.select({ engineerId: callEngineers.engineerId }).from(callEngineers).where(eq(callEngineers.callId, c.id));
+  const users = await engineerUsers(db, team.map((t) => t.engineerId));
+  await notify(db, [...users.values(), includeCoordinator ? c.coordinatorId : null], { kind, title, body, link: `/calls/${c.id}`, refModule: 'Call', refId: c.id }, actorId);
+}
 
 // ---- List, board, detail --------------------------------------------------------------
 
@@ -564,7 +586,13 @@ export async function updateCall(db: Db, callId: number, raw: unknown, ctx: Call
   if (i.erpnextVisitRef.length > 140) f.erpnextVisitRef = 'At most 140 characters.';
   if (Object.keys(f).length) throw invalid(f);
 
-  return db.transaction(async (tx) => {
+  const changes: string[] = [];
+  if (subject !== c.subject) changes.push(`Subject: ${subject}`);
+  if (i.description.trim() !== c.description) changes.push('Job details changed');
+  if (i.priority !== c.priority) changes.push(`Priority ${c.priority} → ${i.priority}`);
+  if (i.materialStatus !== c.materialStatus || i.materialNotes.trim() !== c.materialNotes) changes.push(`Material: ${i.materialStatus}${i.materialNotes.trim() ? ` (${i.materialNotes.trim()})` : ''}`);
+  if (contactId !== c.contactId) changes.push('Contact person changed');
+  const saved = await db.transaction(async (tx) => {
     const [row] = await tx
       .update(serviceCalls)
       .set({ subject, description: i.description.trim(), contactId, priority: i.priority as Priority, estHours, materialStatus: i.materialStatus, materialNotes: i.materialNotes.trim(), coordinatorId, erpnextVisitRef: i.erpnextVisitRef.trim(), updatedBy: ctx.userId, updatedAt: new Date() })
@@ -574,6 +602,8 @@ export async function updateCall(db: Db, callId: number, raw: unknown, ctx: Call
     if (i.priority !== c.priority) await log(tx, c, 'System', `Priority ${c.priority} → ${i.priority}.`, ctx.userId);
     return row!;
   });
+  if (changes.length) await notifyTeam(db, saved, 'call.updated', `Job updated: ${c.callNo}`, changes.join('. ') + '.', ctx.userId, false);
+  return saved;
 }
 
 // ---- Scheduling and dispatch ---------------------------------------------------------------
@@ -619,12 +649,15 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
   // Clearing the schedule: back to the queue
   if (!i.scheduledDate && !intId(i.leadEngineerId)) {
     if (c.status !== 'Scheduled' && c.status !== 'Pending Assignment') throw new HttpError(409, `A call that is ${c.status} keeps its schedule.`);
-    return db.transaction(async (tx) => {
-      const [row] = await tx.update(serviceCalls).set({ scheduledDate: null, slotStart: null, slotEnd: null, status: 'Pending Assignment', updatedBy: ctx.userId, updatedAt: new Date() }).where(eq(serviceCalls.id, callId)).returning();
+    const oldUsers = await engineerUsers(db, (await engineersOf(db, [callId])).map((e) => e.engineerId));
+    const row = await db.transaction(async (tx) => {
+      const [r] = await tx.update(serviceCalls).set({ scheduledDate: null, slotStart: null, slotEnd: null, status: 'Pending Assignment', updatedBy: ctx.userId, updatedAt: new Date() }).where(eq(serviceCalls.id, callId)).returning();
       await tx.delete(callEngineers).where(eq(callEngineers.callId, callId));
       await log(tx, c, 'Scheduling', 'Schedule and engineers removed; back to Pending Assignment.', ctx.userId, true);
-      return row!;
+      return r!;
     });
+    await notify(db, [...oldUsers.values()], { kind: 'call.removed', title: `Job removed: ${c.callNo}`, body: `You are no longer on this job (${await placeText(db, c)}).`, link: `/calls/${c.id}`, refModule: 'Call', refId: c.id }, ctx.userId);
+    return row;
   }
 
   const f: Record<string, string> = {};
@@ -677,7 +710,7 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
 
   const before = slotText(c);
   const oldTeam = await engineersOf(db, [callId]);
-  return db.transaction(async (tx) => {
+  const saved = await db.transaction(async (tx) => {
     const status: CallStatus = c.status === 'Pending Assignment' ? 'Scheduled' : c.status;
     const [row] = await tx.update(serviceCalls).set({ scheduledDate: date, slotStart: start, slotEnd: end, status, updatedBy: ctx.userId, updatedAt: new Date() }).where(eq(serviceCalls.id, callId)).returning();
     await tx.delete(callEngineers).where(eq(callEngineers.callId, callId));
@@ -692,6 +725,26 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
     await log(tx, c, 'Scheduling', `${message || 'Schedule saved (no change).'}${overbookNote}${warnings.length ? ` Confirmed: ${warnings.map((w) => w.message).join(' ')}` : ''}`, ctx.userId, true);
     return row!;
   });
+
+  // Tell the engineers: new job, removed, or rescheduled
+  const after = slotText({ scheduledDate: date, slotStart: start, slotEnd: end });
+  const place = await placeText(db, c);
+  const users = await engineerUsers(db, [...new Set([...allIds, ...oldTeam.map((e) => e.engineerId)])]);
+  const oldIds = new Set(oldTeam.map((e) => e.engineerId));
+  const base = { link: `/calls/${c.id}`, refModule: 'Call', refId: c.id };
+  for (const e of team) {
+    const role = e.id === leadId ? 'lead engineer' : 'helper';
+    if (!oldIds.has(e.id)) {
+      await notify(db, [users.get(e.id)], { ...base, kind: 'call.assigned', title: `New job: ${c.callNo} (${c.priority})`, body: `${after} · ${place} · ${c.subject}. You are the ${role}.` }, ctx.userId);
+    } else if (before !== after) {
+      await notify(db, [users.get(e.id)], { ...base, kind: 'call.rescheduled', title: `Job rescheduled: ${c.callNo}`, body: `Now ${after} (was ${before}) · ${place}.` }, ctx.userId);
+    } else if ((oldTeam.find((o) => o.engineerId === e.id)?.isLead ?? false) !== (e.id === leadId)) {
+      await notify(db, [users.get(e.id)], { ...base, kind: 'call.updated', title: `Job updated: ${c.callNo}`, body: `You are now the ${role} · ${after} · ${place}.` }, ctx.userId);
+    }
+  }
+  const removed = oldTeam.filter((o) => !allIds.includes(o.engineerId)).map((o) => users.get(o.engineerId));
+  await notify(db, removed, { ...base, kind: 'call.removed', title: `Job removed: ${c.callNo}`, body: `You are no longer on this job (${place}, ${before}).` }, ctx.userId);
+  return saved;
 }
 
 /** Engineers ranked for a call on a date: skill, zone, load, leave. */
@@ -775,11 +828,16 @@ export async function changeCallStatus(db: Db, callId: number, raw: unknown, ctx
   }
   if (Object.keys(f).length) throw invalid(f);
 
-  return db.transaction(async (tx) => {
-    const [row] = await tx.update(serviceCalls).set(set).where(eq(serviceCalls.id, callId)).returning();
+  const row = await db.transaction(async (tx) => {
+    const [r] = await tx.update(serviceCalls).set(set).where(eq(serviceCalls.id, callId)).returning();
     await log(tx, c, 'Status change', note && to !== 'Completed' ? `${message} ${to === 'Cancelled' || message.startsWith('Reopened') ? 'Reason' : 'Note'}: ${note}` : message, ctx.userId, true);
-    return row!;
+    return r!;
   });
+  const [actor] = await db.select({ name: users.fullName, username: users.username }).from(users).where(eq(users.id, ctx.userId)).limit(1);
+  const who = actor ? actor.name || actor.username : 'someone';
+  if (to === 'Cancelled') await notifyTeam(db, c, 'call.cancelled', `Job cancelled: ${c.callNo}`, `${await placeText(db, c)}. Reason: ${note}`, ctx.userId);
+  else await notifyTeam(db, c, 'call.status', `${c.callNo}: ${to}`, `${message.replace(/^Status: /, '')} By ${who}.${note && to !== 'Completed' ? ` ${note}` : ''}`, ctx.userId);
+  return row;
 }
 
 // ---- Charges, approval, billing ------------------------------------------------------------------
@@ -905,6 +963,9 @@ export async function recordApproval(db: Db, callId: number, raw: unknown, ctx: 
       .returning();
     await log(tx, c, 'Approval', `Customer ${i.status.toLowerCase()} the charge${i.status === 'Approved' ? ` of ₹${r2(amount).toFixed(2)}` : ''} (${name}, ${i.method}).${i.note.trim() ? ` ${i.note.trim()}` : ''} Attach any written proof under Files.`, ctx.userId, true);
     return row!;
+  }).then(async (row) => {
+    await notifyTeam(db, row, 'call.approval', `${c.callNo}: customer ${i.status.toLowerCase()}`, i.status === 'Approved' ? `The charge is approved (${name}). Work can start.` : `The customer rejected the charge. ${i.note.trim()}`, ctx.userId);
+    return row;
   });
 }
 
@@ -949,6 +1010,7 @@ export async function addCallNote(db: Db, callId: number, raw: unknown, ctx: Cal
   if (!message) throw invalid({ message: 'Write the note.' });
   if (message.length > 5000) throw invalid({ message: 'At most 5000 characters.' });
   const [row] = await db.insert(callActivities).values({ callId, activityType: 'Note', message, userId: ctx.userId }).returning();
+  await notifyTeam(db, c, 'call.note', `Note on ${c.callNo}`, message, ctx.userId);
   return row!;
 }
 

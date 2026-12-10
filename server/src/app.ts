@@ -1,4 +1,5 @@
 import connectPgSimple from 'connect-pg-simple';
+import { configurePush, type PushSender } from './notifications/notifications.service.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import session from 'express-session';
 import { existsSync } from 'node:fs';
@@ -17,9 +18,12 @@ export type AppDeps = {
   erpnextFetch?: FetchFn; // tests pass a fake ERPNext here
   erpnextSleep?: (ms: number) => Promise<void>; // tests skip the retry wait
   webDist?: string; // built React screens
+  pushSender?: PushSender; // tests only
 };
 
-export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web' }: AppDeps) {
+export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web', pushSender }: AppDeps) {
+  // Phone notifications: real Web Push with the VAPID keys, or a fake in tests
+  configurePush(config.vapid, pushSender);
   const app = express();
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
@@ -59,7 +63,11 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
   // React screens (production build). In development, Vite serves them.
   const webDir = path.resolve(webDist);
   if (existsSync(path.join(webDir, 'index.html'))) {
-    app.use(express.static(webDir, { index: false, maxAge: '1h' }));
+    app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      next();
+    });
+    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, file) => file.endsWith('sw.js') && res.setHeader('Cache-Control', 'no-cache') }));
     app.get('/{*page}', (_req, res) => res.sendFile(path.join(webDir, 'index.html')));
   }
 

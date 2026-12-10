@@ -9,6 +9,8 @@ import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
+import { and, eq, isNull } from 'drizzle-orm';
+import { engineers } from './db/schema.js';
 import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, PRIORITIES, SITE_STATUSES } from './db/schema.js';
 import { syncHolidays } from './sla/holiday-sync.js';
 import {
@@ -61,6 +63,7 @@ import {
   suggestEngineers,
   updateCall,
 } from './calls/calls.service.js';
+import { listMine, markRead, myDevices, pushPublicKey, subscribe, unsubscribe, notify } from './notifications/notifications.service.js';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
 import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
 import { createSkill, listSkills, updateSkill } from './engineers/skills.service.js';
@@ -152,7 +155,8 @@ export function apiRoutes(
     // New session id on login, so an old cookie can never be reused
     await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
     req.session.userId = user.id;
-    res.json({ user: toPublicUser(user, access) });
+    const [eng] = await db.select({ id: engineers.id }).from(engineers).where(and(eq(engineers.userId, user.id), isNull(engineers.deletedAt))).limit(1);
+    res.json({ user: { ...toPublicUser(user, access), engineerId: eng?.id ?? null } });
   });
 
   api.post('/auth/logout', (req, res) => {
@@ -162,8 +166,9 @@ export function apiRoutes(
   // --- Everything below needs a login ------------------------------------
   api.use(requireLogin(db));
 
-  api.get('/auth/me', (req, res) => {
-    res.json({ user: toPublicUser(req.user!, req.access!) });
+  api.get('/auth/me', async (req, res) => {
+    const [eng] = await db.select({ id: engineers.id }).from(engineers).where(and(eq(engineers.userId, req.user!.id), isNull(engineers.deletedAt))).limit(1);
+    res.json({ user: { ...toPublicUser(req.user!, req.access!), engineerId: eng?.id ?? null } });
   });
 
   api.post('/auth/password', async (req, res) => {
@@ -739,6 +744,28 @@ export function apiRoutes(
   });
   api.put('/rate-card/:rateId', async (req, res) => {
     res.json(await saveRate(db, req.body, id(req, 'rateId', 'Rate')));
+  });
+
+  // Notifications: everyone sees only their own
+  api.get('/notifications', async (req, res) => {
+    res.json(await listMine(db, req.user!.id, { unreadOnly: req.query.unread === '1', limit: Number(req.query.limit) || 30 }));
+  });
+  api.post('/notifications/read', async (req, res) => {
+    res.json(await markRead(db, req.user!.id, req.body));
+  });
+  api.get('/push/devices', async (req, res) => {
+    res.json({ publicKey: pushPublicKey(), devices: await myDevices(db, req.user!.id) });
+  });
+  api.post('/push/subscribe', async (req, res) => {
+    if (!pushPublicKey()) throw new HttpError(409, 'Phone notifications are not set up on the server yet (VAPID keys missing). Ask the admin to run: npm run vapid');
+    res.json(await subscribe(db, req.user!.id, req.body));
+  });
+  api.post('/push/unsubscribe', async (req, res) => {
+    res.json(await unsubscribe(db, req.user!.id, req.body));
+  });
+  api.post('/push/test', async (req, res) => {
+    await notify(db, [req.user!.id], { kind: 'test', title: 'Test notification', body: 'HelpDesk Pro notifications are working on this device.', link: '/notifications' }, null);
+    res.json({ ok: true });
   });
 
   return api;

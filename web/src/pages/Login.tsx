@@ -1,20 +1,20 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, type User } from '../api';
-import { useAuth } from '../App';
+import { homeFor, useAuth } from '../App';
 
 export function Login() {
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from ?? '/tickets';
+  const from = (location.state as { from?: string } | null)?.from;
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to={from} replace />;
+  if (user) return <Navigate to={from ?? homeFor(user)} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -23,7 +23,7 @@ export function Login() {
     try {
       const res = await api<{ user: User }>('POST', '/auth/login', { username, password });
       setUser(res.user);
-      navigate(from, { replace: true });
+      navigate(from ?? homeFor(res.user), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not reach the server.');
     } finally {

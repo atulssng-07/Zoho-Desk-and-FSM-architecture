@@ -29,6 +29,9 @@ const schema = z.object({
   COOKIE_SECURE: bool(false), // true once the app is served over HTTPS
   TRUST_PROXY: bool(false), // true when behind nginx / a load balancer
   APP_TIMEZONE: z.string().default('Asia/Kolkata'),
+  VAPID_PUBLIC_KEY: z.string().default(''), // phone notifications: npm run vapid
+  VAPID_PRIVATE_KEY: z.string().default(''),
+  VAPID_SUBJECT: z.string().default('mailto:service@dreamzcraft.net'),
   UPLOAD_DIR: z.string().default('uploads'), // attachments are kept here on the server
   MAX_UPLOAD_MB: int(25),
 
@@ -61,6 +64,7 @@ export type Config = {
   sessionSecret: string;
   cookieSecure: boolean;
   uploadDir: string;
+  vapid: { publicKey: string; privateKey: string; subject: string };
   maxUploadBytes: number;
   trustProxy: boolean;
   timezone: string;
@@ -90,6 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionSecret: e.SESSION_SECRET || (e.NODE_ENV === 'test' ? 'test-only-session-secret-not-for-real-use' : ''),
     cookieSecure: e.COOKIE_SECURE,
     uploadDir: e.UPLOAD_DIR,
+    vapid: { publicKey: e.VAPID_PUBLIC_KEY, privateKey: e.VAPID_PRIVATE_KEY, subject: e.VAPID_SUBJECT },
     maxUploadBytes: Math.max(1, Math.min(e.MAX_UPLOAD_MB, 200)) * 1024 * 1024,
     trustProxy: e.TRUST_PROXY,
     timezone: e.APP_TIMEZONE,

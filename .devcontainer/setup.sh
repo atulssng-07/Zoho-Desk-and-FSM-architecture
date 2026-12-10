@@ -14,6 +14,13 @@ EOF
 fi
 
 npm ci
+
+# Phone notification keys (made once; existing ones are kept)
+if ! grep -q '^VAPID_PUBLIC_KEY=.\+' .env; then
+  sed -i '/^VAPID_\(PUBLIC\|PRIVATE\)_KEY=/d' .env
+  npm run --silent vapid | grep '^VAPID_' >> .env
+fi
+
 npm run build
 
 # Wait for PostgreSQL to accept connections

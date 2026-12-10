@@ -853,6 +853,47 @@ export const callActivities = pgTable(
   (t) => [index('call_activities_call_idx').on(t.callId, t.createdAt)],
 );
 
+// ---- Notifications (in-app + phone push) -------------------------------------------
+
+/** One notification for one user. Shown under the bell; also pushed to their phone. */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: varchar('kind', { length: 40 }).notNull(), // e.g. call.assigned
+    title: varchar('title', { length: 140 }).notNull(),
+    body: text('body').notNull().default(''),
+    link: varchar('link', { length: 200 }).notNull().default(''),
+    refModule: varchar('ref_module', { length: 20 }),
+    refId: bigint('ref_id', { mode: 'number' }),
+    actorId: integer('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    // Delivery log: none (no phone set up) / sent / failed
+    pushStatus: varchar('push_status', { length: 10 }).notNull().default('none'),
+    pushError: varchar('push_error', { length: 300 }).notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('notifications_user_idx').on(t.userId, t.createdAt), index('notifications_unread_idx').on(t.userId).where(sql`${t.readAt} is null`)],
+);
+
+/** A phone / browser that receives push notifications for a user. */
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull().unique(),
+    p256dh: varchar('p256dh', { length: 200 }).notNull(),
+    auth: varchar('auth', { length: 100 }).notNull(),
+    deviceLabel: varchar('device_label', { length: 200 }).notNull().default(''),
+    failedCount: integer('failed_count').notNull().default(0),
+    lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('push_subscriptions_user_idx').on(t.userId)],
+);
+
 /** One row per sync run with ERPNext: when, what changed, why it failed. */
 export const syncLogs = pgTable(
   'sync_logs',

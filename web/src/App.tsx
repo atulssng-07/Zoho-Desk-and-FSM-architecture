@@ -2,6 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, type Action, type Doctype, type User } from './api';
 import { RolePermissions } from './pages/RolePermissions';
+import { Bell } from './components/Bell';
+import { MyJobs } from './pages/MyJobs';
+import { Notifications } from './pages/Notifications';
 import { CallDetail } from './pages/calls/CallDetail';
 import { CallForm } from './pages/calls/CallForm';
 import { CallPlanner } from './pages/calls/CallPlanner';
@@ -39,6 +42,16 @@ import { SiteList } from './pages/SiteList';
 type Auth = { user: User | null; setUser: (u: User | null) => void };
 const AuthContext = createContext<Auth>({ user: null, setUser: () => undefined });
 export const useAuth = () => useContext(AuthContext);
+
+/** Where a user lands after login: engineers on My Jobs, others on Tickets / Call Planner. */
+export function homeFor(user: User | null) {
+  if (!user) return '/login';
+  if (user.engineerId) return '/my-jobs';
+  if (user.perms.Ticket?.read) return '/tickets';
+  if (user.perms['Service Call']?.read) return '/planner';
+  if (user.perms.Customer?.read) return '/customers';
+  return '/account';
+}
 
 /** Do the user's roles allow this action on this document type? (The server checks again.) */
 export const useCan = (doc: Doctype, action: Action) => !!useAuth().user?.perms[doc]?.[action];
@@ -91,7 +104,8 @@ function Layout({ children }: { children: ReactNode }) {
           <>
             <nav>
               {user.perms.Ticket?.read && <NavLink to="/tickets">{user.perms.Ticket.read === 'own' ? 'My Tickets' : 'Tickets'}</NavLink>}
-              {user.perms['Service Call']?.read && <NavLink to="/planner">Call Planner</NavLink>}
+              {user.engineerId && <NavLink to="/my-jobs">My Jobs</NavLink>}
+              {user.perms['Service Call']?.read && (user.perms['Service Call'].read === 'all' || !user.engineerId) && <NavLink to="/planner">Call Planner</NavLink>}
               {user.perms.Customer?.read && (
                 <NavLink to="/customers" end={false}>
                   Customers
@@ -106,6 +120,7 @@ function Layout({ children }: { children: ReactNode }) {
               {user.perms.Role?.read && <NavLink to="/permissions">Roles</NavLink>}
             </nav>
             <span className="spacer" />
+            <Bell />
             <div className="user">
               <Link to="/account" className="user-link" title="My account / change password">
                 {user.fullName || user.username}
@@ -184,6 +199,8 @@ export function App() {
           <Route path="/users" element={page(<UserList />)} />
           <Route path="/permissions" element={page(<RolePermissions />)} />
           <Route path="/planner" element={page(<CallPlanner />)} />
+          <Route path="/my-jobs" element={page(<MyJobs />)} />
+          <Route path="/notifications" element={page(<Notifications />)} />
           <Route path="/calls/new" element={page(<CallForm />)} />
           <Route path="/calls/:callId" element={page(<CallDetail />)} />
           <Route path="/rate-card" element={page(<RateCard />)} />
@@ -198,7 +215,7 @@ export function App() {
           <Route path="/ticket-categories" element={page(<TicketCategoryList />)} />
           <Route path="/ticket-categories/new" element={page(<TicketCategoryForm />)} />
           <Route path="/ticket-categories/:categoryId/edit" element={page(<TicketCategoryForm />)} />
-          <Route path="*" element={<Navigate to="/tickets" replace />} />
+          <Route path="*" element={<Navigate to={homeFor(user)} replace />} />
         </Routes>
       </Layout>
     </AuthContext.Provider>

@@ -9,5 +9,11 @@ if [ ! -f dist/server/src/server.js ] || [ ! -f .env ]; then
   bash .devcontainer/setup.sh
 fi
 
+# Phone notification keys, for Codespaces made before notifications existed
+if [ -f .env ] && ! grep -q '^VAPID_PUBLIC_KEY=.\+' .env; then
+  sed -i '/^VAPID_\(PUBLIC\|PRIVATE\)_KEY=/d' .env
+  npm run --silent vapid | grep '^VAPID_' >> .env
+fi
+
 echo "Starting HelpDesk Pro on port 3000. Log in with demo / demo-pass-123"
 exec node dist/server/src/server.js

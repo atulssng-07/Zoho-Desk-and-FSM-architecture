@@ -54,6 +54,7 @@ import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
 import { addSlaHours, slaMinutesBetween, type Calendar } from '../sla/clock.js';
 import { loadCalendar } from '../sla/sla.service.js';
+import { notify } from '../notifications/notifications.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Ctx = { userId: number; access?: Access; timezone: string; today: string; now?: Date };
@@ -587,7 +588,7 @@ export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
   const createdAt = ctx.now ?? new Date();
   const due = await dueTimes(db, policy.id, values.priority, createdAt, 0, ctx.timezone);
 
-  return db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(tickets)
       .values({
@@ -612,6 +613,13 @@ export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
     if (customer.status === 'Blocked') await log(tx, t.id, 'System', 'Note: this customer is Blocked in ERPNext.', ctx.userId);
     return t;
   });
+  if (created.agentId) await notifyTicketAgent(db, created, ctx.userId);
+  return created;
+}
+
+async function notifyTicketAgent(db: Db, t: Ticket, actorId: number) {
+  const [site] = await db.select({ name: sites.siteName, customer: customers.customerName }).from(sites).innerJoin(customers, eq(customers.id, sites.customerId)).where(eq(sites.id, t.siteId)).limit(1);
+  await notify(db, [t.agentId], { kind: 'ticket.assigned', title: `Ticket assigned: ${t.ticketNo} (${t.priority})`, body: `${site ? `${site.customer} – ${site.name}` : ''} · ${t.subject}`, link: `/tickets/${t.id}`, refModule: 'Ticket', refId: t.id }, actorId);
 }
 
 const CLOSED_FOR_EDIT: TicketStatus[] = ['Closed', 'Cancelled'];
@@ -628,7 +636,7 @@ export async function updateTicket(db: Db, ticketId: number, raw: unknown, ctx: 
   const recalc = policy.id !== current.slaPolicyId || values.priority !== current.priority;
   const due = recalc ? await dueTimes(db, policy.id, values.priority, current.createdAt, current.slaPausedMinutes, ctx.timezone) : null;
 
-  return db.transaction(async (tx) => {
+  const updated = await db.transaction(async (tx) => {
     const [row] = await tx
       .update(tickets)
       .set({
@@ -656,6 +664,8 @@ export async function updateTicket(db: Db, ticketId: number, raw: unknown, ctx: 
     }
     return row!;
   });
+  if (updated.agentId && updated.agentId !== current.agentId) await notifyTicketAgent(db, updated, ctx.userId);
+  return updated;
 }
 
 // ---- Status moves --------------------------------------------------------------------

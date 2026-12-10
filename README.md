@@ -162,6 +162,22 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Notifications (in the app and on the phone)
+
+- **Bell** (top bar): unread count and the latest notifications; tap one to open the job / ticket. **Notifications** page: all of them, mark read, and phone setup.
+- **Phone pop-ups** (Web Push): HelpDesk Pro can be installed on the phone like an app (PWA). Pop-ups arrive even when the app is closed.
+  - Android: open the app's https address in Chrome → ⋮ → *Install app* / *Add to Home screen* → log in → bell → *All notifications & phone setup* → **Turn on phone notifications** → *Send a test*.
+  - iPhone (iOS 16.4+): Safari → Share → *Add to Home Screen* → open HelpDesk Pro from the home screen → log in → same steps.
+  - Needs HTTPS (Codespaces is). A local office server needs an HTTPS certificate for phones.
+  - Server keys: `npm run vapid` once, copy the two lines into `.env`, restart. Codespaces makes them automatically.
+- **Who gets what** (never the person who did it):
+  - Engineers on a call (the login linked to the engineer): **New job** (with date, time, place, lead / helper), **Job rescheduled**, **Job removed**, **Job updated** (priority, material, details, contact), **Note on …**, **Job cancelled** (with reason), status changes, customer approval ("work can start").
+  - The call's coordinator: status changes made by others (e.g. the engineer starts or completes the work), notes, approval.
+  - Ticket agent: **Ticket assigned**.
+- Every notification keeps its delivery result (sent / failed / no phone). Phones that no longer exist are removed automatically.
+- **My Jobs** (engineers): today's, upcoming and still-open visits on a phone-friendly page; engineers land here after login.
+- Engineers get notifications only if their login is linked to the engineer (Users → Linked Engineer, or Engineer → App user).
+
 **Sync** (`npm run sync`)
 - Customers first, then contacts.
 - Only records changed since the last successful run are read (with 5 minutes overlap). `--full` re-reads everything. The first run is always full.
@@ -268,6 +284,7 @@ server/src/
   tickets/               1.9 Ticket and 1.11 timeline: rules, coverage, SLA, status moves
   attachments/           1.12 Attachments: type checks, storage, download
   calls/                 Phase 2 Call Planner: calls, dispatch, charges, approval, billing, rate card
+  notifications/         in-app notifications and phone push (Web Push)
   users/                 1.13 Users, roles, role profiles; auth/permissions.ts = document types, actions, checks
   erpnext/               ERPNext API client and sync
   db/schema.ts           all tables (Drizzle)
@@ -363,6 +380,10 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/calls/:id/approval` | customer approval (who, method, amount) |
 | PUT | `/api/calls/:id/billing` | actual charge, invoice and payment status |
 | GET · POST · PUT | `/api/rate-card`, `/api/rate-card/:id`, `/api/rate-card/tax` | rate card and default GST |
+| GET | `/api/notifications?unread=1&limit=30` | my notifications and unread count |
+| POST | `/api/notifications/read` | mark read: `{ ids: [...] }` or `{ all: true }` |
+| GET | `/api/push/devices` | push public key and my phones |
+| POST | `/api/push/subscribe`, `/api/push/unsubscribe`, `/api/push/test` | phone notifications on / off / test |
 | GET | `/api/meta` | states, statuses, asset categories, AMC types, today's date |
 | POST | `/api/sync/erpnext` | "Sync now" |
 | GET | `/api/sync/erpnext/latest` | last sync per entity |
