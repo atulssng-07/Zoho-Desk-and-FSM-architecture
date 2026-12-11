@@ -387,7 +387,15 @@ export function TicketDetail() {
                 <span className={CALL_STATUS_BADGE[v.status] ?? 'badge'}>{v.status}</span>{' '}
                 <span className="muted small">
                   {v.callType} · {v.scheduledDate ? `${shortDay(v.scheduledDate)}${v.slotStart ? ` ${v.slotStart}` : ''}` : 'not scheduled'}
-                </span>
+                  {v.rescheduleCount ? ` · rescheduled ${v.rescheduleCount}× (last: ${v.lastReason})` : ''}
+                </span>{' '}
+                {['Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval'].includes(v.status) && (
+                  <Can doc="Service Call" action="assign">
+                    <Link to={`/calls/${v.id}?tab=schedule`} className={`btn btn-small${v.status === 'Reschedule Required' ? '' : ' btn-secondary'}`}>
+                      📅 Reschedule
+                    </Link>
+                  </Can>
+                )}
               </li>
             ))}
           </ul>

@@ -48,7 +48,7 @@ describe('engineer notifications', () => {
     expect(mine.items[0].body).toMatch(/10:00–12:00 · Welham Boys School – Academic Block, Dehradun · Conference room AV check\. You are the lead engineer\./);
 
     const d2 = workday(2);
-    await coord.put(`/api/calls/${call.id}/schedule`, { scheduledDate: d2, slotStart: '14:00', slotEnd: '16:00', leadEngineerId: rahul.id, helperIds: [amit.id] }).expect(200);
+    await coord.put(`/api/calls/${call.id}/schedule`, { scheduledDate: d2, slotStart: '14:00', slotEnd: '16:00', leadEngineerId: rahul.id, helperIds: [amit.id], requestedBy: 'Office', reason: 'Engineer needed elsewhere' }).expect(200);
     expect((await rahulApi.get('/api/notifications')).body.items[0].title).toBe(`Job rescheduled: ${call.callNo}`);
     expect((await amitApi.get('/api/notifications')).body.items[0].body).toMatch(/You are the helper/);
 

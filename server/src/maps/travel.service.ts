@@ -113,7 +113,9 @@ export async function ensureClaim(deps: MapsDeps, callId: number, engineerId: nu
   const { db } = deps;
   const [c] = await db.select().from(serviceCalls).where(eq(serviceCalls.id, callId)).limit(1);
   if (!c) throw notFound('Service call');
-  const [existing] = await db.select().from(travelClaims).where(and(eq(travelClaims.callId, callId), eq(travelClaims.engineerId, engineerId))).limit(1);
+  // One claim per engineer per visit day (a job can take several days)
+  const visitDate = c.scheduledDate ?? todayIn(deps.config.timezone);
+  const [existing] = await db.select().from(travelClaims).where(and(eq(travelClaims.callId, callId), eq(travelClaims.engineerId, engineerId), eq(travelClaims.visitDate, visitDate))).limit(1);
   if (existing && existing.status !== 'Pending') return existing;
   if (existing) {
     if (!reached || existing.reachedAt) return existing;
@@ -129,7 +131,7 @@ export async function ensureClaim(deps: MapsDeps, callId: number, engineerId: nu
       callId,
       engineerId,
       siteId: c.siteId,
-      visitDate: c.scheduledDate ?? todayIn(deps.config.timezone),
+      visitDate,
       fromLabel: d.fromLabel,
       oneWayKm: d.oneWayKm,
       roundTripKm: roundTrip,
@@ -143,11 +145,11 @@ export async function ensureClaim(deps: MapsDeps, callId: number, engineerId: nu
     .onConflictDoNothing()
     .returning();
   if (row) return row;
-  const [again] = await db.select().from(travelClaims).where(and(eq(travelClaims.callId, callId), eq(travelClaims.engineerId, engineerId))).limit(1);
+  const [again] = await db.select().from(travelClaims).where(and(eq(travelClaims.callId, callId), eq(travelClaims.engineerId, engineerId), eq(travelClaims.visitDate, visitDate))).limit(1);
   return again!;
 }
 
-/** On Completed: a claim for every engineer on the call. Never stops the status change. */
+/** On Completed, or when work is left for another day: a claim for every engineer on that visit day. Never stops the status change. */
 export async function claimsForCompletedCall(deps: MapsDeps, callId: number) {
   const team = await deps.db.select({ engineerId: callEngineers.engineerId, reachedAt: callEngineers.reachedAt, reachedDistanceM: callEngineers.reachedDistanceM }).from(callEngineers).where(eq(callEngineers.callId, callId));
   for (const t of team) {

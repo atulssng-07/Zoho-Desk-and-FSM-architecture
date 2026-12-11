@@ -51,6 +51,10 @@ import {
   type Coverage,
   type Priority,
   type ServiceCall,
+  callReschedules,
+  callVisitDays,
+  LEAVE_REASONS,
+  RESCHEDULE_BY,
 } from '../db/schema.js';
 import { ACTION_LABELS, level, type Access, type Action } from '../auth/permissions.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
@@ -64,7 +68,7 @@ import { isOption, optionChecker } from '../options/options.service.js';
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type CallCtx = { userId: number; access?: Access; timezone: string; today: string; now?: Date };
 
-const OPEN: CallStatus[] = ['Pending Assignment', 'Scheduled', 'In Progress', 'Awaiting Material', 'Awaiting Approval'];
+const OPEN: CallStatus[] = ['Pending Assignment', 'Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval'];
 const REOPEN_DAYS = 7;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -76,6 +80,8 @@ const MOVES: Record<CallStatus, CallStatus[]> = {
   'Pending Assignment': ['Cancelled'],
   Scheduled: ['In Progress', 'Awaiting Material', 'Awaiting Approval', 'Cancelled'],
   'In Progress': ['Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  // Engineer left with work pending: back to Scheduled only through Reschedule (new date + reason)
+  'Reschedule Required': ['Cancelled'],
   'Awaiting Material': ['Scheduled', 'In Progress', 'Cancelled'],
   'Awaiting Approval': ['Scheduled', 'In Progress', 'Cancelled'],
   Completed: ['In Progress'],
@@ -231,7 +237,8 @@ function listConditions(query: CallListQuery, viewer?: { userId: number; access:
   if (query.engineerId) conds.push(sql`exists (select 1 from call_engineers ce where ce.call_id = "service_calls"."id" and ce.engineer_id = ${query.engineerId})`);
   if (query.from) conds.push(gte(serviceCalls.scheduledDate, query.from));
   if (query.to) conds.push(lte(serviceCalls.scheduledDate, query.to));
-  if (query.unscheduled) conds.push(isNull(serviceCalls.scheduledDate));
+  // Waiting for a date: never scheduled, or left with work pending
+  if (query.unscheduled) conds.push(or(isNull(serviceCalls.scheduledDate), eq(serviceCalls.status, 'Reschedule Required'))!);
   if (query.material) conds.push(eq(serviceCalls.materialStatus, query.material));
   if (query.approval) conds.push(eq(serviceCalls.approvalStatus, query.approval));
   return and(...conds);
@@ -360,6 +367,8 @@ export async function getCallDetail(db: Db, id: number, ctx: CallCtx) {
   ]);
   const team = await engineersOf(db, [c.id]);
   const lines = await db.select().from(serviceChargeLines).where(eq(serviceChargeLines.callId, id)).orderBy(asc(serviceChargeLines.sortOrder), asc(serviceChargeLines.id));
+  const reschedules = await db.select({ id: callReschedules.id, fromDate: callReschedules.fromDate, fromSlot: callReschedules.fromSlot, toDate: callReschedules.toDate, toSlot: callReschedules.toSlot, requestedBy: callReschedules.requestedBy, reason: callReschedules.reason, createdAt: callReschedules.createdAt, byName: users.fullName }).from(callReschedules).leftJoin(users, eq(users.id, callReschedules.userId)).where(eq(callReschedules.callId, id)).orderBy(asc(callReschedules.id));
+  const visitDays = await db.select().from(callVisitDays).where(eq(callVisitDays.callId, id)).orderBy(asc(callVisitDays.id));
   const followUps = await db.select({ id: serviceCalls.id, callNo: serviceCalls.callNo, status: serviceCalls.status }).from(serviceCalls).where(and(eq(serviceCalls.parentCallId, id), isNull(serviceCalls.deletedAt)));
   const timeline = await db
     .select({ id: callActivities.id, activityType: callActivities.activityType, message: callActivities.message, createdAt: callActivities.createdAt, userName: users.fullName, username: users.username })
@@ -391,6 +400,8 @@ export async function getCallDetail(db: Db, id: number, ctx: CallCtx) {
     totals: totalsOf(lines, c.taxRate),
     timeline,
     allowedMoves: allowed,
+    reschedules,
+    visitDays,
     can: {
       write: await can('write'),
       assign: await can('assign'),
@@ -623,6 +634,9 @@ const scheduleSchema = z.object({
   helperIds: z.array(z.union([z.number(), z.string()])).max(10).default([]),
   overbookReason: z.string().default(''),
   confirmWarnings: z.boolean().default(false),
+  // Needed when a visit that already had a date moves (who asked, why)
+  requestedBy: z.string().default(''),
+  reason: z.string().default(''),
 });
 
 type Warning = { kind: 'conflict' | 'holiday' | 'leave'; message: string };
@@ -685,6 +699,15 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
   if (team.length !== allIds.length) f.leadEngineerId = 'Choose engineers from the list.';
   const notActive = team.filter((e) => e.status !== 'Active');
   if (notActive.length) f.leadEngineerId = `${notActive.map((e) => `${e.engineerName} (${e.status})`).join(', ')} cannot be assigned.`;
+  // Reschedule: the date or time of a planned visit changes, or work was left pending
+  const newSlot = start ? `${start}–${end}` : '';
+  const oldSlot = c.slotStart ? `${c.slotStart}–${c.slotEnd}` : '';
+  const isReschedule = c.status === 'Reschedule Required' || (c.scheduledDate !== null && (c.scheduledDate !== date || oldSlot !== newSlot));
+  const reason = i.reason.trim();
+  if (isReschedule && !f.scheduledDate) {
+    if (!(RESCHEDULE_BY as readonly string[]).includes(i.requestedBy)) f.requestedBy = 'Who asked for the new date: Customer, Engineer or Office?';
+    if (reason.length < 5) f.reason = 'Write why the visit is rescheduled.';
+  }
   const lead = team.find((e) => e.id === leadId);
   if (lead && helperIds.length && !lead.canLead) f.leadEngineerId = `${lead.engineerName} is not set as "Can lead a job". Choose another lead.`;
   if (Object.keys(f).length) throw invalid(f);
@@ -718,7 +741,10 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
   const before = slotText(c);
   const oldTeam = await engineersOf(db, [callId]);
   const saved = await db.transaction(async (tx) => {
-    const status: CallStatus = c.status === 'Pending Assignment' ? 'Scheduled' : c.status;
+    const status: CallStatus = c.status === 'Pending Assignment' || c.status === 'Reschedule Required' ? 'Scheduled' : c.status;
+    if (isReschedule) {
+      await tx.insert(callReschedules).values({ callId, fromDate: c.scheduledDate, fromSlot: oldSlot, toDate: date, toSlot: newSlot, requestedBy: i.requestedBy, reason, userId: ctx.userId });
+    }
     const [row] = await tx.update(serviceCalls).set({ scheduledDate: date, slotStart: start, slotEnd: end, status, updatedBy: ctx.userId, updatedAt: new Date() }).where(eq(serviceCalls.id, callId)).returning();
     await tx.delete(callEngineers).where(eq(callEngineers.callId, callId));
     await tx.insert(callEngineers).values(allIds.map((engineerId) => ({ callId, engineerId, isLead: engineerId === leadId })));
@@ -728,7 +754,7 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
     const teamChanged = oldTeam.map((e) => e.engineerId).sort().join() !== [...allIds].sort().join() || oldTeam.find((e) => e.isLead)?.engineerId !== leadId;
     const message = !wasPlanned
       ? `Scheduled for ${after}, ${names}.`
-      : `${before !== after ? `Rescheduled from ${before} to ${after}. ` : ''}${teamChanged ? `Engineers: ${names}.` : ''}`.trim();
+      : `${isReschedule ? `Rescheduled from ${before} to ${after} (asked by ${i.requestedBy}: ${reason}). ` : ''}${teamChanged ? `Engineers: ${names}.` : ''}`.trim();
     await log(tx, c, 'Scheduling', `${message || 'Schedule saved (no change).'}${overbookNote}${warnings.length ? ` Confirmed: ${warnings.map((w) => w.message).join(' ')}` : ''}`, ctx.userId, true);
     return row!;
   });
@@ -743,8 +769,8 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
     const role = e.id === leadId ? 'lead engineer' : 'helper';
     if (!oldIds.has(e.id)) {
       await notify(db, [users.get(e.id)], { ...base, kind: 'call.assigned', title: `New job: ${c.callNo} (${c.priority})`, body: `${after} · ${place} · ${c.subject}. You are the ${role}.` }, ctx.userId);
-    } else if (before !== after) {
-      await notify(db, [users.get(e.id)], { ...base, kind: 'call.rescheduled', title: `Job rescheduled: ${c.callNo}`, body: `Now ${after} (was ${before}) · ${place}.` }, ctx.userId);
+    } else if (before !== after || isReschedule) {
+      await notify(db, [users.get(e.id)], { ...base, kind: 'call.rescheduled', title: `Job rescheduled: ${c.callNo}`, body: `Now ${after}${before !== after ? ` (was ${before})` : ''} · ${place}.${reason ? ` Reason: ${reason}` : ''}` }, ctx.userId);
     } else if ((oldTeam.find((o) => o.engineerId === e.id)?.isLead ?? false) !== (e.id === leadId)) {
       await notify(db, [users.get(e.id)], { ...base, kind: 'call.updated', title: `Job updated: ${c.callNo}`, body: `You are now the ${role} · ${after} · ${place}.` }, ctx.userId);
     }
@@ -752,6 +778,80 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
   const removed = oldTeam.filter((o) => !allIds.includes(o.engineerId)).map((o) => users.get(o.engineerId));
   await notify(db, removed, { ...base, kind: 'call.removed', title: `Job removed: ${c.callNo}`, body: `You are no longer on this job (${place}, ${before}).` }, ctx.userId);
   return saved;
+}
+
+// ---- Leave for today (work pending) ----------------------------------------------------
+
+const leaveSchema = z.object({
+  workDone: z.string().default(''),
+  pendingWork: z.string().default(''),
+  reason: z.string().default(''),
+  note: z.string().default(''),
+});
+
+/**
+ * The visit could not be finished today: the engineer (or coordinator) records what
+ * was done and what is pending. The call waits in "Reschedule Required" until the
+ * coordinator gives a new date. The day is kept in the visit log; travel claims stay.
+ */
+export async function leaveCall(db: Db, callId: number, raw: unknown, ctx: CallCtx) {
+  const c = await getCall(db, callId);
+  await guard(db, ctx, c, 'complete');
+  const parsed = leaveSchema.safeParse(raw ?? {});
+  if (!parsed.success) throw invalid({ form: 'The form data is not valid.' });
+  const i = parsed.data;
+  const team = await db
+    .select({ engineerId: callEngineers.engineerId, name: engineers.engineerName, reachedAt: callEngineers.reachedAt, userId: engineers.userId })
+    .from(callEngineers)
+    .innerJoin(engineers, eq(engineers.id, callEngineers.engineerId))
+    .where(eq(callEngineers.callId, callId))
+    .orderBy(desc(callEngineers.isLead), asc(engineers.engineerName));
+  const reached = team.filter((t) => t.reachedAt);
+  if (!(c.status === 'In Progress' || (c.status === 'Scheduled' && reached.length))) {
+    throw new HttpError(409, c.status === 'Scheduled' ? 'Press "Reached site" or start the work first. To move a visit that has not started, use Reschedule.' : `A ${c.status} call cannot be left for another day.`);
+  }
+  const f: Record<string, string> = {};
+  if (!(LEAVE_REASONS as readonly string[]).includes(i.reason)) f.reason = 'Why is the work not finished today?';
+  if (i.pendingWork.trim().length < 5) f.pendingWork = 'Write what is still to be done.';
+  if (c.status === 'In Progress' && i.workDone.trim().length < 5) f.workDone = 'Write what was done today.';
+  if (i.workDone.length > 4000 || i.pendingWork.length > 4000 || i.note.length > 2000) f.form = 'Text is too long.';
+  if (Object.keys(f).length) throw invalid(f);
+
+  const firstReach = reached.map((t) => t.reachedAt!.getTime()).sort()[0];
+  const row = await db.transaction(async (tx) => {
+    await tx.insert(callVisitDays).values({
+      callId,
+      visitDate: c.scheduledDate ?? ctx.today,
+      engineerNames: team.map((t) => t.name).join(', '),
+      reachedAt: firstReach ? new Date(firstReach) : null,
+      workDone: i.workDone.trim(),
+      pendingWork: i.pendingWork.trim(),
+      reason: i.reason,
+      note: i.note.trim(),
+      userId: ctx.userId,
+    });
+    const [r] = await tx.update(serviceCalls).set({ status: 'Reschedule Required', updatedBy: ctx.userId, updatedAt: new Date() }).where(eq(serviceCalls.id, callId)).returning();
+    // Next visit starts a new trip
+    await tx.update(callEngineers).set({ onTheWayAt: null, reachedAt: null, reachedDistanceM: null }).where(eq(callEngineers.callId, callId));
+    await log(
+      tx,
+      c,
+      'Status change',
+      `Left for today, work pending (${i.reason}). Done: ${i.workDone.trim() || '—'}. Pending: ${i.pendingWork.trim()}.${i.note.trim() ? ` Note: ${i.note.trim()}` : ''} Needs a new date.`,
+      ctx.userId,
+      true,
+    );
+    return r!;
+  });
+  await notify(db, [c.coordinatorId, c.createdBy], {
+    kind: 'call.reschedule',
+    title: `Reschedule needed: ${c.callNo}`,
+    body: `${await placeText(db, c)} · ${i.reason}. Pending: ${i.pendingWork.trim().slice(0, 140)}`,
+    link: `/calls/${c.id}`,
+    refModule: 'Call',
+    refId: c.id,
+  }, ctx.userId);
+  return row;
 }
 
 /** Engineers ranked for a call on a date: skill, zone, load, leave. */

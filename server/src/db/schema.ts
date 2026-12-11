@@ -711,7 +711,9 @@ export const docPermissions = pgTable(
 // ---- Phase 2: Call Planner ------------------------------------------------------
 
 export const CALL_TYPES = ['Complaint', 'AMC Visit', 'Warranty', 'Installation', 'Inspection', 'Preventive Maintenance'] as const;
-export const CALL_STATUSES = ['Pending Assignment', 'Scheduled', 'In Progress', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'] as const;
+export const CALL_STATUSES = ['Pending Assignment', 'Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'] as const;
+export const RESCHEDULE_BY = ['Customer', 'Engineer', 'Office'] as const;
+export const LEAVE_REASONS = ['More time needed', 'Customer not available', 'Material needed', 'Site not ready', 'Other'] as const;
 export type CallStatus = (typeof CALL_STATUSES)[number];
 export const MATERIAL_STATUSES = ['Not required', 'Required', 'Pending', 'Available'] as const;
 export const APPROVAL_STATUSES = ['Not needed', 'Pending', 'Approved', 'Rejected'] as const;
@@ -874,6 +876,43 @@ export const appSettings = pgTable('app_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Every date change of a visit after it was first scheduled: who asked and why. */
+export const callReschedules = pgTable(
+  'call_reschedules',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'cascade' }),
+    fromDate: date('from_date', { mode: 'string' }),
+    fromSlot: varchar('from_slot', { length: 20 }).notNull().default(''),
+    toDate: date('to_date', { mode: 'string' }).notNull(),
+    toSlot: varchar('to_slot', { length: 20 }).notNull().default(''),
+    requestedBy: varchar('requested_by', { length: 10 }).notNull(), // Customer | Engineer | Office
+    reason: text('reason').notNull(),
+    userId: integer('user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('call_reschedules_call_idx').on(t.callId), check('call_reschedules_by_check', inList(t.requestedBy, RESCHEDULE_BY))],
+);
+
+/** One row per day an engineer team worked on a call and left with work pending (or finished). */
+export const callVisitDays = pgTable(
+  'call_visit_days',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'cascade' }),
+    visitDate: date('visit_date', { mode: 'string' }).notNull(),
+    engineerNames: text('engineer_names').notNull().default(''),
+    reachedAt: timestamp('reached_at', { withTimezone: true }),
+    leftAt: timestamp('left_at', { withTimezone: true }).notNull().defaultNow(),
+    workDone: text('work_done').notNull().default(''),
+    pendingWork: text('pending_work').notNull().default(''),
+    reason: varchar('reason', { length: 30 }).notNull().default(''),
+    note: text('note').notNull().default(''),
+    userId: integer('user_id'),
+  },
+  (t) => [index('call_visit_days_call_idx').on(t.callId)],
+);
+
 // ---- Maps, tracking, travel allowance -------------------------------------------
 
 /** One-time link the customer opens to send the site's location. */
@@ -965,7 +1004,8 @@ export const travelClaims = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('travel_claims_call_engineer_unique').on(t.callId, t.engineerId),
+    // One claim per engineer per visit day (a job can take several days)
+    uniqueIndex('travel_claims_call_engineer_day_unique').on(t.callId, t.engineerId, t.visitDate),
     index('travel_claims_engineer_date_idx').on(t.engineerId, t.visitDate),
     index('travel_claims_date_idx').on(t.visitDate),
     check('travel_claims_status_check', inList(t.status, TRAVEL_STATUSES)),

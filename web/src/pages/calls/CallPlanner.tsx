@@ -301,8 +301,9 @@ function BoardView({ zones }: { zones: Zone[] }) {
   const [start, setStart] = useState(mondayOf(todayIST()));
   const [zoneId, setZoneId] = useState('');
   const [data, setData] = useState<BoardData | null>(null);
-  const [pending, setPending] = useState<{ call: CallRow; date: string; engineerId: number; warnings?: string[]; overbook?: string } | null>(null);
+  const [pending, setPending] = useState<{ call: CallRow; date: string; engineerId: number; warnings?: string[]; overbook?: string; needsReason?: boolean } | null>(null);
   const [reason, setReason] = useState('');
+  const [resch, setResch] = useState({ requestedBy: '', reason: '' });
   const [message, setMessage] = useState('');
   const days = useMemo(() => Array.from({ length: 7 }, (_, n) => addDays(start, n)), [start]);
   const today = todayIST();
@@ -314,20 +315,22 @@ function BoardView({ zones }: { zones: Zone[] }) {
   }, [start, zoneId]);
   useEffect(() => load(), [load]);
 
-  const drop = async (call: CallRow, date: string, engineerId: number, confirmWarnings = false, overbookReason = '') => {
+  const drop = async (call: CallRow, date: string, engineerId: number, confirmWarnings = false, overbookReason = '', resch: { requestedBy: string; reason: string } = { requestedBy: '', reason: '' }) => {
     setMessage('');
     // Keep the slot and helpers; the dropped-on engineer becomes the lead
     const helpers = call.engineers.filter((e) => !e.isLead && e.id !== engineerId).map((e) => e.id);
-    const res = await sendSchedule(call.id, { scheduledDate: date, slotStart: call.slotStart, slotEnd: call.slotEnd, leadEngineerId: engineerId, helperIds: helpers, confirmWarnings, overbookReason });
+    const res = await sendSchedule(call.id, { scheduledDate: date, slotStart: call.slotStart, slotEnd: call.slotEnd, leadEngineerId: engineerId, helperIds: helpers, confirmWarnings, overbookReason, ...resch });
     if (!res) {
       setPending(null);
       setReason('');
+      setResch({ requestedBy: '', reason: '' });
       setMessage(`${call.callNo} scheduled for ${shortDay(date)}.`);
       load();
       return;
     }
     if (res.warnings) setPending({ call, date, engineerId, warnings: res.warnings.map((w) => w.message), overbook: pending?.overbook });
     else if (res.overbook) setPending({ call, date, engineerId, overbook: res.overbook, warnings: pending?.warnings });
+    else if (res.fields?.requestedBy || res.fields?.reason) setPending({ call, date, engineerId, warnings: pending?.warnings, overbook: pending?.overbook, needsReason: true });
     else setMessage(res.error ?? Object.values(res.fields ?? {})[0] ?? 'Could not schedule.');
   };
 
@@ -341,7 +344,7 @@ function BoardView({ zones }: { zones: Zone[] }) {
     void drop(call, date, engineerId);
   };
   const dragProps = (c: CallRow) => ({
-    draggable: canAssign && ['Pending Assignment', 'Scheduled', 'Awaiting Material', 'Awaiting Approval'].includes(c.status),
+    draggable: canAssign && ['Pending Assignment', 'Scheduled', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval'].includes(c.status),
     onDragStart: (e: DragEvent) => e.dataTransfer.setData('text/call', String(c.id)),
   });
   const cellProps = (date: string, engineerId: number) =>
@@ -394,11 +397,28 @@ function BoardView({ zones }: { zones: Zone[] }) {
             </b>
             {pending.warnings?.map((w) => <div key={w}>{w}</div>)}
             {pending.overbook && <div>{pending.overbook}</div>}
+            {pending.needsReason && (
+              <div className="inline-add" style={{ marginTop: 8 }}>
+                <span>Reschedule, asked by</span>
+                <select aria-label="Asked by" value={resch.requestedBy} onChange={(e) => setResch((r) => ({ ...r, requestedBy: e.target.value }))}>
+                  <option value="">Choose…</option>
+                  <option>Customer</option>
+                  <option>Engineer</option>
+                  <option>Office</option>
+                </select>
+                <input type="text" placeholder="Reason" aria-label="Reschedule reason" value={resch.reason} onChange={(e) => setResch((r) => ({ ...r, reason: e.target.value }))} />
+              </div>
+            )}
             <div className="inline-add" style={{ marginTop: 8 }}>
               {pending.overbook && canOverbook && <input type="text" placeholder="Reason to overbook" aria-label="Overbook reason" value={reason} onChange={(e) => setReason(e.target.value)} />}
               {(!pending.overbook || canOverbook) && (
-                <button type="button" className="btn btn-small" disabled={!!pending.overbook && reason.trim().length < 5} onClick={() => drop(pending.call, pending.date, pending.engineerId, true, reason)}>
-                  Schedule anyway
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={(!!pending.overbook && reason.trim().length < 5) || (!!pending.needsReason && (!resch.requestedBy || resch.reason.trim().length < 5))}
+                  onClick={() => drop(pending.call, pending.date, pending.engineerId, true, reason, resch)}
+                >
+                  {pending.needsReason ? 'Reschedule' : 'Schedule anyway'}
                 </button>
               )}
               <button type="button" className="link-btn" onClick={() => setPending(null)}>
@@ -525,7 +545,7 @@ function CalendarView() {
 
 // ---- Kanban -------------------------------------------------------------------------------------
 
-const COLUMNS = ['Pending Assignment', 'Scheduled', 'In Progress', 'Awaiting Material', 'Awaiting Approval', 'Completed'];
+const COLUMNS = ['Pending Assignment', 'Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Completed'];
 // Moves that need no extra details can be done by dragging; the rest open the call
 const QUICK: Record<string, string[]> = {
   Scheduled: ['In Progress', 'Awaiting Material', 'Awaiting Approval'],

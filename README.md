@@ -162,6 +162,12 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Reschedule and multi-day visits
+
+- **Leave for today (work pending)** — on the call page, once the work has started (In Progress) or the team pressed *Reached site*. The engineer writes why (More time needed / Customer not available / Material needed / Site not ready / Other), what was done and what is still to do. The call moves to **Reschedule Required**, the coordinator gets a notification, and the day is kept in the **Visit history**. Travel claims for that day stay.
+- **📅 Reschedule** — call page, the ticket's *Site visits* list, or drag on the Dispatch Board. Moving a planned visit to another date/time (or giving a date to a *Reschedule Required* call) needs **Asked by** (Customer / Engineer / Office) and a **Reason**. No limit; every move is logged (call + ticket timeline, Visit history "Rescheduled N×"). Engineers get "Job rescheduled" with the reason.
+- *Reschedule Required* calls wait in the board's **Waiting for a date** queue. Each visit day gets its own travel claim. The customer tracking page shows "Work continues on another day".
+
 ## Adding assets by hand
 
 Assets live only in HelpDesk Pro (nothing is sent to ERPNext). Customer → **Assets → Add asset**. If the customer has no site yet, a **New site** box opens inside the asset form (name, address, city, state, PIN; zone picked from the city); save it and carry on with the asset. **+ New site…** is also in the Site list of the form.
@@ -468,6 +474,7 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/maps/parse` | `{ text }` Google Maps link or "lat, lng" → `{ lat, lng }` |
 | GET | `/api/maps/route?fromLat=&fromLng=&toLat=&toLng=` | road km, minutes and line |
 | GET | `/api/calls/:id/job-map` | engineer's job map: site, base, allowance, trip |
+| POST | `/api/calls/:id/leave` | `{ reason, workDone, pendingWork, note }` → Reschedule Required |
 | POST | `/api/calls/:id/trip` | `{ action: start \| reached \| cancel, latitude, longitude, accuracyM, confirm? }` |
 | POST | `/api/my/locations` | engineer phone: `{ points: [...], callId? }` |
 | POST | `/api/integrations/locations` | Lystloc push (X-Api-Key) |

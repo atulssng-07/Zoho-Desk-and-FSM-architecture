@@ -214,7 +214,16 @@ export async function getTicketDetail(db: Db, id: number, timezone: string, view
     .where(eq(ticketActivities.ticketId, id))
     .orderBy(desc(ticketActivities.createdAt), desc(ticketActivities.id));
   const visits = await db
-    .select({ id: serviceCalls.id, callNo: serviceCalls.callNo, status: serviceCalls.status, scheduledDate: serviceCalls.scheduledDate, slotStart: serviceCalls.slotStart, callType: serviceCalls.callType })
+    .select({
+      id: serviceCalls.id,
+      callNo: serviceCalls.callNo,
+      status: serviceCalls.status,
+      scheduledDate: serviceCalls.scheduledDate,
+      slotStart: serviceCalls.slotStart,
+      callType: serviceCalls.callType,
+      rescheduleCount: sql<number>`(select count(*)::int from call_reschedules r where r.call_id = "service_calls"."id")`,
+      lastReason: sql<string | null>`(select r.requested_by || ': ' || r.reason from call_reschedules r where r.call_id = "service_calls"."id" order by r.id desc limit 1)`,
+    })
     .from(serviceCalls)
     .where(and(eq(serviceCalls.ticketId, id), isNull(serviceCalls.deletedAt)))
     .orderBy(asc(serviceCalls.id));

@@ -184,6 +184,7 @@ export async function tripAction(deps: MapsDeps, callId: number, raw: unknown, c
   const [me] = await db.select().from(callEngineers).where(and(eq(callEngineers.callId, callId), eq(callEngineers.engineerId, e.id))).limit(1);
   if (!me) throw new HttpError(403, 'You are not assigned to this call.');
   if (['Cancelled', 'Pending Assignment'].includes(c.status)) throw new HttpError(409, `This call is ${c.status}.`);
+  if (c.status === 'Reschedule Required') throw new HttpError(409, 'This visit is waiting for a new date from the office.');
   const [site] = await db.select().from(sites).where(eq(sites.id, c.siteId)).limit(1);
   const now = new Date();
   const here: Point | null = i.latitude != null && i.longitude != null ? { lat: i.latitude, lng: i.longitude } : null;
@@ -433,8 +434,9 @@ export async function publicTrack(deps: MapsDeps, token: string) {
 
   const anyReached = team.some((t) => t.reachedAt);
   const moving = team.find((t) => t.onTheWayAt && !t.reachedAt) ?? null;
-  let stage: 'Booked' | 'Scheduled' | 'On the way' | 'Reached' | 'Work in progress' | 'Completed' | 'Cancelled' = c.scheduledDate ? 'Scheduled' : 'Booked';
+  let stage: 'Booked' | 'Scheduled' | 'On the way' | 'Reached' | 'Work in progress' | 'Rescheduling' | 'Completed' | 'Cancelled' = c.scheduledDate ? 'Scheduled' : 'Booked';
   if (c.status === 'Cancelled') stage = 'Cancelled';
+  else if (c.status === 'Reschedule Required') stage = 'Rescheduling';
   else if (c.status === 'Completed') stage = 'Completed';
   else if (['In Progress', 'Awaiting Material', 'Awaiting Approval'].includes(c.status) && c.startedAt) stage = 'Work in progress';
   else if (anyReached) stage = 'Reached';

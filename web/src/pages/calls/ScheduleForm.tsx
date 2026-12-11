@@ -6,6 +6,8 @@ type Props = {
   callId: number;
   initial: { scheduledDate: string | null; slotStart: string | null; slotEnd: string | null; leadId: number | null; helperIds: number[] };
   canOverbook: boolean;
+  /** 'Reschedule Required': work was left pending; the new date needs a reason */
+  status?: string;
   onDone: () => void;
   onCancel?: () => void;
 };
@@ -27,7 +29,7 @@ export async function sendSchedule(callId: number, body: object): Promise<{ warn
   }
 }
 
-export function ScheduleForm({ callId, initial, canOverbook, onDone, onCancel }: Props) {
+export function ScheduleForm({ callId, initial, canOverbook, status, onDone, onCancel }: Props) {
   const [date, setDate] = useState(initial.scheduledDate ?? todayIST());
   const [wholeDay, setWholeDay] = useState(!initial.slotStart);
   const [start, setStart] = useState(initial.slotStart ?? '10:00');
@@ -38,6 +40,8 @@ export function ScheduleForm({ callId, initial, canOverbook, onDone, onCancel }:
   const [warnings, setWarnings] = useState<Warning[] | null>(null);
   const [overbook, setOverbook] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const [requestedBy, setRequestedBy] = useState('');
+  const [why, setWhy] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,6 +64,8 @@ export function ScheduleForm({ callId, initial, canOverbook, onDone, onCancel }:
       helperIds: helpers,
       overbookReason: reason,
       confirmWarnings,
+      requestedBy,
+      reason: why,
     });
     setBusy(false);
     if (!res) return onDone();
@@ -79,6 +85,10 @@ export function ScheduleForm({ callId, initial, canOverbook, onDone, onCancel }:
   };
 
   const err = (k: string) => (fields[k] ? <p className="error">{fields[k]}</p> : null);
+  // A planned visit moving to another date/time (or work left pending) is a reschedule: who asked, why
+  const newSlot = wholeDay ? '' : `${start}${end}`;
+  const oldSlot = initial.slotStart ? `${initial.slotStart}${initial.slotEnd}` : '';
+  const isReschedule = status === 'Reschedule Required' || (!!initial.scheduledDate && (date !== initial.scheduledDate || newSlot !== oldSlot));
 
   return (
     <form className="form" onSubmit={submit} noValidate>
@@ -104,6 +114,34 @@ export function ScheduleForm({ callId, initial, canOverbook, onDone, onCancel }:
           {err('slotEnd')}
         </div>
       </div>
+
+      {isReschedule && (
+        <div className="reschedule-box">
+          <strong>Reschedule</strong>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="rBy">
+                Asked by <span className="req">*</span>
+              </label>
+              <select id="rBy" value={requestedBy} onChange={(e) => setRequestedBy(e.target.value)} className={fields.requestedBy ? 'invalid' : undefined}>
+                <option value="">Choose…</option>
+                <option>Customer</option>
+                <option>Engineer</option>
+                <option>Office</option>
+              </select>
+              {err('requestedBy')}
+            </div>
+            <div className="field">
+              <label htmlFor="rWhy">
+                Reason <span className="req">*</span>
+              </label>
+              <input id="rWhy" type="text" maxLength={300} placeholder="e.g. Customer busy on Monday / work pending, 12 cameras left" value={why} onChange={(e) => setWhy(e.target.value)} className={fields.reason ? 'invalid' : undefined} />
+              {err('reason')}
+            </div>
+          </div>
+          <p className="hint">Engineers are told the new date. Every reschedule is kept in the call history.</p>
+        </div>
+      )}
 
       <table className="child-table suggest">
         <thead>
@@ -179,7 +217,7 @@ export function ScheduleForm({ callId, initial, canOverbook, onDone, onCancel }:
 
       <div className="form-actions">
         <button type="submit" className="btn" disabled={busy || !lead}>
-          {busy ? 'Saving…' : initial.scheduledDate ? 'Save schedule' : 'Schedule'}
+          {busy ? 'Saving…' : isReschedule ? 'Reschedule' : initial.scheduledDate ? 'Save schedule' : 'Schedule'}
         </button>
         {onCancel && (
           <button type="button" className="link-btn" onClick={onCancel}>

@@ -70,6 +70,7 @@ import {
   updateCall,
   canOnCall,
   getCall,
+  leaveCall,
 } from './calls/calls.service.js';
 import { listMine, markRead, myDevices, pushPublicKey, subscribe, unsubscribe, notify } from './notifications/notifications.service.js';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
@@ -803,6 +804,13 @@ export function apiRoutes(
     const row = await changeCallStatus(db, callIdOf(req), req.body, ctx(req));
     // Travel allowance for everyone on the visit (never blocks the status change)
     if (row.status === 'Completed') await claimsForCompletedCall(mapsDeps, row.id);
+    res.json(row);
+  });
+
+  // Work not finished today: record it, wait for a new date
+  api.post('/calls/:callId/leave', async (req, res) => {
+    const row = await leaveCall(db, callIdOf(req), req.body, ctx(req));
+    await claimsForCompletedCall(mapsDeps, row.id);
     res.json(row);
   });
 

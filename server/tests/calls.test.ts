@@ -71,13 +71,21 @@ describe('dispatch', () => {
     const s = (await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: d1, slotStart: '10:00', slotEnd: '12:00', leadEngineerId: rahul.id, helperIds: [amit.id] }).expect(200)).body;
     expect(s).toMatchObject({ status: 'Scheduled', scheduledDate: d1, slotStart: '10:00' });
     const d2 = workday(2);
-    await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: d2, slotStart: '14:00', slotEnd: '16:00', leadEngineerId: rahul.id }).expect(200);
+    // Moving a planned visit needs who asked and why
+    const missing = (await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: d2, slotStart: '14:00', slotEnd: '16:00', leadEngineerId: rahul.id }).expect(422)).body.fields;
+    expect(missing).toHaveProperty('requestedBy');
+    expect(missing).toHaveProperty('reason');
+    await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: d2, slotStart: '14:00', slotEnd: '16:00', leadEngineerId: rahul.id, requestedBy: 'Customer', reason: 'Principal busy on Monday' }).expect(200);
     const detail = (await coord.get(`/api/calls/${c.id}`)).body;
+    expect(detail.reschedules).toMatchObject([{ fromDate: d1, fromSlot: '10:00–12:00', toDate: d2, toSlot: '14:00–16:00', requestedBy: 'Customer', reason: 'Principal busy on Monday' }]);
     expect(detail.engineers).toMatchObject([{ id: rahul.id, name: 'Rahul', isLead: true }]);
     expect(detail.engineers).toHaveLength(1);
-    expect(detail.timeline[0].message).toMatch(/Rescheduled from .* to .*14:00–16:00\. Engineers: Rahul\./);
+    expect(detail.timeline[0].message).toMatch(/Rescheduled from .* to .*14:00–16:00 \(asked by Customer: Principal busy on Monday\)\. Engineers: Rahul\./);
+    // Changing only the team is not a reschedule
+    await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: d2, slotStart: '14:00', slotEnd: '16:00', leadEngineerId: rahul.id, helperIds: [amit.id] }).expect(200);
+    expect((await coord.get(`/api/calls/${c.id}`)).body.reschedules).toHaveLength(1);
     const t = (await coord.get(`/api/tickets/${ticket.id}`)).body;
-    expect(t.timeline[0].message).toMatch(new RegExp(`^${c.callNo}: Rescheduled`));
+    expect(t.timeline.some((a: { message: string }) => a.message.startsWith(`${c.callNo}: Rescheduled`))).toBe(true);
   });
 
   it('checks dates, slots, engineers on leave and the lead', async () => {

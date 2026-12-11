@@ -42,6 +42,7 @@ export function CallDetail() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [move, setMove] = useState<string | null>(params.get('move'));
+  const [leaving, setLeaving] = useState(false)
 
   const load = useCallback(
     () =>
@@ -69,6 +70,9 @@ export function CallDetail() {
 
   if (!c) return error ? <div className="alert alert-error">{error}</div> : <p className="loading">Loading…</p>;
   const lead = c.engineers.find((e) => e.isLead);
+  // Engineer (or coordinator) can stop for the day once the work has started or the team reached the site
+  const canLeave = !!c && c.can.complete && (c.status === 'In Progress' || (c.status === 'Scheduled' && c.engineers.some((e) => e.reachedAt)));
+  const lastDay = c?.visitDays?.[c.visitDays.length - 1];
 
   return (
     <>
@@ -129,8 +133,35 @@ export function CallDetail() {
               Schedule / assign
             </button>
           )}
+          {canLeave && (
+            <button type="button" className="btn btn-small btn-secondary" onClick={() => setLeaving(true)}>
+              ⏸ Leave for today (work pending)
+            </button>
+          )}
+          {c.can.assign && ['Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval'].includes(c.status) && (
+            <button type="button" className={`btn btn-small${c.status === 'Reschedule Required' ? '' : ' btn-secondary'}`} onClick={() => setTab('schedule')}>
+              📅 Reschedule
+            </button>
+          )}
         </div>
       )}
+      {c.status === 'Reschedule Required' && (
+        <div className="alert alert-warn" role="status">
+          <b>Work pending: this visit needs a new date.</b>
+          {lastDay && (
+            <div className="small">
+              {lastDay.reason} · Pending: {lastDay.pendingWork}
+              {lastDay.note ? ` · ${lastDay.note}` : ''}
+            </div>
+          )}
+          {c.can.assign && (
+            <button type="button" className="btn btn-small" style={{ marginTop: 8 }} onClick={() => setTab('schedule')}>
+              Choose a new date
+            </button>
+          )}
+        </div>
+      )}
+      {leaving && <LeaveForm c={c} onDone={(t) => { setLeaving(false); done(t); }} onCancel={() => setLeaving(false)} />}
       {move && <MoveForm c={c} to={move} onDone={done} onCancel={() => setMove(null)} />}
 
       <nav className="tabs" aria-label="Call sections">
@@ -152,6 +183,7 @@ export function CallDetail() {
               callId={c.id}
               initial={{ scheduledDate: c.scheduledDate, slotStart: c.slotStart, slotEnd: c.slotEnd, leadId: lead?.id ?? null, helperIds: c.engineers.filter((e) => !e.isLead).map((e) => e.id) }}
               canOverbook={c.can.overbook}
+              status={c.status}
               onDone={() => done('Schedule saved.')}
             />
           ) : (
@@ -166,6 +198,7 @@ export function CallDetail() {
           )}
         </div>
       )}
+      {tab === 'schedule' && <VisitHistory c={c} />}
       {tab === 'charges' && <Charges c={c} meta={meta} onSaved={(t) => done(t)} />}
       {tab === 'billing' && <Billing c={c} meta={meta} onSaved={() => done('Billing saved.')} />}
       {tab === 'files' && <Attachments refModule="Call" refId={c.id} readOnly={c.status === 'Cancelled' || !c.can.write} onChange={load} />}
@@ -245,6 +278,129 @@ function MoveForm({ c, to, onDone, onCancel }: { c: Call; to: string; onDone: (t
 }
 
 // ---- Overview (details, contact, material) --------------------------------------------------------
+
+const LEAVE_REASONS = ['More time needed', 'Customer not available', 'Material needed', 'Site not ready', 'Other'];
+
+/** Stop for today with work pending: what was done, what is left. The office then gives a new date. */
+function LeaveForm({ c, onDone, onCancel }: { c: Call; onDone: (text: string) => void; onCancel: () => void }) {
+  const [f, setF] = useState({ reason: '', workDone: '', pendingWork: '', note: '' });
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setFields({});
+    try {
+      await api('POST', `/calls/${c.id}/leave`, f);
+      onDone('Saved. The office will give a new date for the pending work.');
+    } catch (err) {
+      setFields(err instanceof ApiError ? (Object.keys(err.fields).length ? err.fields : { form: err.message }) : { form: 'Could not save.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const e2 = (k: string) => (fields[k] ? <p className="error">{fields[k]}</p> : null);
+  return (
+    <form className="card form" onSubmit={save} noValidate>
+      <h2 className="section-title">Leave for today: work pending</h2>
+      <div className="field">
+        <label htmlFor="lReason">
+          Why is it not finished? <span className="req">*</span>
+        </label>
+        <select id="lReason" value={f.reason} onChange={(x) => setF({ ...f, reason: x.target.value })}>
+          <option value="">Choose…</option>
+          {LEAVE_REASONS.map((r) => (
+            <option key={r}>{r}</option>
+          ))}
+        </select>
+        {e2('reason')}
+      </div>
+      <div className="field">
+        <label htmlFor="lDone">
+          Work done today {c.status === 'In Progress' && <span className="req">*</span>}
+        </label>
+        <textarea id="lDone" rows={2} placeholder="e.g. Cabled 12 of 24 cameras" value={f.workDone} onChange={(x) => setF({ ...f, workDone: x.target.value })} />
+        {e2('workDone')}
+      </div>
+      <div className="field">
+        <label htmlFor="lPending">
+          Still to do <span className="req">*</span>
+        </label>
+        <textarea id="lPending" rows={2} placeholder="e.g. Cable 12 cameras, configure NVR" value={f.pendingWork} onChange={(x) => setF({ ...f, pendingWork: x.target.value })} />
+        {e2('pendingWork')}
+      </div>
+      <div className="field">
+        <label htmlFor="lNote">Note for the office</label>
+        <input id="lNote" type="text" placeholder="e.g. Need ladder, customer free after 2 pm" value={f.note} onChange={(x) => setF({ ...f, note: x.target.value })} />
+      </div>
+      {e2('form')}
+      <p className="hint">The call moves to Reschedule Required; the coordinator gets a notification and gives the next date.</p>
+      <div className="form-actions">
+        <button type="submit" className="btn" disabled={busy}>
+          {busy ? 'Saving…' : 'Save and leave for today'}
+        </button>
+        <button type="button" className="link-btn" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Day-by-day work log and every reschedule. */
+function VisitHistory({ c }: { c: Call }) {
+  if (!c.visitDays.length && !c.reschedules.length) return null;
+  const when = (d: string | null, slot: string) => (d ? `${shortDay(d)}${slot ? `, ${slot}` : ''}` : 'no date');
+  return (
+    <div className="card">
+      <h2 className="section-title">
+        Visit history {c.reschedules.length > 0 && <span className="count">Rescheduled {c.reschedules.length}×</span>}
+      </h2>
+      {c.visitDays.length > 0 && (
+        <>
+          <h3 className="small">Days worked (left with work pending)</h3>
+          <ul className="visit-days">
+            {c.visitDays.map((d) => (
+              <li key={d.id}>
+                <b>{shortDay(d.visitDate)}</b> · {d.engineerNames} · {d.reason}
+                {d.workDone && <div className="small">Done: {d.workDone}</div>}
+                <div className="small">Pending: {d.pendingWork}</div>
+                {d.note && <div className="muted small">{d.note}</div>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {c.reschedules.length > 0 && (
+        <table className="child-table">
+          <thead>
+            <tr>
+              <th>From</th>
+              <th>To</th>
+              <th>Asked by</th>
+              <th>Reason</th>
+              <th>By</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.reschedules.map((r) => (
+              <tr key={r.id}>
+                <td>{when(r.fromDate, r.fromSlot)}</td>
+                <td>{when(r.toDate, r.toSlot)}</td>
+                <td>{r.requestedBy}</td>
+                <td>{r.reason}</td>
+                <td className="small">
+                  {r.byName ?? ''}
+                  <div className="muted">{new Date(r.createdAt).toLocaleDateString('en-IN')}</div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
 
 /** Site location, who is on the way, and the customer's tracking link. */
 function Tracking({ c }: { c: Call }) {

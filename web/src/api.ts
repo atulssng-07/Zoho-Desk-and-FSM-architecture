@@ -456,7 +456,7 @@ export type Ticket = {
   assetIds: number[];
   assets: { id: number; assetCode: string; category: string; brand: string; modelNo: string; locationDetail: string; warrantyEnd: string | null }[];
   timeline: TimelineEntry[];
-  visits: { id: number; callNo: string; status: string; scheduledDate: string | null; slotStart: string | null; callType: string }[];
+  visits: { id: number; callNo: string; status: string; scheduledDate: string | null; slotStart: string | null; callType: string; rescheduleCount?: number; lastReason?: string | null }[];
   allowedMoves: string[];
   canReopen: boolean;
   canEdit: boolean;
@@ -573,6 +573,8 @@ export type CallDetail = {
   coordinatorName: string | null;
   parentCall: { id: number; callNo: string } | null;
   followUps: { id: number; callNo: string; status: string }[];
+  reschedules: { id: number; fromDate: string | null; fromSlot: string; toDate: string; toSlot: string; requestedBy: string; reason: string; createdAt: string; byName: string | null }[];
+  visitDays: { id: number; visitDate: string; engineerNames: string; reachedAt: string | null; leftAt: string; workDone: string; pendingWork: string; reason: string; note: string }[];
   engineers: CallEngineer[];
   lines: ChargeLine[];
   totals: { gross: number; discount: number; taxable: number; taxRate: number; tax: number; total: number };
@@ -588,7 +590,7 @@ export type Rate = { id: number; lineType: string; name: string; unit: string; r
 
 export const CALL_STATUS_BADGE: Record<string, string> = {
   'Pending Assignment': 'badge badge-amber', Scheduled: 'badge badge-blue', 'In Progress': 'badge', 'Awaiting Material': 'badge badge-amber',
-  'Awaiting Approval': 'badge badge-amber', Completed: 'badge badge-grey', Cancelled: 'badge badge-grey',
+  'Awaiting Approval': 'badge badge-amber', Completed: 'badge badge-grey', Cancelled: 'badge badge-grey', 'Reschedule Required': 'badge badge-red',
 };
 export const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -668,7 +670,7 @@ export type PublicTrack = {
   site: { name: string; address: string; point: LatLngT | null } | null;
   scheduledDate: string | null;
   slot: string | null;
-  stage: 'Booked' | 'Scheduled' | 'On the way' | 'Reached' | 'Work in progress' | 'Completed' | 'Cancelled';
+  stage: 'Booked' | 'Scheduled' | 'On the way' | 'Reached' | 'Work in progress' | 'Rescheduling' | 'Completed' | 'Cancelled';
   engineer: { name: string; designation: string; helpers: number } | null;
   onTheWayAt: string | null;
   reachedAt: string | null;

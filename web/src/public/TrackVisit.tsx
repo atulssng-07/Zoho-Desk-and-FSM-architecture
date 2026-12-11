@@ -29,7 +29,7 @@ export function TrackVisit() {
 
   if (!t) return error ? <div className="public-card"><p className="error">{error}</p></div> : <p className="muted">Loading…</p>;
 
-  const stepIndex = t.stage === 'Booked' ? -1 : STEPS.indexOf(t.stage as (typeof STEPS)[number]);
+  const stepIndex = t.stage === 'Booked' ? -1 : t.stage === 'Rescheduling' ? 3 : STEPS.indexOf(t.stage as (typeof STEPS)[number]);
   const markers: MapMarker[] = [];
   if (t.site?.point) markers.push({ id: 'site', point: t.site.point, kind: 'site', title: t.site.name });
   if (t.live) markers.push({ id: 'eng', point: t.live, kind: 'moving', label: t.engineer?.name.split(' ')[0] ?? 'Engineer' });
@@ -37,7 +37,7 @@ export function TrackVisit() {
   return (
     <div className="public-card">
       <p className="muted small">Visit {t.callNo}</p>
-      <h1>{t.stage === 'On the way' ? 'Engineer is on the way' : t.stage === 'Cancelled' ? 'Visit cancelled' : t.stage === 'Completed' ? 'Visit completed' : t.stage === 'Reached' ? 'Engineer has reached' : t.stage === 'Work in progress' ? 'Work in progress' : 'Visit booked'}</h1>
+      <h1>{t.stage === 'On the way' ? 'Engineer is on the way' : t.stage === 'Cancelled' ? 'Visit cancelled' : t.stage === 'Completed' ? 'Visit completed' : t.stage === 'Reached' ? 'Engineer has reached' : t.stage === 'Work in progress' ? 'Work in progress' : t.stage === 'Rescheduling' ? 'Work continues on another day' : 'Visit booked'}</h1>
       <p className="site-line">
         <strong>{t.site?.name}</strong>
         <br />
@@ -51,6 +51,7 @@ export function TrackVisit() {
           <div className="muted small">Position updated {ago(t.live.updatedAt)}</div>
         </div>
       )}
+      {t.stage === 'Rescheduling' && <p>Part of the work is done. Our office will confirm the next visit date with you.</p>}
       {t.stage === 'On the way' && !t.live && <p className="muted">The engineer has left. The live position shows here as soon as their phone sends it.</p>}
 
       {markers.length > 0 && <MapView markers={markers} height={300} fitKey={t.live ? 'live' : 'site'} />}

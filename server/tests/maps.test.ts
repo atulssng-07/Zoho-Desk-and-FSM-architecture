@@ -1,6 +1,6 @@
 /** Maps & tracking: site location link, trip, travel allowance, live map, Lystloc push, customer tracking. */
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { notifications, serviceCalls, sites } from '../src/db/schema.js';
 import { db, loggedIn, makeContact, makeCustomer, makeUser, testApp, ZONE } from './helpers.js';
@@ -275,5 +275,51 @@ describe('customer tracking link', () => {
     expect((await pub.get(`/api/public/track/${fresh}`).expect(200)).body.stage).toBe('Completed');
     await db.update(serviceCalls).set({ completedAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(serviceCalls.id, c.id));
     await pub.get(`/api/public/track/${fresh}`).expect(410);
+  });
+});
+
+describe('work left for another day', () => {
+  it('engineer leaves with work pending → Reschedule Required → coordinator gives a new date; claims per day', async () => {
+    const { app, coord, rahulApp, amitApp, newCall, rahul, amit } = await setup();
+    const c = await newCall();
+    const token = (await coord.get(`/api/calls/${c.id}/track-link`)).body.url.split('/t/')[1];
+    // Not started yet: leaving is refused (use Reschedule instead)
+    await rahulApp.post(`/api/calls/${c.id}/leave`, { reason: 'More time needed', pendingWork: 'Rack wiring' }).expect(409);
+
+    await rahulApp.post(`/api/calls/${c.id}/trip`, { action: 'reached', ...near }).expect(200);
+    await db.update(serviceCalls).set({ approvalStatus: 'Approved' }).where(eq(serviceCalls.id, c.id));
+    await rahulApp.post(`/api/calls/${c.id}/status`, { status: 'In Progress' }).expect(200);
+    const bad = (await rahulApp.post(`/api/calls/${c.id}/leave`, { reason: 'Bored' }).expect(422)).body.fields;
+    expect(Object.keys(bad).sort()).toEqual(['pendingWork', 'reason', 'workDone']);
+    await amitApp.post(`/api/calls/${c.id}/leave`, { reason: 'More time needed', workDone: 'x', pendingWork: 'y' }).expect(422); // helper may leave too, but needs details
+
+    const left = (await rahulApp.post(`/api/calls/${c.id}/leave`, { reason: 'More time needed', workDone: 'Cabled 12 of 24 cameras', pendingWork: 'Cable 12 cameras, configure NVR', note: 'Ladder needed' }).expect(200)).body;
+    expect(left.status).toBe('Reschedule Required');
+    expect((await db.select().from(notifications).where(eq(notifications.userId, coord.user.id))).map((n) => n.title)).toContain(`Reschedule needed: ${c.callNo}`);
+    // Both engineers have a claim for day 1 (Amit never pressed Reached)
+    let claims = (await coord.get('/api/travel/claims')).body.items;
+    expect(claims.map((x: { engineerId: number }) => x.engineerId).sort()).toEqual([rahul.id, amit.id].sort());
+    // Waiting for a date: in the dispatch queue, trip buttons blocked, customer sees "Rescheduling"
+    const board = (await coord.get(`/api/calls/board?from=${TODAY}&to=${TODAY}`).expect(200)).body;
+    expect(board.waiting.map((w: { id: number }) => w.id)).toContain(c.id);
+    await rahulApp.post(`/api/calls/${c.id}/trip`, { action: 'start' }).expect(409);
+    expect((await request(app).get(`/api/public/track/${token}`)).body.stage).toBe('Rescheduling');
+
+    // New date: reason needed; back to Scheduled; trip starts fresh
+    const next = new Date(Date.parse(`${TODAY}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: next, leadEngineerId: rahul.id, confirmWarnings: true }).expect(422);
+    const s = (await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: next, slotStart: '10:00', slotEnd: '13:00', leadEngineerId: rahul.id, requestedBy: 'Engineer', reason: 'Half the cameras left', confirmWarnings: true }).expect(200)).body;
+    expect(s.status).toBe('Scheduled');
+    const d = (await coord.get(`/api/calls/${c.id}`)).body;
+    expect(d.visitDays).toMatchObject([{ visitDate: TODAY, reason: 'More time needed', workDone: 'Cabled 12 of 24 cameras', pendingWork: 'Cable 12 cameras, configure NVR', engineerNames: 'Rahul Negi, Amit' }]);
+    expect(d.reschedules).toMatchObject([{ fromDate: TODAY, toDate: next, requestedBy: 'Engineer' }]);
+    expect(d.engineers[0]).toMatchObject({ reachedAt: null, onTheWayAt: null });
+
+    // Day 2 gets its own claim
+    await db.update(serviceCalls).set({ scheduledDate: TODAY }).where(eq(serviceCalls.id, c.id)); // pretend day 2 is today
+    await db.execute(sql`update travel_claims set visit_date = visit_date - 1`);
+    await rahulApp.post(`/api/calls/${c.id}/trip`, { action: 'reached', ...near }).expect(200);
+    claims = (await coord.get('/api/travel/claims?from=2000-01-01&to=2100-01-01')).body.items;
+    expect(claims.filter((x: { engineerId: number }) => x.engineerId === rahul.id)).toHaveLength(2);
   });
 });
