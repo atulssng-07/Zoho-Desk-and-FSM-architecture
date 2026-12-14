@@ -2,7 +2,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, formatDate, getMeta, type AmcOption, type Asset, type AssetBrief, type CustomerDetailData, type Meta } from '../api';
-import { Attachments } from '../components/Attachments';
 import { useCan, useGoWithFlash } from '../App';
 import { QuickSite } from '../components/QuickSite';
 import { WarrantyBadge } from './AssetList';
@@ -348,7 +347,6 @@ function AssetFormInner() {
           </Link>
         </div>
       </form>
-      {editing && <Attachments refModule="Asset" refId={Number(assetId)} />}
     </>
   );
 }

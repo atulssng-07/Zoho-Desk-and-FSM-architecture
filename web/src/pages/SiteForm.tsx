@@ -4,7 +4,6 @@ import { Link, useParams } from 'react-router';
 import { api, ApiError, getMeta, getZones, type CustomerDetailData, type Meta, type ShareLink, type Site, type Zone } from '../api';
 import { LocationEditor, ShareBox } from '../components/LocationEditor';
 import { ZoneSelect, zoneForPlace } from '../components/ZoneSelect';
-import { Attachments } from '../components/Attachments';
 import { useGoWithFlash } from '../App';
 import { useValidDefault, withSaved } from '../options';
 import { RecordShell } from '../components/RecordShell';
@@ -360,7 +359,6 @@ function SiteFormInner() {
           </Link>
         </div>
       </form>
-      {editing && <Attachments refModule="Site" refId={Number(siteId)} />}
     </>
   );
 }

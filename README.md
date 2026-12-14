@@ -166,12 +166,14 @@ Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map vi
 
 Ticket, Service Call, Customer, Site, Asset, AMC contract and Engineer pages have an ERPNext-style sidebar on the left (on a phone: **☰** slides it in):
 - **Assigned To (+)** — assign one or more people with a note; they get a notification (bell + phone). × removes. Needs write on the record.
-- **Attachments (+)** — add files straight from the sidebar; the list links to each file.
+- **Attachments (+)** — the only place for photos, videos and documents now (the old *Files & photos* boxes and the call's *Files* tab are gone). Photo thumbnails, × to remove (same rules as before: not on a closed ticket; "own" removes only your files).
+- **Comments** — the comment box sits in the sidebar under Attachments, with the latest comments below it.
 - **Last edited / created** — who and when.
 
+Comments: anyone who can open the record can write a remark (Ctrl + Enter). Edit / delete your own; Admin can delete any. People assigned get a notification.
+
 At the bottom of the page:
-- **Comments** — anyone who can open the record can write a remark (Ctrl + Enter). Edit / delete your own; Admin can delete any. People assigned get a notification.
-- **Activity** — every change, live (refreshes every 15 s and right after any save): created, *field: old → new* (with names, not ids), assigned, files added/removed, contacts changed, customer sent the site location. Filter: *All changes / Comments only*.
+- **Activity** — every change, live (refreshes every 15 s and right after any save): created, *field: old → new* (with names, not ids), assigned, files added/removed, contacts changed, customer sent the site location.
 
 The Live Map's engineer list is now a slide panel (☰ Engineers / ✕ Hide list).
 

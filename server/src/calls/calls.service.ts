@@ -1070,7 +1070,7 @@ export async function recordApproval(db: Db, callId: number, raw: unknown, ctx: 
       })
       .where(eq(serviceCalls.id, callId))
       .returning();
-    await log(tx, c, 'Approval', `Customer ${i.status.toLowerCase()} the charge${i.status === 'Approved' ? ` of ₹${r2(amount).toFixed(2)}` : ''} (${name}, ${i.method}).${i.note.trim() ? ` ${i.note.trim()}` : ''} Attach any written proof under Files.`, ctx.userId, true);
+    await log(tx, c, 'Approval', `Customer ${i.status.toLowerCase()} the charge${i.status === 'Approved' ? ` of ₹${r2(amount).toFixed(2)}` : ''} (${name}, ${i.method}).${i.note.trim() ? ` ${i.note.trim()}` : ''} Attach any written proof in Attachments.`, ctx.userId, true);
     return row!;
   }).then(async (row) => {
     await notifyTeam(db, row, 'call.approval', `${c.callNo}: customer ${i.status.toLowerCase()}`, i.status === 'Approved' ? `The charge is approved (${name}). Work can start.` : `The customer rejected the charge. ${i.note.trim()}`, ctx.userId);

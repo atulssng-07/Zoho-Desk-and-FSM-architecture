@@ -20,7 +20,6 @@ import {
 } from '../../api';
 import { ShareBox } from '../../components/LocationEditor';
 import { TripCard } from '../../components/TripCard';
-import { Attachments } from '../../components/Attachments';
 import { ScheduleForm } from './ScheduleForm';
 import { useValidDefault, withSaved } from '../../options';
 import { RecordShell } from '../../components/RecordShell';
@@ -30,7 +29,6 @@ const TABS = [
   ['schedule', 'Schedule & Engineers'],
   ['charges', 'Charges & Approval'],
   ['billing', 'Billing'],
-  ['files', 'Files'],
   ['timeline', 'Timeline'],
 ] as const;
 
@@ -202,7 +200,6 @@ function CallDetailInner() {
       {tab === 'schedule' && <VisitHistory c={c} />}
       {tab === 'charges' && <Charges c={c} meta={meta} onSaved={(t) => done(t)} />}
       {tab === 'billing' && <Billing c={c} meta={meta} onSaved={() => done('Billing saved.')} />}
-      {tab === 'files' && <Attachments refModule="Call" refId={c.id} readOnly={c.status === 'Cancelled' || !c.can.write} onChange={load} />}
       {tab === 'timeline' && <Timeline c={c} onAdded={load} />}
     </>
   );
@@ -920,7 +917,7 @@ function Charges({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: (t
                 </div>
               </div>
               {apprFields.form && <p className="error">{apprFields.form}</p>}
-              <p className="hint">Attach the customer's WhatsApp / email / signed copy under the Files tab as proof.</p>
+              <p className="hint">Attach the customer's WhatsApp / email / signed copy in Attachments (sidebar) as proof.</p>
               <button type="submit" className="btn">
                 Record answer
               </button>

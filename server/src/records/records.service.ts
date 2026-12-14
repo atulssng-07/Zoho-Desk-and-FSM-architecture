@@ -7,7 +7,8 @@ import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { Access, Doctype } from '../auth/permissions.js';
-import { can, canOnTicket, refuse } from '../auth/permissions.js';
+import { can, canOnTicket, level, refuse } from '../auth/permissions.js';
+import { checkAttachmentAccess } from '../attachments/attachments.service.js';
 import { canOnCall } from '../calls/calls.service.js';
 import type { Db } from '../db/client.js';
 import {
@@ -161,11 +162,12 @@ export async function sidebar(db: Db, key: RecordKey, id: number, viewer: Viewer
     .where(and(eq(recordAssignments.recordKey, key), eq(recordAssignments.recordId, id)))
     .orderBy(asc(recordAssignments.id));
   const files = await db
-    .select({ id: attachments.id, fileName: attachments.fileName, fileType: attachments.fileType, sizeBytes: attachments.sizeBytes, createdAt: attachments.createdAt })
+    .select({ id: attachments.id, fileName: attachments.fileName, fileType: attachments.fileType, sizeBytes: attachments.sizeBytes, caption: attachments.caption, createdAt: attachments.createdAt, uploadedBy: attachments.uploadedBy, uploadedByName: users.fullName })
     .from(attachments)
+    .leftJoin(users, eq(users.id, attachments.uploadedBy))
     .where(and(eq(attachments.refModule, RECORDS[key].files), eq(attachments.refId, id)))
     .orderBy(desc(attachments.createdAt))
-    .limit(100);
+    .limit(300);
   const comments = await db
     .select({ id: recordComments.id, userId: recordComments.userId, name: users.fullName, body: recordComments.body, createdAt: recordComments.createdAt, editedAt: recordComments.editedAt })
     .from(recordComments)
@@ -199,9 +201,17 @@ export async function sidebar(db: Db, key: RecordKey, id: number, viewer: Viewer
     can: {
       assign: await checkRecord(db, key, id, viewer, 'write').then(() => true, () => false),
       comment: true,
-      files: can(viewer.access, 'Attachment', 'create'),
+      // Same rules as the upload / remove calls (e.g. no new files on a closed ticket)
+      files: await fileRight(db, key, id, viewer, 'create', row),
+      deleteFiles: (await fileRight(db, key, id, viewer, 'delete', row)) ? (level(viewer.access, 'Attachment', 'delete') === 'own' ? 'own' : 'all') : false,
     },
   };
+}
+
+async function fileRight(db: Db, key: RecordKey, id: number, viewer: Viewer, mode: 'create' | 'delete', row: Row) {
+  if (key === 'ticket' && ['Closed', 'Cancelled'].includes(String(row.status))) return false;
+  if (key === 'call' && row.status === 'Cancelled') return false;
+  return checkAttachmentAccess(db, RECORDS[key].files, id, viewer, mode).then(() => true, () => false);
 }
 
 /** People who can be assigned (active users). */

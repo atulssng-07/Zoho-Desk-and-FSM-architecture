@@ -554,9 +554,9 @@ tr.muted td { color: var(--muted); }
 .visit-days li { margin-bottom: 8px; }
 
 /* ---- Form sidebar (every record page), ERPNext style ---- */
-.record-shell { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; }
+.record-shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 28px; align-items: start; }
 .record-main { min-width: 0; }
-.form-sidebar { position: sticky; top: 76px; padding-top: 6px; font-size: 14px; }
+.form-sidebar { position: sticky; top: 76px; padding-top: 6px; font-size: 14px; max-height: calc(100vh - 90px); overflow-y: auto; padding-right: 4px; }
 .sidebar-toggle, .sidebar-close, .sidebar-backdrop { display: none; }
 .sb-section { margin-bottom: 18px; }
 .sb-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted); padding: 4px 0; }
@@ -609,3 +609,19 @@ tr.muted td { color: var(--muted); }
   .sidebar-close { display: block; position: absolute; top: 10px; right: 12px; background: none; border: 0; font-size: 20px; cursor: pointer; color: var(--muted); }
   .sidebar-backdrop { display: block; position: fixed; inset: 0; background: rgba(15,23,42,.4); z-index: 999; }
 }
+
+.sb-hint { margin: 2px 0 6px 26px; font-size: 12px; color: var(--muted); }
+.sb-files { max-height: 260px; overflow-y: auto; }
+.sb-file-row { display: flex; align-items: center; gap: 4px; padding-left: 26px; }
+.sb-file-row .sb-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.sb-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); flex-shrink: 0; }
+.sb-ficon { width: 28px; text-align: center; flex-shrink: 0; }
+.sb-fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-comments textarea { width: 100%; resize: vertical; font-size: 14px; margin-top: 4px; }
+.sb-comment-actions { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 10px; }
+.sb-comment { border-top: 1px solid var(--line); padding: 8px 0; }
+.sb-comment-head { display: flex; align-items: center; gap: 6px; font-size: 13px; flex-wrap: wrap; }
+.sb-comment-head .muted { font-size: 12px; }
+.sb-comment-text { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin: 4px 0 0 26px; background: #f8fafc; border-radius: 6px; padding: 6px 8px; }
+.sb-comment-tools { display: flex; gap: 10px; margin: 2px 0 0 26px; }
+.activity-head.first { margin-top: 0; border-top: 0; padding-top: 0; }

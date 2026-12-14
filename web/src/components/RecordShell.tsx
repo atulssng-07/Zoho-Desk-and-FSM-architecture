@@ -13,13 +13,13 @@ type Change = { field: string; label: string; from: string; to: string };
 type SidebarData = {
   title: string;
   assigned: { id: number; userId: number; name: string; note: string; createdAt: string }[];
-  files: { id: number; fileName: string; fileType: string; sizeBytes: number; createdAt: string }[];
+  files: { id: number; fileName: string; fileType: string; sizeBytes: number; caption: string; createdAt: string; uploadedBy: number | null; uploadedByName: string | null }[];
   filesModule: string;
   comments: { id: number; userId: number | null; name: string | null; body: string; createdAt: string; editedAt: string | null }[];
   activity: { id: number; userId: number | null; name: string | null; action: string; changes: Change[]; message: string; createdAt: string }[];
   created: { by: string | null; at: string | null };
   edited: { by: string | null; at: string | null };
-  can: { assign: boolean; comment: boolean; files: boolean };
+  can: { assign: boolean; comment: boolean; files: boolean; deleteFiles: false | 'own' | 'all' };
 };
 type Person = { id: number; name: string; username: string };
 
@@ -38,6 +38,11 @@ export const Avatar = ({ name, size = 26 }: { name: string | null; size?: number
   </span>
 );
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+const ACCEPT = '.jpg,.jpeg,.png,.webp,.heic,.heif,.mp4,.mov,.m4v,.3gp,.webm,.mkv,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt';
+const size = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+let meCache: Promise<number | null> | null = null;
+const myId = () => (meCache ??= api<{ user: { id: number } }>('GET', '/auth/me').then((r) => r.user.id).catch(() => { meCache = null; return null; }));
 
 /** Load and refresh (every 15 s, and when told) the sidebar data of one record. */
 function useSidebar(recordKey: RecordKey, id: number | null) {
@@ -92,7 +97,7 @@ export function RecordShell({ recordKey, id, children, refreshKey }: { recordKey
       </aside>
       <div className="record-main">
         {children}
-        {data && <CommentsActivity recordKey={recordKey} id={id} data={data} reload={reload} />}
+        {data && <ActivityList data={data} />}
       </div>
     </div>
   );
@@ -103,6 +108,20 @@ function SidebarBody({ recordKey, id, data, reload }: { recordKey: RecordKey; id
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [me, setMe] = useState<number | null>(null);
+  useEffect(() => {
+    void myId().then(setMe);
+  }, []);
+
+  const removeFile = async (fileId: number, name: string) => {
+    if (!window.confirm(`Remove ${name}?`)) return;
+    try {
+      await api('DELETE', `/attachments/${fileId}`);
+      reload();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not remove.');
+    }
+  };
 
   const unassign = async (userId: number) => {
     try {
@@ -171,20 +190,32 @@ function SidebarBody({ recordKey, id, data, reload }: { recordKey: RecordKey; id
           <span className="sb-title">
             <span className="sb-icon" aria-hidden>📎</span> Attachments {data.files.length > 0 && <span className="sb-count">{data.files.length}</span>}
           </span>
-          {data.can.files && data.can.assign && (
-            <button type="button" className="sb-add" aria-label="Attach a file" disabled={uploading} onClick={() => fileInput.current?.click()}>
+          {data.can.files && (
+            <button type="button" className="sb-add" aria-label="Add photos, videos or files" disabled={uploading} onClick={() => fileInput.current?.click()}>
               {uploading ? '…' : '+'}
             </button>
           )}
-          <input ref={fileInput} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
+          <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden onChange={(e) => void upload(e.target.files)} />
         </div>
-        {data.files.slice(0, 8).map((f) => (
-          <a key={f.id} className="sb-file" href={`/api/attachments/${f.id}/file`} target="_blank" rel="noreferrer" title={f.fileName}>
-            {f.fileType === 'Photo' ? '🖼' : f.fileType === 'Video' ? '🎬' : '📄'} {f.fileName}
-          </a>
-        ))}
-        {data.files.length > 8 && <span className="muted small">+{data.files.length - 8} more in Files</span>}
+        {data.can.files && data.files.length === 0 && <p className="sb-hint">Photos, videos, PDF, Word, Excel · up to 25 MB each. On a phone + opens the camera too.</p>}
+        <div className="sb-files">
+          {data.files.map((f) => (
+            <div key={f.id} className="sb-file-row" title={`${f.fileName} · ${size(f.sizeBytes)}${f.uploadedByName ? ` · ${f.uploadedByName}` : ''}`}>
+              <a className="sb-file" href={`/api/attachments/${f.id}/file`} target="_blank" rel="noreferrer">
+                {f.fileType === 'Photo' ? <img className="sb-thumb" src={`/api/attachments/${f.id}/file`} alt="" loading="lazy" /> : <span className="sb-ficon">{f.fileType === 'Video' ? '🎬' : '📄'}</span>}
+                <span className="sb-fname">{f.caption || f.fileName}</span>
+              </a>
+              {(data.can.deleteFiles === 'all' || (data.can.deleteFiles === 'own' && f.uploadedBy === me)) && (
+                <button type="button" className="sb-x" aria-label={`Remove ${f.fileName}`} onClick={() => void removeFile(f.id, f.fileName)}>
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       </section>
+
+      <CommentBox recordKey={recordKey} id={id} data={data} reload={reload} me={me} />
 
       {error && <p className="error small">{error}</p>}
 
@@ -251,17 +282,13 @@ function AssignPicker({ recordKey, id, already, onDone, onCancel }: { recordKey:
   );
 }
 
-/** Comment box + Activity list: comments and every change, newest first, refreshed live. */
-function CommentsActivity({ recordKey, id, data, reload }: { recordKey: RecordKey; id: number; data: SidebarData; reload: () => void }) {
+/** Sidebar: comment box and the comments, newest first. */
+function CommentBox({ recordKey, id, data, reload, me }: { recordKey: RecordKey; id: number; data: SidebarData; reload: () => void; me: number | null }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [show, setShow] = useState<'all' | 'comments'>('all');
   const [editing, setEditing] = useState<{ id: number; body: string } | null>(null);
-  const me = useRef<number | null>(null);
-  useEffect(() => {
-    api<{ user: { id: number } }>('GET', '/auth/me').then((r) => (me.current = r.user.id)).catch(() => undefined);
-  }, []);
+  const [all, setAll] = useState(false);
 
   const send = async () => {
     if (!text.trim()) return;
@@ -296,105 +323,115 @@ function CommentsActivity({ recordKey, id, data, reload }: { recordKey: RecordKe
       setError(err instanceof ApiError ? err.message : 'Could not delete.');
     }
   };
-
-  type Item = { kind: 'comment'; at: string; c: SidebarData['comments'][number] } | { kind: 'act'; at: string; a: SidebarData['activity'][number] };
-  const items: Item[] = [
-    ...data.comments.map((c) => ({ kind: 'comment' as const, at: c.createdAt, c })),
-    ...(show === 'all' ? data.activity.map((a) => ({ kind: 'act' as const, at: a.createdAt, a })) : []),
-  ].sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+  const shown = all ? data.comments : data.comments.slice(0, 5);
 
   return (
-    <section className="card comments-activity">
-      <h2 className="section-title">Comments</h2>
-      <div className="comment-box">
-        <textarea
-          rows={3}
-          placeholder="Type a comment or remark… (Ctrl + Enter to post)"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
-          }}
-          aria-label="New comment"
-        />
-        <div className="comment-actions">
-          {error && <span className="error small">{error}</span>}
-          <button type="button" className="btn btn-small" disabled={busy || !text.trim()} onClick={() => void send()}>
-            {busy ? 'Posting…' : 'Comment'}
-          </button>
-        </div>
+    <section className="sb-section sb-comments">
+      <div className="sb-head">
+        <span className="sb-title">
+          <span className="sb-icon" aria-hidden>💬</span> Comments {data.comments.length > 0 && <span className="sb-count">{data.comments.length}</span>}
+        </span>
       </div>
-
-      <div className="activity-head">
-        <h2 className="section-title">Activity</h2>
-        <div className="seg small">
-          <button type="button" className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>
-            All changes
-          </button>
-          <button type="button" className={show === 'comments' ? 'on' : ''} onClick={() => setShow('comments')}>
-            Comments only
-          </button>
+      <textarea
+        rows={3}
+        placeholder="Write a comment or remark…"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
+        }}
+        aria-label="New comment"
+      />
+      <div className="sb-comment-actions">
+        <span className="muted small">Ctrl + Enter</span>
+        <button type="button" className="btn btn-small" disabled={busy || !text.trim()} onClick={() => void send()}>
+          {busy ? 'Posting…' : 'Comment'}
+        </button>
+      </div>
+      {error && <p className="error small">{error}</p>}
+      {shown.map((c) => (
+        <div key={c.id} className="sb-comment">
+          <div className="sb-comment-head">
+            <Avatar name={c.name} size={20} />
+            <b>{c.name ?? 'Someone'}</b>
+            <span className="muted" title={when(c.createdAt)}>
+              {ago(c.createdAt)}
+              {c.editedAt ? ' · edited' : ''}
+            </span>
+          </div>
+          {editing?.id === c.id ? (
+            <>
+              <textarea rows={3} value={editing.body} onChange={(e) => setEditing({ id: editing.id, body: e.target.value })} aria-label="Edit comment" />
+              <div className="sb-comment-actions">
+                <button type="button" className="link-btn small" onClick={() => setEditing(null)}>
+                  Cancel
+                </button>
+                <button type="button" className="btn btn-small" onClick={() => void saveEdit()}>
+                  Save
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="sb-comment-text">{c.body}</div>
+          )}
+          {me === c.userId && editing?.id !== c.id && (
+            <div className="sb-comment-tools">
+              <button type="button" className="link-btn small" onClick={() => setEditing({ id: c.id, body: c.body })}>
+                Edit
+              </button>
+              <button type="button" className="link-btn small danger" onClick={() => void remove(c.id)}>
+                Delete
+              </button>
+            </div>
+          )}
         </div>
+      ))}
+      {data.comments.length > 5 && (
+        <button type="button" className="link-btn small" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show fewer' : `Show all ${data.comments.length} comments`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** Bottom of the page: every change, newest first (comments are in the sidebar). */
+function ActivityList({ data }: { data: SidebarData }) {
+  const [all, setAll] = useState(false);
+  const items = all ? data.activity : data.activity.slice(0, 20);
+  return (
+    <section className="card comments-activity">
+      <div className="activity-head first">
+        <h2 className="section-title">Activity</h2>
+        <span className="muted small">Every change, live</span>
       </div>
       {items.length === 0 && <p className="muted small">Nothing yet.</p>}
       <ol className="activity-list">
-        {items.map((it) =>
-          it.kind === 'comment' ? (
-            <li key={`c${it.c.id}`} className="act-comment">
-              <Avatar name={it.c.name} />
-              <div className="act-body">
-                <div className="act-line">
-                  <b>{it.c.name ?? 'Someone'}</b> commented · <span title={when(it.c.createdAt)}>{ago(it.c.createdAt)}</span>
-                  {it.c.editedAt && <span className="muted"> (edited)</span>}
-                  {me.current === it.c.userId && editing?.id !== it.c.id && (
-                    <span className="act-tools">
-                      <button type="button" className="link-btn small" onClick={() => setEditing({ id: it.c.id, body: it.c.body })}>
-                        Edit
-                      </button>
-                      <button type="button" className="link-btn small danger" onClick={() => void remove(it.c.id)}>
-                        Delete
-                      </button>
-                    </span>
-                  )}
-                </div>
-                {editing?.id === it.c.id ? (
-                  <div className="comment-box">
-                    <textarea rows={2} value={editing.body} onChange={(e) => setEditing({ id: editing.id, body: e.target.value })} aria-label="Edit comment" />
-                    <div className="comment-actions">
-                      <button type="button" className="btn btn-small" onClick={() => void saveEdit()}>
-                        Save
-                      </button>
-                      <button type="button" className="link-btn small" onClick={() => setEditing(null)}>
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="comment-text">{it.c.body}</div>
-                )}
+        {items.map((a) => (
+          <li key={a.id} className="act-change">
+            <span className="act-dot" />
+            <div className="act-body">
+              <div className="act-line">
+                <b>{a.name ?? 'System'}</b> {actionText(a)} · <span title={when(a.createdAt)}>{ago(a.createdAt)}</span>
               </div>
-            </li>
-          ) : (
-            <li key={`a${it.a.id}`} className="act-change">
-              <span className="act-dot" />
-              <div className="act-body">
-                <div className="act-line">
-                  <b>{it.a.name ?? 'System'}</b> {actionText(it.a)} · <span title={when(it.a.createdAt)}>{ago(it.a.createdAt)}</span>
-                </div>
-                {it.a.changes.length > 0 && (
-                  <ul className="act-changes">
-                    {it.a.changes.map((c) => (
-                      <li key={c.field}>
-                        {c.label}: <s className="muted">{c.from || 'blank'}</s> → <b>{c.to || 'blank'}</b>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </li>
-          ),
-        )}
+              {a.changes.length > 0 && (
+                <ul className="act-changes">
+                  {a.changes.map((c) => (
+                    <li key={c.field}>
+                      {c.label}: <s className="muted">{c.from || 'blank'}</s> → <b>{c.to || 'blank'}</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </li>
+        ))}
       </ol>
+      {data.activity.length > 20 && (
+        <button type="button" className="link-btn small" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show fewer' : `Show all ${data.activity.length} changes`}
+        </button>
+      )}
     </section>
   );
 }

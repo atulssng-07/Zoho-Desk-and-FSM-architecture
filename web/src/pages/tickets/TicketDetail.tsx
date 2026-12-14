@@ -15,7 +15,6 @@ const MOVE_LABEL: Record<string, string> = {
   Cancelled: 'Cancel ticket',
 };
 
-import { Attachments } from '../../components/Attachments';
 import { RecordShell } from '../../components/RecordShell';
 
 function TicketDetailInner() {
@@ -435,7 +434,6 @@ function TicketDetailInner() {
           <p className="hint">Closed more than 7 days ago. A repeat complaint is a new ticket with Related Ticket = {t.ticketNo}.</p>
         )}
       </div>
-      <Attachments refModule="Ticket" refId={t.id} readOnly={t.status === 'Closed' || t.status === 'Cancelled' || !t.canWork} onChange={load} />
     </>
   );
 }
