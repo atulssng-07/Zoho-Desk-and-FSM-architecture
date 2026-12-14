@@ -162,6 +162,20 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## WhatsApp and customer feedback
+
+**WhatsApp button** on every ticket (and it opens by itself right after a ticket is logged, and after Resolve):
+- Message: *Ticket logged*, *Status update* (with the next visit date), *Feedback link* (once Resolved). Text can be changed before sending.
+- Send to: the caller's number used on the ticket, the ticket contact, other contacts of the customer, or **Another number**.
+- Opens WhatsApp (app or WhatsApp Web) with the text ready (wa.me link — no WhatsApp Business API needed). Each send is written on the ticket timeline.
+
+**Feedback** (needed before a ticket can be Closed):
+- Customer link `/f/<token>` (no login, works on any phone, once only): Service ★1-5, Overall experience ★1-5, each engineer who visited ★1-5, comment, name.
+- Or staff enter what the customer said on the phone (same form on the ticket page).
+- The ticket's agent gets a notification (⚠ when 2 stars or less). Reopening a ticket clears its feedback.
+- Engineers dashboard "Rating" = average of that engineer's own ratings.
+- The link uses `PUBLIC_URL` (e.g. `https://service.dreamzcraft.com`) — customers can open it only once the app is hosted on a public address.
+
 ## Adding values from a dropdown
 
 Some dropdowns end with **+ Add …** so a new value can be added without leaving the form; it is selected straight away.
@@ -516,6 +530,8 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/maps/parse` | `{ text }` Google Maps link or "lat, lng" → `{ lat, lng }` |
 | GET | `/api/maps/route?fromLat=&fromLng=&toLat=&toLng=` | road km, minutes and line |
 | GET | `/api/calls/:id/job-map` | engineer's job map: site, base, allowance, trip |
+| GET/POST | `/api/tickets/:id/whatsapp` | numbers + ready messages / note a send on the timeline |
+| GET/POST | `/api/public/feedback/:token` | customer feedback form (no login) |
 | GET | `/api/dashboard`, `/api/dashboard/:key?month=YYYY-MM` | key = home, calls, tickets, amc, engineers |
 | GET | `/api/records/:kind/:id/sidebar` | kind = ticket, call, customer, site, asset, amc, engineer: assigned, files, comments, activity |
 | POST / DELETE | `/api/records/:kind/:id/assign`, `/assign/:userId` | `{ userIds, note }` |

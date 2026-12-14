@@ -240,8 +240,8 @@ export async function engineersDashboard(db: Db, ctx: Ctx, monthRaw?: string) {
         (select count(*)::int from call_visit_days v join call_engineers ce on ce.call_id = v.call_id where ce.engineer_id = e.id and ${sql`v.visit_date >= ${r.from}::date and v.visit_date < ${r.to}::date`}) as "leftPending",
         (select coalesce(sum(tc.round_trip_km), 0)::float from travel_claims tc where tc.engineer_id = e.id and tc.status <> 'Rejected' and tc.visit_date >= ${r.from}::date and tc.visit_date < ${r.to}::date) as km,
         (select coalesce(sum(tc.amount), 0)::float from travel_claims tc where tc.engineer_id = e.id and tc.status <> 'Rejected' and tc.visit_date >= ${r.from}::date and tc.visit_date < ${r.to}::date) as allowance,
-        (select round(avg(t.feedback_rating), 1)::float from tickets t join service_calls c on c.ticket_id = t.id join call_engineers ce on ce.call_id = c.id
-           where ce.engineer_id = e.id and t.feedback_rating is not null and ${inMonth(sql`t.feedback_at`, tz, r)}) as rating
+        (select round(avg(er.rating), 1)::float from ticket_engineer_ratings er
+           where er.engineer_id = e.id and ${inMonth(sql`er.created_at`, tz, r)}) as rating
       from engineers e join zones z on z.id = e.base_zone_id
       where e.deleted_at is null and e.status <> 'Left'
       order by completed desc, e.engineer_name`,

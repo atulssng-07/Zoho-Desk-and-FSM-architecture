@@ -169,6 +169,13 @@
       "when": 1797242885079,
       "tag": "0023_editable_charge_types",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797244753593,
+      "tag": "0024_ticket_feedback",
+      "breakpoints": true
     }
   ]
 }

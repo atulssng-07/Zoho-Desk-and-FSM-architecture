@@ -36,6 +36,7 @@ import {
   serviceCalls,
   ticketActivities,
   ticketAssets,
+  ticketEngineerRatings,
   ticketCategories,
   tickets,
   TICKET_SOURCES,
@@ -56,6 +57,7 @@ import { addSlaHours, slaMinutesBetween, type Calendar } from '../sla/clock.js';
 import { loadCalendar } from '../sla/sla.service.js';
 import { notify } from '../notifications/notifications.service.js';
 import { isOption, optionChecker } from '../options/options.service.js';
+import { engineerRatings, ticketEngineers } from './feedback.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Ctx = { userId: number; access?: Access; timezone: string; today: string; now?: Date };
@@ -227,6 +229,7 @@ export async function getTicketDetail(db: Db, id: number, timezone: string, view
     .from(serviceCalls)
     .where(and(eq(serviceCalls.ticketId, id), isNull(serviceCalls.deletedAt)))
     .orderBy(asc(serviceCalls.id));
+  const [team, engineerRatingRows] = await Promise.all([ticketEngineers(db, id), engineerRatings(db, id)]);
   const rules = await rulesFor(db, [t]);
   const rule = rules.get(`${t.slaPolicyId}:${t.priority}`);
   const cal = await loadCalendar(db, timezone);
@@ -247,6 +250,9 @@ export async function getTicketDetail(db: Db, id: number, timezone: string, view
     assets: affected,
     timeline,
     visits,
+    team,
+    engineerRatings: engineerRatingRows,
+    feedbackToken: undefined, // never sent to the screen; the WhatsApp box makes the link
     allowedMoves: allowedMoves(t.status).filter((m) => !viewer || canOnTicket(viewer.access, viewer.userId, t, actionForMove(t.status, m))),
     canEdit: !viewer || canOnTicket(viewer.access, viewer.userId, t, 'write'),
     canWork: !viewer || canWorkOnTicket(viewer.access, viewer.userId, t),
@@ -728,7 +734,7 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
     }
     if (note.length < 5) f.note = 'Write what the customer says is still wrong.';
     reopened = true;
-    Object.assign(set, { reopenCount: t.reopenCount + 1, resolvedAt: null, closedAt: null, resolutionType: null, feedbackRating: null, feedbackComment: '', feedbackAt: null });
+    Object.assign(set, { reopenCount: t.reopenCount + 1, resolvedAt: null, closedAt: null, resolutionType: null, feedbackRating: null, feedbackComment: '', feedbackAt: null, feedbackExperience: null, feedbackSource: null, feedbackBy: '' });
     message = `Reopened (${t.status} → In Progress).`;
   }
   if (Object.keys(f).length) throw invalid(f);
@@ -754,33 +760,13 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
 
   return db.transaction(async (tx) => {
     const [row] = await tx.update(tickets).set(set).where(eq(tickets.id, ticketId)).returning();
+    if (reopened) await tx.delete(ticketEngineerRatings).where(eq(ticketEngineerRatings.ticketId, ticketId));
     await log(tx, ticketId, 'Status change', note ? `${message} ${reopened || to === 'Cancelled' ? 'Reason' : 'Note'}: ${note}` : message, ctx.userId);
     return row!;
   });
 }
 
 // ---- Feedback and notes --------------------------------------------------------------
-
-export async function recordFeedback(db: Db, ticketId: number, raw: unknown, ctx: Ctx) {
-  const parsed = z.object({ rating: z.union([z.number(), z.string()]).optional(), comment: z.string().default('') }).safeParse(raw ?? {});
-  if (!parsed.success) throw invalid({ rating: 'Choose a rating from 1 to 5.' });
-  const t = await getTicket(db, ticketId);
-  if (ctx.access && !canOnTicket(ctx.access, ctx.userId, t, 'read')) throw notFound('Ticket');
-  if (ctx.access && !canOnTicket(ctx.access, ctx.userId, t, 'write')) throw notPermitted('Write', ctx.access);
-  if (t.status !== 'Resolved') throw new HttpError(409, 'Feedback is taken once the ticket is Resolved.');
-  const rating = Number(parsed.data.rating);
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw invalid({ rating: 'Choose a rating from 1 to 5.' });
-  const comment = parsed.data.comment.trim().slice(0, 2000);
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(tickets)
-      .set({ feedbackRating: rating, feedbackComment: comment, feedbackAt: ctx.now ?? new Date(), updatedBy: ctx.userId, updatedAt: new Date() })
-      .where(eq(tickets.id, ticketId))
-      .returning();
-    await log(tx, ticketId, 'System', `Feedback: ${rating}/5${comment ? ` – ${comment}` : ''}`, ctx.userId);
-    return row!;
-  });
-}
 
 const NOTE_TYPES = ['Note', 'Call', 'WhatsApp', 'Email'] as const;
 

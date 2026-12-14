@@ -442,6 +442,9 @@ export type Ticket = {
   feedbackRating: number | null;
   feedbackComment: string;
   feedbackAt: string | null;
+  feedbackExperience: number | null;
+  feedbackSource: 'Staff' | 'Customer link' | null;
+  feedbackBy: string;
   parentTicketId: number | null;
   fsmWoId: string;
   createdAt: string;
@@ -459,6 +462,8 @@ export type Ticket = {
   assets: { id: number; assetCode: string; category: string; brand: string; modelNo: string; locationDetail: string; warrantyEnd: string | null }[];
   timeline: TimelineEntry[];
   visits: { id: number; callNo: string; status: string; scheduledDate: string | null; slotStart: string | null; callType: string; rescheduleCount?: number; lastReason?: string | null }[];
+  team: { id: number; name: string; designation: string }[];
+  engineerRatings: { engineerId: number; name: string; rating: number }[];
   allowedMoves: string[];
   canReopen: boolean;
   canEdit: boolean;

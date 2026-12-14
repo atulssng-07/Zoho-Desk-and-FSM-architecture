@@ -672,3 +672,41 @@ table.compact th, table.compact td { padding: 7px 10px; font-size: 14px; }
 .qa-box { width: 100%; max-width: 440px; margin: 0; box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
 .qa-box .actions { display: flex; gap: 10px; margin-top: 8px; }
 option.add-option { color: var(--teal); font-weight: 600; }
+
+/* ---- WhatsApp + feedback ---- */
+.btn-whatsapp { background: #128c4a; border-color: #128c4a; color: #fff; }
+.btn-whatsapp:hover { background: #0e7a40; }
+.head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.wa-box { max-width: 560px; }
+.wa-head { display: flex; align-items: center; gap: 8px; }
+.wa-head .section-title { margin: 0; }
+.wa-logo { color: #128c4a; display: inline-flex; }
+.wa-box textarea { font-size: 14px; line-height: 1.45; }
+.wa-box .actions { flex-wrap: wrap; align-items: center; }
+.qa-backdrop { overflow-y: auto; }
+.fb-result, .fb-form { display: grid; gap: 6px; max-width: 560px; }
+.fb-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fb-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 0; }
+.fb-comment { margin: 6px 0 0; font-style: italic; }
+.stars { color: #e8a200; font-size: 18px; letter-spacing: 1px; }
+.stars-off { color: #d5dbe3; }
+.star-pick { display: inline-flex; align-items: center; gap: 2px; }
+.star-pick button { background: none; border: 0; padding: 2px 3px; font-size: 22px; line-height: 1; color: #d5dbe3; cursor: pointer; }
+.star-pick button.on { color: #e8a200; }
+.star-pick .muted { margin-left: 6px; min-width: 70px; }
+/* public feedback form */
+.pf-q { padding: 12px 0; border-bottom: 1px solid var(--line); text-align: center; }
+.pf-label { font-weight: 600; font-size: 16px; }
+.pf-stars { display: flex; justify-content: center; gap: 4px; margin-top: 6px; }
+.pf-stars button { background: none; border: 0; font-size: 38px; line-height: 1; color: #d5dbe3; cursor: pointer; padding: 4px; min-width: 48px; min-height: 48px; }
+.pf-stars button.on { color: #e8a200; }
+.pf-word { font-size: 13px; color: var(--muted); min-height: 18px; }
+.pf-group { margin-top: 10px; }
+.pf-group > .pf-label { margin-top: 6px; }
+.pf-group .pf-q .pf-label { font-weight: 500; font-size: 15px; }
+.public-card .field { margin-top: 14px; }
+.pf-thanks { font-size: 44px; }
+@media (max-width: 600px) {
+  .wa-box { padding: 14px; }
+  .head-actions .btn { padding: 8px 12px; }
+}

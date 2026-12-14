@@ -572,6 +572,11 @@ export const tickets = pgTable(
     feedbackRating: integer('feedback_rating'),
     feedbackComment: text('feedback_comment').notNull().default(''),
     feedbackAt: timestamp('feedback_at', { withTimezone: true }),
+    // Customer feedback: feedbackRating = service quality; experience = overall experience (1-5)
+    feedbackExperience: integer('feedback_experience'),
+    feedbackSource: varchar('feedback_source', { length: 20 }), // 'Staff' | 'Customer link'
+    feedbackBy: varchar('feedback_by', { length: 140 }).notNull().default(''),
+    feedbackToken: varchar('feedback_token', { length: 64 }).unique(), // customer's feedback link
     parentTicketId: bigint('parent_ticket_id', { mode: 'number' }).references((): AnyPgColumn => tickets.id, { onDelete: 'restrict' }),
     fsmWoId: varchar('fsm_wo_id', { length: 60 }).notNull().default(''),
     ...audit,
@@ -587,6 +592,7 @@ export const tickets = pgTable(
     check('tickets_priority_check', sql`${t.priority} in ('P1', 'P2', 'P3', 'P4')`),
     check('tickets_sla_status_check', inList(t.slaStatus, SLA_STATUSES)),
     check('tickets_rating_check', sql`${t.feedbackRating} is null or ${t.feedbackRating} between 1 and 5`),
+    check('tickets_experience_check', sql`${t.feedbackExperience} is null or ${t.feedbackExperience} between 1 and 5`),
     check('tickets_affected_check', sql`${t.affectedCount} is null or ${t.affectedCount} >= 0`),
     check('tickets_charge_value_check', sql`${t.serviceCharge} is null or ${t.serviceCharge} >= 0`),
     check('tickets_not_own_parent', sql`${t.parentTicketId} is null or ${t.parentTicketId} <> ${t.id}`),
@@ -1168,3 +1174,20 @@ export type SlaRule = typeof slaPolicyRules.$inferSelect;
 export type BusinessHour = typeof businessHours.$inferSelect;
 export type Ticket = typeof tickets.$inferSelect;
 export type ServiceCall = typeof serviceCalls.$inferSelect;
+
+/** Customer's rating of each engineer who worked on a ticket's visits (from the feedback form). */
+export const ticketEngineerRatings = pgTable(
+  'ticket_engineer_ratings',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    ticketId: bigint('ticket_id', { mode: 'number' }).notNull().references(() => tickets.id, { onDelete: 'cascade' }),
+    engineerId: bigint('engineer_id', { mode: 'number' }).notNull().references(() => engineers.id, { onDelete: 'cascade' }),
+    rating: integer('rating').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('ticket_engineer_ratings_unique').on(t.ticketId, t.engineerId),
+    index('ticket_engineer_ratings_engineer_idx').on(t.engineerId),
+    check('ticket_engineer_ratings_rating_check', sql`${t.rating} between 1 and 5`),
+  ],
+);

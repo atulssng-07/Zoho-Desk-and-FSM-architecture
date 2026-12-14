@@ -189,7 +189,7 @@ export function TicketForm() {
     };
     try {
       const t = editing ? await api<Ticket>('PUT', `/tickets/${ticketId}`, body) : await api<Ticket>('POST', '/tickets', body);
-      go(`/tickets/${t.id}`, { type: 'success', text: editing ? 'Ticket updated.' : `Ticket ${t.ticketNo} logged.` });
+      go(editing ? `/tickets/${t.id}` : `/tickets/${t.id}?wa=created`, { type: 'success', text: editing ? 'Ticket updated.' : `Ticket ${t.ticketNo} logged.` });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && Array.isArray(err.data.duplicates)) {
         setDuplicates(err.data.duplicates as Duplicate[]);

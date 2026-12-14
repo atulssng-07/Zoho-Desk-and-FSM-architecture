@@ -1,6 +1,7 @@
 /** 1.9 Ticket page: details, SLA, status moves, feedback and the timeline (1.11). */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { WhatsAppSend } from '../../components/WhatsAppSend';
 import { api, ApiError, CALL_STATUS_BADGE, formatDate, formatDateTime, formatMoney, getMeta, PRIORITY_BADGE, shortDay, SLA_BADGE, STATUS_BADGE, type Meta, type Ticket } from '../../api';
 import { Can } from '../../App';
 
@@ -27,7 +28,10 @@ function TicketDetailInner() {
   const [move, setMove] = useState<string | null>(null);
   const [moveForm, setMoveForm] = useState({ note: '', resolutionType: '', resolutionNotes: '' });
   const [moveFields, setMoveFields] = useState<Record<string, string>>({});
-  const [feedback, setFeedback] = useState({ rating: '', comment: '' });
+  const [feedback, setFeedback] = useState<{ serviceRating: number; experienceRating: number; comment: string; engineers: Record<number, number> }>({ serviceRating: 0, experienceRating: 0, comment: '', engineers: {} });
+  const [wa, setWa] = useState<null | { kind?: 'created' | 'update' | 'feedback'; intro?: string }>(null);
+  const [params, setParams] = useSearchParams();
+  const [changeFb, setChangeFb] = useState(false);
   const [feedbackError, setFeedbackError] = useState('');
   const [note, setNote] = useState({ activityType: 'Note', message: '' });
   const [noteError, setNoteError] = useState('');
@@ -43,6 +47,14 @@ function TicketDetailInner() {
     void load();
     getMeta().then(setMeta).catch(() => undefined);
   }, [load]);
+  // Just logged: offer to tell the customer on WhatsApp
+  useEffect(() => {
+    if (params.get('wa') !== 'created') return;
+    setWa({ kind: 'created', intro: 'Ticket logged. Let the customer know on WhatsApp.' });
+    const next = new URLSearchParams(params);
+    next.delete('wa');
+    setParams(next, { replace: true });
+  }, [params, setParams]);
 
   const startMove = (to: string) => {
     setMove(to);
@@ -59,6 +71,7 @@ function TicketDetailInner() {
     try {
       await api('POST', `/tickets/${ticketId}/status`, { status: move, ...moveForm, resolutionType: moveForm.resolutionType || null });
       setMessage(`Status changed to ${move}.`);
+      if (move === 'Resolved') setWa({ kind: 'feedback', intro: 'Ticket resolved. Send the feedback link so the customer can rate the service and the engineer.' });
       setMove(null);
       await load();
     } catch (err) {
@@ -75,11 +88,17 @@ function TicketDetailInner() {
     e.preventDefault();
     setFeedbackError('');
     try {
-      await api('POST', `/tickets/${ticketId}/feedback`, feedback);
+      await api('POST', `/tickets/${ticketId}/feedback`, {
+        serviceRating: feedback.serviceRating || null,
+        experienceRating: feedback.experienceRating || null,
+        comment: feedback.comment,
+        engineers: Object.entries(feedback.engineers).map(([engineerId, rating]) => ({ engineerId: Number(engineerId), rating })),
+      });
       setMessage('Feedback recorded. The ticket can now be closed.');
+      setChangeFb(false);
       await load();
     } catch (err) {
-      setFeedbackError(err instanceof ApiError ? err.fields.rating ?? err.message : 'Could not reach the server.');
+      setFeedbackError(err instanceof ApiError ? Object.values(err.fields)[0] ?? err.message : 'Could not reach the server.');
     }
   };
 
@@ -127,12 +146,20 @@ function TicketDetailInner() {
             {t.reopenCount > 0 && <span className="badge badge-amber">Reopened {t.reopenCount}×</span>}
           </div>
         </div>
-        {editable && (
-          <Link to={`/tickets/${t.id}/edit`} className="btn btn-secondary">
-            Edit ticket
-          </Link>
-        )}
+        <div className="head-actions">
+          {t.canWork && (
+            <button type="button" className="btn btn-whatsapp" onClick={() => setWa({})}>
+              WhatsApp
+            </button>
+          )}
+          {editable && (
+            <Link to={`/tickets/${t.id}/edit`} className="btn btn-secondary">
+              Edit ticket
+            </Link>
+          )}
+        </div>
       </div>
+      {wa && <WhatsAppSend ticketId={t.id} kind={wa.kind} intro={wa.intro} onClose={() => setWa(null)} onSent={() => void load()} />}
 
       {message && (
         <div className="alert alert-success" role="status">
@@ -217,31 +244,65 @@ function TicketDetailInner() {
       )}
 
       {/* Feedback, needed before closing */}
-      {t.status === 'Resolved' && t.canWork && (
-        <form className="card form" onSubmit={saveFeedback} noValidate>
-          <h2 className="section-title">Customer feedback {t.feedbackAt ? '(recorded)' : '(needed before closing)'}</h2>
-          {t.feedbackAt ? (
-            <p>
-              {'★'.repeat(t.feedbackRating ?? 0)}
-              {'☆'.repeat(5 - (t.feedbackRating ?? 0))} {t.feedbackComment && <span className="muted">– {t.feedbackComment}</span>}
-            </p>
-          ) : null}
-          <div className="inline-add">
-            <select aria-label="Rating" value={feedback.rating} onChange={(e) => setFeedback({ ...feedback, rating: e.target.value })}>
-              <option value="">Rating…</option>
-              {[5, 4, 3, 2, 1].map((n) => (
-                <option key={n} value={n}>
-                  {n} – {['Very poor', 'Poor', 'OK', 'Good', 'Excellent'][n - 1]}
-                </option>
-              ))}
-            </select>
-            <input type="text" maxLength={2000} placeholder="Customer's words (optional)" aria-label="Feedback comment" value={feedback.comment} onChange={(e) => setFeedback({ ...feedback, comment: e.target.value })} />
-            <button type="submit" className="btn btn-small">
-              {t.feedbackAt ? 'Update feedback' : 'Save feedback'}
-            </button>
-            {feedbackError && <p className="error">{feedbackError}</p>}
+      {(t.feedbackAt || (t.status === 'Resolved' && t.canWork)) && (
+        <section className="card">
+          <div className="section-head">
+            <h2 className="section-title">Customer feedback {t.feedbackAt ? '' : '(needed before closing)'}</h2>
+            {t.status === 'Resolved' && t.canWork && !t.feedbackAt && (
+              <button type="button" className="btn btn-whatsapp btn-small" onClick={() => setWa({ kind: 'feedback' })}>
+                Send feedback link
+              </button>
+            )}
           </div>
-        </form>
+          {t.feedbackAt ? (
+            <div className="fb-result">
+              <div className="fb-row">
+                <span>Service</span>
+                <Stars n={t.feedbackRating} />
+              </div>
+              {t.feedbackExperience && (
+                <div className="fb-row">
+                  <span>Overall experience</span>
+                  <Stars n={t.feedbackExperience} />
+                </div>
+              )}
+              {t.engineerRatings.map((e) => (
+                <div className="fb-row" key={e.engineerId}>
+                  <span>Engineer · {e.name}</span>
+                  <Stars n={e.rating} />
+                </div>
+              ))}
+              {t.feedbackComment && <p className="fb-comment">“{t.feedbackComment}”</p>}
+              <p className="muted small">
+                {t.feedbackSource === 'Customer link' ? `Given by the customer from the link${t.feedbackBy ? ` (${t.feedbackBy})` : ''}` : `Entered by ${t.feedbackBy || 'staff'}`} · {formatDateTime(t.feedbackAt)}
+              </p>
+            </div>
+          ) : (
+            <p className="hint">Send the link on WhatsApp — the customer rates it on their phone — or enter what they said on the phone below.</p>
+          )}
+          {t.status === 'Resolved' && t.canWork && t.feedbackAt && !changeFb && (
+            <button type="button" className="link-btn small" onClick={() => setChangeFb(true)}>
+              Change feedback
+            </button>
+          )}
+          {t.status === 'Resolved' && t.canWork && (!t.feedbackAt || changeFb) && (
+            <form className="form fb-form" onSubmit={saveFeedback} noValidate>
+              <h3 className="small">{t.feedbackAt ? 'Change feedback' : 'Enter feedback taken on the phone'}</h3>
+              <RateRow label="Service" value={feedback.serviceRating} onChange={(n) => setFeedback({ ...feedback, serviceRating: n })} />
+              <RateRow label="Overall experience" value={feedback.experienceRating} onChange={(n) => setFeedback({ ...feedback, experienceRating: n })} />
+              {t.team.map((e) => (
+                <RateRow key={e.id} label={`Engineer · ${e.name}`} value={feedback.engineers[e.id] ?? 0} onChange={(n) => setFeedback({ ...feedback, engineers: { ...feedback.engineers, [e.id]: n } })} />
+              ))}
+              <input type="text" maxLength={2000} placeholder="Customer's words (optional)" aria-label="Feedback comment" value={feedback.comment} onChange={(e) => setFeedback({ ...feedback, comment: e.target.value })} />
+              <div className="form-actions">
+                <button type="submit" className="btn btn-small">
+                  {t.feedbackAt ? 'Update feedback' : 'Save feedback'}
+                </button>
+              </div>
+              {feedbackError && <p className="error">{feedbackError}</p>}
+            </form>
+          )}
+        </section>
       )}
 
       <div className="detail-grid">
@@ -445,5 +506,33 @@ export function TicketDetail() {
     <RecordShell recordKey="ticket" id={ticketId ? Number(ticketId) : null}>
       <TicketDetailInner />
     </RecordShell>
+  );
+}
+
+const RATE_LABELS = ['Very poor', 'Poor', 'OK', 'Good', 'Excellent'];
+
+function Stars({ n }: { n: number | null }) {
+  const v = n ?? 0;
+  return (
+    <span className="stars" aria-label={`${v} of 5`} title={RATE_LABELS[v - 1]}>
+      {'★'.repeat(v)}
+      <span className="stars-off">{'★'.repeat(5 - v)}</span> <span className="muted small">{v ? RATE_LABELS[v - 1] : ''}</span>
+    </span>
+  );
+}
+
+function RateRow({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
+  return (
+    <div className="fb-row">
+      <span>{label}</span>
+      <span className="star-pick" role="radiogroup" aria-label={label}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button type="button" key={n} role="radio" aria-checked={value === n} className={n <= value ? 'on' : ''} title={RATE_LABELS[n - 1]} onClick={() => onChange(n)}>
+            ★
+          </button>
+        ))}
+        <span className="muted small">{value ? RATE_LABELS[value - 1] : ''}</span>
+      </span>
+    </div>
   );
 }

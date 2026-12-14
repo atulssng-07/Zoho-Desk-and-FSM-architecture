@@ -42,9 +42,9 @@ import {
   findCustomers,
   getTicketDetail,
   listTickets,
-  recordFeedback,
   updateTicket,
 } from './tickets/tickets.service.js';
+import { logWhatsApp, publicFeedback, recordFeedback, submitPublicFeedback, whatsappInfo } from './tickets/feedback.service.js';
 import { COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
 import { checkAttachmentAccess, getAttachment, listAttachments, parseRef, removeAttachment, saveAttachment, storedPath } from './attachments/attachments.service.js';
 import express from 'express';
@@ -168,6 +168,14 @@ export function apiRoutes(
   });
   api.post('/public/site-location/:token', rateLimit(10, 60 * 60_000), async (req, res) => {
     res.json(await submitPublicLocation(db, String(req.params.token), req.body));
+  });
+  // Customer feedback form (link sent on WhatsApp once the ticket is resolved)
+  api.get('/public/feedback/:token', publicLimit, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await publicFeedback(db, String(req.params.token)));
+  });
+  api.post('/public/feedback/:token', rateLimit(10, 60 * 60_000), async (req, res) => {
+    res.json(await submitPublicFeedback(db, String(req.params.token), req.body));
   });
   api.get('/public/track/:token', publicLimit, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -761,7 +769,16 @@ export function apiRoutes(
   });
 
   api.post('/tickets/:ticketId/feedback', async (req, res) => {
-    res.json(await recordFeedback(db, tid(req), req.body, ctx(req)));
+    res.json(await recordFeedback(db, tid(req), req.body, { ...ctx(req), userName: req.user!.fullName || req.user!.username }));
+  });
+
+  // WhatsApp: numbers + ready messages; and a timeline line once sent
+  api.get('/tickets/:ticketId/whatsapp', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await whatsappInfo(db, tid(req), baseUrl(req), viewer(req)));
+  });
+  api.post('/tickets/:ticketId/whatsapp', async (req, res) => {
+    res.status(201).json(await logWhatsApp(db, tid(req), req.body, viewer(req)));
   });
 
   api.post('/tickets/:ticketId/activities', async (req, res) => {
