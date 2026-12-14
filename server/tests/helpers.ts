@@ -1,3 +1,4 @@
+import type { MailMessage } from '../src/communications/comms.service.js';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth/auth.js';
@@ -20,7 +21,7 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate ticket_engineer_ratings, record_activity, record_comments, record_assignments, call_reschedules, call_visit_days, travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
+  await pool.query('truncate communications, ticket_engineer_ratings, record_activity, record_comments, record_assignments, call_reschedules, call_visit_days, travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
   await pool.query('insert into roles select * from seed.roles; insert into doc_permissions select * from seed.doc_permissions; insert into select_options select * from seed.select_options; delete from app_settings; insert into app_settings select * from seed.app_settings;');
   await pool.query("select setval('roles_id_seq', (select max(id) from roles)), setval('doc_permissions_id_seq', (select max(id) from doc_permissions)), setval('select_options_id_seq', (select max(id) from select_options))");
   await pool.query('alter sequence site_code_seq restart with 1');
@@ -104,12 +105,28 @@ export function fakeRouting() {
   return { state, fetch };
 }
 
+/** Fake mail server: keeps what was sent; set fail to make it refuse. */
+export function fakeMail() {
+  const sent: MailMessage[] = [];
+  const state = { fail: '' };
+  return {
+    sent,
+    state,
+    sender: async (m: MailMessage) => {
+      if (state.fail) throw new Error(state.fail);
+      sent.push(m);
+      return { messageId: `<test-${sent.length}@mail.test>` };
+    },
+  };
+}
+
 export function testApp(env: Record<string, string> = {}) {
   const erp = fakeErpnext();
   const push = fakePush();
   const routing = fakeRouting();
-  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent', pushSender: push.sender, routingFetch: routing.fetch });
-  return { app, erp, push, routing };
+  const mail = fakeMail();
+  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent', pushSender: push.sender, routingFetch: routing.fetch, mailSender: mail.sender });
+  return { app, erp, push, routing, mail };
 }
 
 export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true, role = 'Service Coordinator') {

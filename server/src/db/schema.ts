@@ -44,6 +44,7 @@ export const users = pgTable(
     username: varchar('username', { length: 80 }).notNull().unique(),
     fullName: varchar('full_name', { length: 140 }).notNull().default(''),
     email: varchar('email', { length: 140 }),
+    emailSignature: text('email_signature').notNull().default(''), // HTML, added to emails on request
     mobile: varchar('mobile', { length: 20 }).notNull().default(''),
     telegramChatId: varchar('telegram_chat_id', { length: 40 }).notNull().default(''),
     passwordHash: text('password_hash').notNull(),
@@ -1189,5 +1190,39 @@ export const ticketEngineerRatings = pgTable(
     uniqueIndex('ticket_engineer_ratings_unique').on(t.ticketId, t.engineerId),
     index('ticket_engineer_ratings_engineer_idx').on(t.engineerId),
     check('ticket_engineer_ratings_rating_check', sql`${t.rating} between 1 and 5`),
+  ],
+);
+
+export const COMM_CHANNELS = ['Email', 'WhatsApp', 'Call'] as const;
+export type CommChannel = (typeof COMM_CHANNELS)[number];
+export const COMM_STATUSES = ['Sent', 'Failed', 'Opened'] as const;
+
+/** Emails, WhatsApp messages and calls to a customer (customer page and tickets). */
+export const communications = pgTable(
+  'communications',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    channel: varchar('channel', { length: 20 }).$type<CommChannel>().notNull(),
+    customerId: bigint('customer_id', { mode: 'number' }).notNull().references(() => customers.id, { onDelete: 'cascade' }),
+    contactId: bigint('contact_id', { mode: 'number' }).references(() => contacts.id, { onDelete: 'set null' }),
+    ticketId: bigint('ticket_id', { mode: 'number' }).references(() => tickets.id, { onDelete: 'set null' }),
+    fromAddress: varchar('from_address', { length: 200 }).notNull().default(''),
+    toAddress: text('to_address').notNull(), // emails (comma separated) or a mobile
+    cc: text('cc').array().notNull().default(sql`'{}'::text[]`),
+    bcc: text('bcc').array().notNull().default(sql`'{}'::text[]`),
+    subject: varchar('subject', { length: 300 }).notNull().default(''),
+    body: text('body').notNull().default(''), // HTML for email, text for WhatsApp
+    files: jsonb('files').$type<{ name: string; size: number; attachmentId?: number }[]>().notNull().default(sql`'[]'::jsonb`),
+    status: varchar('status', { length: 20 }).notNull().default('Sent'),
+    error: text('error').notNull().default(''),
+    messageId: varchar('message_id', { length: 300 }).notNull().default(''),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('communications_customer_idx').on(t.customerId, t.createdAt),
+    index('communications_ticket_idx').on(t.ticketId),
+    check('communications_channel_check', inList(t.channel, COMM_CHANNELS)),
+    check('communications_status_check', inList(t.status, COMM_STATUSES)),
   ],
 );

@@ -5,6 +5,7 @@ import { api, MOBILE_RE } from '../../api';
 import { useCustomer } from './CustomerLayout';
 import { Can } from '../../App';
 import { RecordShell } from '../../components/RecordShell';
+import { ContactActions } from '../../components/ContactActions';
 
 function CustomerOverviewInner() {
   const { data, act, busy } = useCustomer();
@@ -85,6 +86,7 @@ function CustomerOverviewInner() {
                     <td>{fromErp ? 'ERPNext' : 'HelpDesk Pro'}</td>
                     <td className="actions">
                       <div className="row-actions">
+                        <ContactActions size="sm" customerId={customer.id} customerName={customer.customerName} contacts={contacts} contact={c} />
                         {!c.isPrimary && (
                           <button
                             type="button"

@@ -32,6 +32,9 @@ export const ACTION_LABELS = {
   approve: 'Record customer approval',
   billing: 'Invoice & payment',
   complete: 'Start / complete work',
+  whatsapp: 'WhatsApp',
+  email: 'Send email',
+  call: 'Call (dial)',
 } as const;
 export type Action = keyof typeof ACTION_LABELS;
 
@@ -53,6 +56,11 @@ export const DOCTYPES = {
   'Live Location': { actions: ['read'], owner: false, note: 'Live map of engineers and their GPS trail.' },
   Customer: { actions: ['read', 'sync'], owner: false, note: 'Customers come from ERPNext; Sync runs the ERPNext pull.' },
   Contact: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
+  Communication: {
+    actions: ['read', 'whatsapp', 'email', 'call'],
+    owner: false,
+    note: 'WhatsApp / Email / Call icons on customers and tickets. Read = see the customer\'s communication history.',
+  },
   Site: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   Zone: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: 'Setup → Zones: zone name, state and the cities / areas it covers. Delete only when no site or engineer uses it.' },
   Asset: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },

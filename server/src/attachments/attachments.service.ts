@@ -132,7 +132,8 @@ export async function checkAttachmentAccess(db: Db, module: AttachmentModule, re
   }
   const parent = PARENT[module];
   if (!can(access, parent, 'read')) refuse(access, parent, 'read');
-  if (mode !== 'see' && !can(access, parent, 'write')) refuse(access, parent, 'write');
+  // Customers come from ERPNext and have no Write here: reading the customer is enough to add files
+  if (mode !== 'see' && module !== 'Customer' && !can(access, parent, 'write')) refuse(access, parent, 'write');
 }
 
 export function parseRef(moduleRaw: unknown, idRaw: unknown): { module: AttachmentModule; refId: number } {

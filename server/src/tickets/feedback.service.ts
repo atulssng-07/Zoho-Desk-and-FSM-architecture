@@ -14,7 +14,7 @@
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { callEngineers, contacts, customers, engineers, serviceCalls, sites, ticketActivities, ticketEngineerRatings, tickets } from '../db/schema.js';
+import { callEngineers, communications, contacts, customers, engineers, serviceCalls, sites, ticketActivities, ticketEngineerRatings, tickets } from '../db/schema.js';
 import { canOnTicket, canWorkOnTicket, type Access } from '../auth/permissions.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
@@ -282,6 +282,7 @@ export async function logWhatsApp(db: Db, ticketId: number, raw: unknown, viewer
   const t = await loadTicket(db, ticketId);
   if (!canOnTicket(viewer.access, viewer.userId, t, 'read')) throw notFound('Ticket');
   if (!canWorkOnTicket(viewer.access, viewer.userId, t)) throw notPermitted('Write', viewer.access);
+  if (!viewer.access.isAdmin && !viewer.access.perms.Communication?.whatsapp) throw notPermitted('WhatsApp (Communication)', viewer.access);
   const p = z.object({ kind: z.enum(['created', 'update', 'feedback', 'custom']).default('custom'), mobile: z.string().default(''), name: z.string().default('') }).safeParse(raw ?? {});
   if (!p.success) throw invalid({ form: 'The form data is not valid.' });
   const mobile = normalizePhone(p.data.mobile);
@@ -289,5 +290,7 @@ export async function logWhatsApp(db: Db, ticketId: number, raw: unknown, viewer
   const what = { created: 'ticket logged', update: 'status update', feedback: 'feedback link', custom: 'message' }[p.data.kind];
   const name = p.data.name.trim().slice(0, 140);
   await db.insert(ticketActivities).values({ ticketId, activityType: 'WhatsApp', message: `WhatsApp (${what}) sent to ${name ? `${name} ` : ''}${mobile}`, isPublic: false, userId: viewer.userId });
+  // Also in the customer's communication history
+  await db.insert(communications).values({ channel: 'WhatsApp', customerId: t.customerId, ticketId, toAddress: mobile, body: `${t.ticketNo}: ${what}${name ? ` to ${name}` : ''}`, userId: viewer.userId });
   return { ok: true };
 }

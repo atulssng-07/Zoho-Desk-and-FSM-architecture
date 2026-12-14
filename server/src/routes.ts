@@ -19,7 +19,7 @@ import { createContact, makePrimary, removeContact, updateContact } from './cust
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
 import { and, eq, isNull } from 'drizzle-orm';
-import { engineers } from './db/schema.js';
+import { engineers, users } from './db/schema.js';
 import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, PRIORITIES, SITE_STATUSES } from './db/schema.js';
 import { syncHolidays } from './sla/holiday-sync.js';
 import {
@@ -44,6 +44,7 @@ import {
   listTickets,
   updateTicket,
 } from './tickets/tickets.service.js';
+import { emailContext, history as commHistory, logContact, saveSignature, sendEmail } from './communications/comms.service.js';
 import { logWhatsApp, publicFeedback, recordFeedback, submitPublicFeedback, whatsappInfo } from './tickets/feedback.service.js';
 import { COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
 import { checkAttachmentAccess, getAttachment, listAttachments, parseRef, removeAttachment, saveAttachment, storedPath } from './attachments/attachments.service.js';
@@ -770,6 +771,28 @@ export function apiRoutes(
 
   api.post('/tickets/:ticketId/feedback', async (req, res) => {
     res.json(await recordFeedback(db, tid(req), req.body, { ...ctx(req), userName: req.user!.fullName || req.user!.username }));
+  });
+
+  // Customer page: WhatsApp / Email / Call (Role Permissions → Communication; checked in the service)
+  api.get('/customers/:customerId/communications', async (req, res) => {
+    res.json(await commHistory(db, id(req, 'customerId', 'Customer'), viewer(req), { channel: typeof req.query.channel === 'string' ? req.query.channel : undefined }));
+  });
+  api.get('/customers/:customerId/email', async (req, res) => {
+    const t = Number(req.query.ticketId);
+    res.json(await emailContext(db, id(req, 'customerId', 'Customer'), viewer(req), Number.isInteger(t) && t > 0 ? t : undefined));
+  });
+  api.post('/customers/:customerId/email', async (req, res) => {
+    res.status(201).json(await sendEmail(db, config.uploadDir, id(req, 'customerId', 'Customer'), req.body, viewer(req)));
+  });
+  api.post('/customers/:customerId/contact-log', async (req, res) => {
+    res.status(201).json(await logContact(db, id(req, 'customerId', 'Customer'), req.body, viewer(req)));
+  });
+  api.get('/my/signature', async (req, res) => {
+    const [u] = await db.select({ signature: users.emailSignature }).from(users).where(eq(users.id, req.user!.id)).limit(1);
+    res.json({ signature: u?.signature ?? '' });
+  });
+  api.put('/my/signature', async (req, res) => {
+    res.json(await saveSignature(db, req.user!.id, req.body));
   });
 
   // WhatsApp: numbers + ready messages; and a timeline line once sent

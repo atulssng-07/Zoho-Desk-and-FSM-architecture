@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { WhatsAppSend } from '../../components/WhatsAppSend';
 import { api, ApiError, CALL_STATUS_BADGE, formatDate, formatDateTime, formatMoney, getMeta, PRIORITY_BADGE, shortDay, SLA_BADGE, STATUS_BADGE, type Meta, type Ticket } from '../../api';
-import { Can } from '../../App';
+import { Can, useCan } from '../../App';
 
 const MOVE_LABEL: Record<string, string> = {
   Acknowledged: 'Acknowledge',
@@ -32,6 +32,7 @@ function TicketDetailInner() {
   const [wa, setWa] = useState<null | { kind?: 'created' | 'update' | 'feedback'; intro?: string }>(null);
   const [params, setParams] = useSearchParams();
   const [changeFb, setChangeFb] = useState(false);
+  const canWa = useCan('Communication', 'whatsapp');
   const [feedbackError, setFeedbackError] = useState('');
   const [note, setNote] = useState({ activityType: 'Note', message: '' });
   const [noteError, setNoteError] = useState('');
@@ -50,11 +51,11 @@ function TicketDetailInner() {
   // Just logged: offer to tell the customer on WhatsApp
   useEffect(() => {
     if (params.get('wa') !== 'created') return;
-    setWa({ kind: 'created', intro: 'Ticket logged. Let the customer know on WhatsApp.' });
+    if (canWa) setWa({ kind: 'created', intro: 'Ticket logged. Let the customer know on WhatsApp.' });
     const next = new URLSearchParams(params);
     next.delete('wa');
     setParams(next, { replace: true });
-  }, [params, setParams]);
+  }, [params, setParams, canWa]);
 
   const startMove = (to: string) => {
     setMove(to);
@@ -71,7 +72,7 @@ function TicketDetailInner() {
     try {
       await api('POST', `/tickets/${ticketId}/status`, { status: move, ...moveForm, resolutionType: moveForm.resolutionType || null });
       setMessage(`Status changed to ${move}.`);
-      if (move === 'Resolved') setWa({ kind: 'feedback', intro: 'Ticket resolved. Send the feedback link so the customer can rate the service and the engineer.' });
+      if (move === 'Resolved' && canWa) setWa({ kind: 'feedback', intro: 'Ticket resolved. Send the feedback link so the customer can rate the service and the engineer.' });
       setMove(null);
       await load();
     } catch (err) {
@@ -147,7 +148,7 @@ function TicketDetailInner() {
           </div>
         </div>
         <div className="head-actions">
-          {t.canWork && (
+          {t.canWork && canWa && (
             <button type="button" className="btn btn-whatsapp" onClick={() => setWa({})}>
               WhatsApp
             </button>
@@ -248,7 +249,7 @@ function TicketDetailInner() {
         <section className="card">
           <div className="section-head">
             <h2 className="section-title">Customer feedback {t.feedbackAt ? '' : '(needed before closing)'}</h2>
-            {t.status === 'Resolved' && t.canWork && !t.feedbackAt && (
+            {t.status === 'Resolved' && t.canWork && canWa && !t.feedbackAt && (
               <button type="button" className="btn btn-whatsapp btn-small" onClick={() => setWa({ kind: 'feedback' })}>
                 Send feedback link
               </button>

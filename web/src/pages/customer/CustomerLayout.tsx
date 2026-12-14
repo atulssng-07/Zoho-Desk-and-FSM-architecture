@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, ApiError, formatDateTime, type CustomerDetailData } from '../../api';
+import { ContactActions } from '../../components/ContactActions';
+import { useCan } from '../../App';
 
 export type CustomerContext = {
   data: CustomerDetailData;
@@ -23,6 +25,7 @@ export function CustomerLayout() {
   const [data, setData] = useState<CustomerDetailData | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const canHistory = useCan('Communication', 'read');
 
   const reload = useCallback(() => {
     api<CustomerDetailData>('GET', `/customers/${customerId}`)
@@ -86,7 +89,15 @@ export function CustomerLayout() {
             {customer.lastSyncedAt && ` · synced from ERPNext ${formatDateTime(customer.lastSyncedAt)}`}
           </p>
         </div>
-        <span className={`badge badge-lg${blocked ? ' badge-red' : ''}`}>{customer.status}</span>
+        <div className="head-actions">
+          <ContactActions
+            customerId={customer.id}
+            customerName={customer.customerName}
+            contacts={data.contacts}
+            onDone={(text) => navigate(location.pathname + location.search, { replace: true, state: { flash: { type: 'success', text } } })}
+          />
+          <span className={`badge badge-lg${blocked ? ' badge-red' : ''}`}>{customer.status}</span>
+        </div>
       </div>
 
       {blocked && (
@@ -111,6 +122,7 @@ export function CustomerLayout() {
         <NavLink to={`${base}/tickets`}>
           Tickets {counts.openTickets > 0 && <span className="count">{counts.openTickets} open</span>}
         </NavLink>
+        {canHistory && <NavLink to={`${base}/communications`}>Communication</NavLink>}
       </nav>
 
       <Outlet context={{ data, reload, act, busy } satisfies CustomerContext} />

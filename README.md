@@ -162,6 +162,26 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## WhatsApp / Email / Call on the customer page
+
+Icons at the top of every customer, and small ones on each contact row:
+- **WhatsApp** – choose the contact (WhatsApp number, else mobile) or another number, write the text, *Open WhatsApp*.
+- **Call** – opens the phone dialer with the number (`tel:`); on a computer, the calling app if any.
+- **Email** – email box like ERPNext: From, To (contacts suggested), CC/BCC (▾), Subject, rich text (styles, bold/italic/underline/strike, colours, quote, code, link, picture, lists, align, indent, table), **Add Signature** (set in My Account), **Send me a copy** (BCC to your user email), **Send Read Receipt**, **Attach Document Print** (Customer Summary PDF), **Select Attachments** / **+ Add Attachment** (customer, site and ticket files; new files also kept in the customer's Attachments). Limit 20 MB.
+- Everything is kept in the customer's **Communication** tab. Ticket WhatsApp messages show there too.
+
+**Permission** – Setup → Roles & Permissions → **Communication**: `WhatsApp`, `Send email`, `Call (dial)`, `Read` (history). Starting rights: Manager / Service Coordinator / Support Agent all; Accounts Team email + call; Director read; Engineer call. Admin always all.
+
+**Email setup (.env)** – email is sent by our server:
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=dreamzinfomatics@gmail.com
+SMTP_PASS=<Gmail App Password, 16 letters>
+MAIL_FROM=Dreamzcraft Service <dreamzinfomatics@gmail.com>
+```
+Gmail: turn on 2-Step Verification, then Google Account → Security → App passwords. Restart after changing `.env`.
+
 ## WhatsApp and customer feedback
 
 **WhatsApp button** on every ticket (and it opens by itself right after a ticket is logged, and after Resolve):
@@ -530,6 +550,10 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/maps/parse` | `{ text }` Google Maps link or "lat, lng" → `{ lat, lng }` |
 | GET | `/api/maps/route?fromLat=&fromLng=&toLat=&toLng=` | road km, minutes and line |
 | GET | `/api/calls/:id/job-map` | engineer's job map: site, base, allowance, trip |
+| GET | `/api/customers/:id/communications?channel=` | communication history |
+| GET/POST | `/api/customers/:id/email` | email box data / send |
+| POST | `/api/customers/:id/contact-log` | note a WhatsApp or call |
+| GET/PUT | `/api/my/signature` | my email signature |
 | GET/POST | `/api/tickets/:id/whatsapp` | numbers + ready messages / note a send on the timeline |
 | GET/POST | `/api/public/feedback/:token` | customer feedback form (no login) |
 | GET | `/api/dashboard`, `/api/dashboard/:key?month=YYYY-MM` | key = home, calls, tickets, amc, engineers |

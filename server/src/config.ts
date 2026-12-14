@@ -52,6 +52,15 @@ const schema = z.object({
   PUBLIC_URL: z.string().default(''), // e.g. https://service.dreamzcraft.com (links sent to customers)
   LOCATION_API_KEY: z.string().default(''), // Lystloc → HelpDesk Pro location push (blank = off)
   LOCATION_KEEP_DAYS: int(90),
+
+  // Email from the customer page (SMTP). Gmail: smtp.gmail.com, 587, an App Password.
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: int(587),
+  SMTP_SECURE: bool(false), // true for port 465
+  SMTP_USER: z.string().default(''),
+  SMTP_PASS: z.string().default(''),
+  MAIL_FROM: z.string().default(''), // e.g. Dreamzcraft Service <dreamzinfomatics@gmail.com>; blank = SMTP_USER
+  MAIL_FROM_EXTRA: z.string().default(''), // other "From" addresses the mail server allows, comma separated
 });
 
 export type ErpnextSettings = {
@@ -78,6 +87,7 @@ export type Config = {
   trustProxy: boolean;
   timezone: string;
   erpnext: ErpnextSettings;
+  mail: { host: string; port: number; secure: boolean; user: string; pass: string; from: string[] };
   maps: { routingUrl: string; timeoutSeconds: number; roadFactor: number; publicUrl: string; locationApiKey: string; keepDays: number };
 };
 
@@ -108,6 +118,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxUploadBytes: Math.max(1, Math.min(e.MAX_UPLOAD_MB, 200)) * 1024 * 1024,
     trustProxy: e.TRUST_PROXY,
     timezone: e.APP_TIMEZONE,
+    mail: {
+      host: e.SMTP_HOST.trim(),
+      port: e.SMTP_PORT,
+      secure: e.SMTP_SECURE,
+      user: e.SMTP_USER.trim(),
+      pass: e.SMTP_PASS,
+      from: [e.MAIL_FROM.trim() || e.SMTP_USER.trim(), ...e.MAIL_FROM_EXTRA.split(',').map((x) => x.trim())].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i),
+    },
     maps: {
       routingUrl: e.ROUTING_URL.replace(/\/+$/, ''),
       timeoutSeconds: Math.max(2, e.ROUTING_TIMEOUT_SECONDS),

@@ -11,6 +11,7 @@ import type { FetchFn } from './erpnext/client.js';
 import { HttpError } from './lib/errors.js';
 import { apiRoutes } from './routes.js';
 import type { RoutingFetch } from './maps/routing.js';
+import { configureMail, type MailSender } from './communications/comms.service.js';
 
 export type AppDeps = {
   db: Db;
@@ -21,16 +22,22 @@ export type AppDeps = {
   webDist?: string; // built React screens
   pushSender?: PushSender; // tests only
   routingFetch?: RoutingFetch; // tests pass a fake road-distance server
+  mailSender?: MailSender; // tests only
 };
 
-export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web', pushSender, routingFetch }: AppDeps) {
+export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web', pushSender, routingFetch, mailSender }: AppDeps) {
   // Phone notifications: real Web Push with the VAPID keys, or a fake in tests
   configurePush(config.vapid, pushSender);
+  // Email: SMTP from .env, or a fake in tests
+  configureMail(config.mail, mailSender);
   const app = express();
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
 
-  app.use(express.json({ limit: '100kb' }));
+  // Email bodies (rich text) may be larger than other forms
+  const smallJson = express.json({ limit: '100kb' });
+  const emailJson = express.json({ limit: '2mb' });
+  app.use((req, res, next) => (/^\/api\/customers\/\d+\/email$/.test(req.path) ? emailJson : smallJson)(req, res, next));
 
   const PgStore = connectPgSimple(session);
   app.use(

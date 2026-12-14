@@ -1,7 +1,8 @@
 /** My account: who I am, my role, change my password. */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Editor } from '../components/EmailComposer';
 import { api, ApiError } from '../api';
-import { useAuth } from '../App';
+import { useAuth, useCan } from '../App';
 
 const ROLE_TEXT: Record<string, string | undefined> = {
   Admin: 'Everything, including users and roles.',
@@ -88,6 +89,42 @@ export function Account() {
           </button>
         </div>
       </form>
+      <Signature />
     </>
+  );
+}
+
+/** My email signature: added with "Add Signature" in the email box. */
+function Signature() {
+  const canEmail = useCan('Communication', 'email');
+  const [html, setHtml] = useState<string | null>(null);
+  const [msg, setMsg] = useState('');
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (canEmail) api<{ signature: string }>('GET', '/my/signature').then((r) => setHtml(r.signature)).catch(() => setHtml(''));
+  }, [canEmail]);
+  if (!canEmail || html === null) return null;
+  const save = async () => {
+    setMsg('');
+    try {
+      const r = await api<{ signature: string }>('PUT', '/my/signature', { signature: ref.current?.innerHTML ?? html });
+      setHtml(r.signature);
+      setMsg('Signature saved.');
+    } catch (err) {
+      setMsg(err instanceof ApiError ? err.message : 'Could not save.');
+    }
+  };
+  return (
+    <div className="card form" style={{ marginTop: 16 }}>
+      <h2 className="section-title">My email signature</h2>
+      <p className="hint">Name, designation, phone, company — added at the end of an email with “Add Signature”.</p>
+      <Editor html={html} onChange={() => setMsg('')} editorRef={ref} />
+      <div className="form-actions">
+        <button type="button" className="btn" onClick={() => void save()}>
+          Save signature
+        </button>
+        {msg && <span className="muted"> {msg}</span>}
+      </div>
+    </div>
   );
 }
