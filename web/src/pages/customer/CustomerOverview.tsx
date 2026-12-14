@@ -1,10 +1,12 @@
 /** Customer tab 1: details (read-only, from ERPNext) and contacts. */
+import { useParams } from 'react-router';
 import { Link } from 'react-router';
 import { api, MOBILE_RE } from '../../api';
 import { useCustomer } from './CustomerLayout';
 import { Can } from '../../App';
+import { RecordShell } from '../../components/RecordShell';
 
-export function CustomerOverview() {
+function CustomerOverviewInner() {
   const { data, act, busy } = useCustomer();
   const { customer, contacts, sites } = data;
   const siteName = (id: number | null) => (id ? sites.find((s) => s.id === id)?.siteName ?? '' : '');
@@ -122,5 +124,15 @@ export function CustomerOverview() {
         </div>
       </section>
     </>
+  );
+}
+
+/** Page with the form sidebar (Assigned To, files) and Comments / Activity. */
+export function CustomerOverview() {
+  const { customerId } = useParams();
+  return (
+    <RecordShell recordKey="customer" id={customerId ? Number(customerId) : null}>
+      <CustomerOverviewInner />
+    </RecordShell>
   );
 }

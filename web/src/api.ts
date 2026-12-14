@@ -18,6 +18,8 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
     headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'HelpDeskPro' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  // Something was saved: record pages refresh their Activity list
+  if (method !== 'GET' && res.ok && !path.startsWith('/records/') && !path.startsWith('/my/locations')) window.dispatchEvent(new Event('hdp:changed'));
   if (res.status === 204) return undefined as T;
 
   const data = await res.json().catch(() => ({}));

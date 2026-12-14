@@ -16,8 +16,9 @@ const MOVE_LABEL: Record<string, string> = {
 };
 
 import { Attachments } from '../../components/Attachments';
+import { RecordShell } from '../../components/RecordShell';
 
-export function TicketDetail() {
+function TicketDetailInner() {
   const { ticketId } = useParams();
   const [t, setT] = useState<Ticket | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -436,5 +437,15 @@ export function TicketDetail() {
       </div>
       <Attachments refModule="Ticket" refId={t.id} readOnly={t.status === 'Closed' || t.status === 'Cancelled' || !t.canWork} onChange={load} />
     </>
+  );
+}
+
+/** Page with the form sidebar (Assigned To, files) and Comments / Activity. */
+export function TicketDetail() {
+  const { ticketId } = useParams();
+  return (
+    <RecordShell recordKey="ticket" id={ticketId ? Number(ticketId) : null}>
+      <TicketDetailInner />
+    </RecordShell>
   );
 }

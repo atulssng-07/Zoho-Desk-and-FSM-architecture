@@ -17,6 +17,8 @@ export function LiveMap() {
   const [trail, setTrail] = useState<Trail | null>(null);
   const [error, setError] = useState('');
   const [updated, setUpdated] = useState<Date | null>(null);
+  // Engineer list: a slide panel (open on a big screen, closed on a phone)
+  const [panel, setPanel] = useState(() => window.innerWidth > 900);
 
   const load = useCallback(() => {
     api<LiveBoard>('GET', `/live/engineers${zoneId ? `?zoneId=${zoneId}` : ''}`)
@@ -90,8 +92,11 @@ export function LiveMap() {
         <div className="alert alert-warn">Today&apos;s jobs at sites with no location: {board.noLocationJobs.join(', ')}. Ask those customers for the location.</div>
       )}
 
-      <div className="live-layout">
+      <div className={`live-layout${panel ? ' panel-open' : ''}`}>
         <div className="live-map">
+          <button type="button" className="panel-toggle" onClick={() => setPanel((v) => !v)} aria-expanded={panel}>
+            {panel ? '✕ Hide list' : `☰ Engineers (${board?.engineers.length ?? 0})`}
+          </button>
           <MapView markers={markers} lines={lines} height="calc(100vh - 230px)" fitKey={`${zoneId}|${board ? 'loaded' : ''}|${chosen ?? ''}|${trail ? trail.points.length > 1 : ''}`} focus={eng?.position ?? null} onMarkerClick={(id) => id.startsWith('e') && setChosen(Number(id.slice(1)))} />
           <div className="legend small">
             <span className="lg moving">On the way</span>
@@ -102,12 +107,27 @@ export function LiveMap() {
           </div>
         </div>
 
-        <aside className="live-list">
+        {panel && <div className="live-backdrop" onClick={() => setPanel(false)} />}
+        <aside className={`live-list slide-panel${panel ? ' opened' : ''}`} aria-hidden={!panel}>
+          <div className="slide-head">
+            <strong>Engineers</strong>
+            <button type="button" className="sidebar-close-btn" onClick={() => setPanel(false)} aria-label="Close list">
+              ✕
+            </button>
+          </div>
           <div className="chips small">
             {Object.entries(STATE_TEXT).map(([k, label]) => (counts[k] ? <span key={k} className={`chip st-${k.replace(/\s/g, '-')}`}>{label}: {counts[k]}</span> : null))}
           </div>
           {board?.engineers.map((e) => (
-            <button type="button" key={e.id} className={`live-row${chosen === e.id ? ' active' : ''}`} onClick={() => setChosen(chosen === e.id ? null : e.id)}>
+            <button
+              type="button"
+              key={e.id}
+              className={`live-row${chosen === e.id ? ' active' : ''}`}
+              onClick={() => {
+                setChosen(chosen === e.id ? null : e.id);
+                if (window.innerWidth <= 900) setPanel(false); // phone: show the map with the engineer
+              }}
+            >
               <span className={`dot st-${e.state.replace(/\s/g, '-')}`} />
               <span className="live-main">
                 <strong>{e.name}</strong>

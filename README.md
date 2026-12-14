@@ -162,6 +162,19 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Form sidebar, comments and activity (every record page)
+
+Ticket, Service Call, Customer, Site, Asset, AMC contract and Engineer pages have an ERPNext-style sidebar on the left (on a phone: **☰** slides it in):
+- **Assigned To (+)** — assign one or more people with a note; they get a notification (bell + phone). × removes. Needs write on the record.
+- **Attachments (+)** — add files straight from the sidebar; the list links to each file.
+- **Last edited / created** — who and when.
+
+At the bottom of the page:
+- **Comments** — anyone who can open the record can write a remark (Ctrl + Enter). Edit / delete your own; Admin can delete any. People assigned get a notification.
+- **Activity** — every change, live (refreshes every 15 s and right after any save): created, *field: old → new* (with names, not ids), assigned, files added/removed, contacts changed, customer sent the site location. Filter: *All changes / Comments only*.
+
+The Live Map's engineer list is now a slide panel (☰ Engineers / ✕ Hide list).
+
 ## Reschedule and multi-day visits
 
 - **Leave for today (work pending)** — on the call page, once the work has started (In Progress) or the team pressed *Reached site*. The engineer writes why (More time needed / Customer not available / Material needed / Site not ready / Other), what was done and what is still to do. The call moves to **Reschedule Required**, the coordinator gets a notification, and the day is kept in the **Visit history**. Travel claims for that day stay.
@@ -474,6 +487,9 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/maps/parse` | `{ text }` Google Maps link or "lat, lng" → `{ lat, lng }` |
 | GET | `/api/maps/route?fromLat=&fromLng=&toLat=&toLng=` | road km, minutes and line |
 | GET | `/api/calls/:id/job-map` | engineer's job map: site, base, allowance, trip |
+| GET | `/api/records/:kind/:id/sidebar` | kind = ticket, call, customer, site, asset, amc, engineer: assigned, files, comments, activity |
+| POST / DELETE | `/api/records/:kind/:id/assign`, `/assign/:userId` | `{ userIds, note }` |
+| POST / PUT / DELETE | `/api/records/:kind/:id/comments`, `/comments/:commentId` | `{ body }` |
 | POST | `/api/calls/:id/leave` | `{ reason, workDone, pendingWork, note }` → Reschedule Required |
 | POST | `/api/calls/:id/trip` | `{ action: start \| reached \| cancel, latitude, longitude, accuracyM, confirm? }` |
 | POST | `/api/my/locations` | engineer phone: `{ points: [...], callId? }` |

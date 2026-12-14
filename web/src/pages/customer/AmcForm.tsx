@@ -7,6 +7,7 @@ import { useGoWithFlash } from '../../App';
 import { AmcStatusBadge } from './CustomerAmc';
 import { useCustomer } from './CustomerLayout';
 import { useValidDefault, withSaved } from '../../options';
+import { RecordShell } from '../../components/RecordShell';
 
 type Form = {
   contractType: string;
@@ -36,7 +37,7 @@ const oneYearFrom = (start: string) => {
   return d.toISOString().slice(0, 10);
 };
 
-export function AmcForm() {
+function AmcFormInner() {
   const { amcId } = useParams();
   const editing = !!amcId;
   const { data, reload } = useCustomer();
@@ -442,5 +443,15 @@ export function AmcForm() {
       )}
       {amcId && <Attachments refModule="AMC" refId={Number(amcId)} />}
     </>
+  );
+}
+
+/** Page with the form sidebar (Assigned To, files) and Comments / Activity. */
+export function AmcForm() {
+  const { amcId } = useParams();
+  return (
+    <RecordShell recordKey="amc" id={amcId && amcId !== 'new' ? Number(amcId) : null}>
+      <AmcFormInner />
+    </RecordShell>
   );
 }

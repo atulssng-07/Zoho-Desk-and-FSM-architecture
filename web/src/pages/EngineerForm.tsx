@@ -6,6 +6,7 @@ import { ZoneSelect } from '../components/ZoneSelect';
 import { api, ApiError, getMeta, getSkills, getZones, type Engineer, type Meta, type Skill, type UserOption, type Zone } from '../api';
 import { useGoWithFlash } from '../App';
 import { withSaved } from '../options';
+import { RecordShell } from '../components/RecordShell';
 
 type Form = {
   engineerName: string;
@@ -38,7 +39,7 @@ const LEVELS = [
   { value: '3', label: '3 – Expert (can train others)' },
 ];
 
-export function EngineerForm() {
+function EngineerFormInner() {
   const { engineerId } = useParams();
   const editing = !!engineerId;
   const go = useGoWithFlash();
@@ -384,5 +385,15 @@ export function EngineerForm() {
         </div>
       </form>
     </>
+  );
+}
+
+/** Page with the form sidebar (Assigned To, files) and Comments / Activity. */
+export function EngineerForm() {
+  const { engineerId } = useParams();
+  return (
+    <RecordShell recordKey="engineer" id={engineerId ? Number(engineerId) : null}>
+      <EngineerFormInner />
+    </RecordShell>
   );
 }

@@ -2,6 +2,8 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { checkPassword, requireLogin, toPublicUser, verifyLogin } from './auth/auth.js';
 import { rateLimit } from './lib/rate-limit.js';
+import { auditMiddleware } from './records/audit.js';
+import { addComment, assign, assignableUsers, deleteComment, editComment, isRecordKey, sidebar, unassign } from './records/records.service.js';
 import type { RoutingFetch } from './maps/routing.js';
 import { parseLocationText, resolveMapLink, SHORT_MAP_LINK } from './maps/geo.js';
 import { createLocationRequest, publicLocationRequest, saveLocationFromDevice, submitPublicLocation } from './maps/site-location.service.js';
@@ -263,6 +265,41 @@ export function apiRoutes(
     }
     if (!can(req.access!, doctype, action)) refuse(req.access!, doctype, action);
     next();
+  });
+
+  // Activity log (form sidebar): every successful change to a record, field by field
+  api.use(auditMiddleware(db));
+
+  // Form sidebar on every record page: Assigned To, files, comments, activity
+  const recKey = (req: Request) => {
+    const k = String(req.params.recordKey);
+    if (!isRecordKey(k)) throw new HttpError(404, 'Not found.');
+    return k;
+  };
+  const recViewer = (req: Request) => ({ userId: req.user!.id, access: req.access! });
+  api.get('/records/assignable-users', async (_req, res) => {
+    res.json(await assignableUsers(db));
+  });
+  api.get('/records/:recordKey/:recordId/sidebar', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await sidebar(db, recKey(req), Number(req.params.recordId), recViewer(req)));
+  });
+  api.post('/records/:recordKey/:recordId/assign', async (req, res) => {
+    res.json(await assign(db, recKey(req), Number(req.params.recordId), req.body, recViewer(req)));
+  });
+  api.delete('/records/:recordKey/:recordId/assign/:userId', async (req, res) => {
+    await unassign(db, recKey(req), Number(req.params.recordId), Number(req.params.userId), recViewer(req));
+    res.status(204).end();
+  });
+  api.post('/records/:recordKey/:recordId/comments', async (req, res) => {
+    res.status(201).json(await addComment(db, recKey(req), Number(req.params.recordId), req.body, recViewer(req)));
+  });
+  api.put('/records/:recordKey/:recordId/comments/:commentId', async (req, res) => {
+    res.json(await editComment(db, recKey(req), Number(req.params.recordId), Number(req.params.commentId), req.body, recViewer(req)));
+  });
+  api.delete('/records/:recordKey/:recordId/comments/:commentId', async (req, res) => {
+    await deleteComment(db, recKey(req), Number(req.params.recordId), Number(req.params.commentId), recViewer(req));
+    res.status(204).end();
   });
 
   // 1.13 Users (Admin only)

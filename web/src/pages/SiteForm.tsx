@@ -7,6 +7,7 @@ import { ZoneSelect, zoneForPlace } from '../components/ZoneSelect';
 import { Attachments } from '../components/Attachments';
 import { useGoWithFlash } from '../App';
 import { useValidDefault, withSaved } from '../options';
+import { RecordShell } from '../components/RecordShell';
 
 type Form = {
   siteName: string;
@@ -28,7 +29,7 @@ const EMPTY: Form = {
   latitude: '', longitude: '', geofenceM: '200', contactId: '', accessNotes: '', status: 'Active',
 };
 
-export function SiteForm() {
+function SiteFormInner() {
   const { customerId, siteId } = useParams();
   const editing = !!siteId;
   const go = useGoWithFlash();
@@ -361,5 +362,15 @@ export function SiteForm() {
       </form>
       {editing && <Attachments refModule="Site" refId={Number(siteId)} />}
     </>
+  );
+}
+
+/** Page with the form sidebar (Assigned To, files) and Comments / Activity. */
+export function SiteForm() {
+  const { siteId } = useParams();
+  return (
+    <RecordShell recordKey="site" id={siteId ? Number(siteId) : null}>
+      <SiteFormInner />
+    </RecordShell>
   );
 }

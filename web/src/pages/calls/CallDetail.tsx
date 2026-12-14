@@ -23,6 +23,7 @@ import { TripCard } from '../../components/TripCard';
 import { Attachments } from '../../components/Attachments';
 import { ScheduleForm } from './ScheduleForm';
 import { useValidDefault, withSaved } from '../../options';
+import { RecordShell } from '../../components/RecordShell';
 
 const TABS = [
   ['overview', 'Overview'],
@@ -33,7 +34,7 @@ const TABS = [
   ['timeline', 'Timeline'],
 ] as const;
 
-export function CallDetail() {
+function CallDetailInner() {
   const { callId } = useParams();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'overview';
@@ -1058,5 +1059,15 @@ function Timeline({ c, onAdded }: { c: Call; onAdded: () => void }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Page with the form sidebar (Assigned To, files) and Comments / Activity. */
+export function CallDetail() {
+  const { callId } = useParams();
+  return (
+    <RecordShell recordKey="call" id={callId ? Number(callId) : null}>
+      <CallDetailInner />
+    </RecordShell>
   );
 }

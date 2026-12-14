@@ -15,6 +15,7 @@ import {
   date,
   primaryKey,
   index,
+  jsonb,
   integer,
   numeric,
   pgSequence,
@@ -617,7 +618,7 @@ export const ticketActivities = pgTable(
   (t) => [index('ticket_activities_ticket_idx').on(t.ticketId, t.createdAt), check('ticket_activities_type_check', inList(t.activityType, ACTIVITY_TYPES))],
 );
 
-export const ATTACHMENT_MODULES = ['Ticket', 'Asset', 'AMC', 'Site', 'Call'] as const;
+export const ATTACHMENT_MODULES = ['Ticket', 'Asset', 'AMC', 'Site', 'Call', 'Customer', 'Engineer'] as const;
 export type AttachmentModule = (typeof ATTACHMENT_MODULES)[number];
 export const FILE_TYPES = ['Photo', 'Video', 'Document'] as const;
 
@@ -911,6 +912,63 @@ export const callVisitDays = pgTable(
     userId: integer('user_id'),
   },
   (t) => [index('call_visit_days_call_idx').on(t.callId)],
+);
+
+// ---- Form sidebar: Assigned To, comments, activity (every record page) ----------------------
+
+/** Record kinds that have the sidebar (URL key). */
+export const RECORD_KEYS = ['ticket', 'call', 'customer', 'site', 'asset', 'amc', 'engineer'] as const;
+export type RecordKey = (typeof RECORD_KEYS)[number];
+
+/** People assigned to a record (like ERPNext "Assigned To"). */
+export const recordAssignments = pgTable(
+  'record_assignments',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    recordKey: varchar('record_key', { length: 20 }).notNull(),
+    recordId: bigint('record_id', { mode: 'number' }).notNull(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    note: varchar('note', { length: 300 }).notNull().default(''),
+    assignedBy: integer('assigned_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('record_assignments_unique').on(t.recordKey, t.recordId, t.userId),
+    index('record_assignments_user_idx').on(t.userId),
+    check('record_assignments_key_check', inList(t.recordKey, RECORD_KEYS)),
+  ],
+);
+
+/** Comments anyone who can open the record may write. */
+export const recordComments = pgTable(
+  'record_comments',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    recordKey: varchar('record_key', { length: 20 }).notNull(),
+    recordId: bigint('record_id', { mode: 'number' }).notNull(),
+    userId: integer('user_id'),
+    body: text('body').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [index('record_comments_record_idx').on(t.recordKey, t.recordId), check('record_comments_key_check', inList(t.recordKey, RECORD_KEYS))],
+);
+
+/** Every change to a record: created, field changes (from → to), assigned, comment… */
+export const recordActivity = pgTable(
+  'record_activity',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    recordKey: varchar('record_key', { length: 20 }).notNull(),
+    recordId: bigint('record_id', { mode: 'number' }).notNull(),
+    userId: integer('user_id'),
+    action: varchar('action', { length: 20 }).notNull(), // created | changed | deleted | assigned | unassigned | attachment
+    changes: jsonb('changes').$type<{ field: string; label: string; from: string; to: string }[]>().notNull().default(sql`'[]'::jsonb`),
+    message: text('message').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('record_activity_record_idx').on(t.recordKey, t.recordId, t.createdAt), check('record_activity_key_check', inList(t.recordKey, RECORD_KEYS))],
 );
 
 // ---- Maps, tracking, travel allowance -------------------------------------------

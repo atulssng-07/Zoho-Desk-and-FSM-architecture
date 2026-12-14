@@ -14,6 +14,7 @@ import type { Db } from '../db/client.js';
 import { callEngineers, contacts, customers, engineers, locationRequests, serviceCalls, sites } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { notify } from '../notifications/notifications.service.js';
+import { logActivity } from '../records/records.service.js';
 import { IN_INDIA, round6, toPoint } from './geo.js';
 
 export const REQUEST_DAYS = 7;
@@ -113,6 +114,7 @@ export async function submitPublicLocation(db: Db, token: string, raw: unknown) 
       .returning();
     return { req, site: site! };
   });
+  await logActivity(db, 'site', result.site.id, null, 'changed', `Location sent by the customer (${parsed.data.method === 'current' ? 'current position' : 'pin on map'}${accuracy ? `, ± ${accuracy} m` : ''})`);
   if (result.req.createdBy) {
     await notify(db, [result.req.createdBy], {
       kind: 'site.location',

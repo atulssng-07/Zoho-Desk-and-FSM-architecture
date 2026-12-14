@@ -7,6 +7,7 @@ import { useCan, useGoWithFlash } from '../App';
 import { QuickSite } from '../components/QuickSite';
 import { WarrantyBadge } from './AssetList';
 import { withSaved } from '../options';
+import { RecordShell } from '../components/RecordShell';
 
 type Form = {
   siteId: string;
@@ -30,7 +31,7 @@ const EMPTY: Form = {
   parentAssetId: '', ipAddress: '', installedOn: '', erpnextSo: '', warrantyEnd: '', status: 'Active', amcId: '',
 };
 
-export function AssetForm() {
+function AssetFormInner() {
   const { customerId, assetId } = useParams();
   const [search] = useSearchParams();
   const editing = !!assetId;
@@ -349,5 +350,15 @@ export function AssetForm() {
       </form>
       {editing && <Attachments refModule="Asset" refId={Number(assetId)} />}
     </>
+  );
+}
+
+/** Page with the form sidebar (Assigned To, files) and Comments / Activity. */
+export function AssetForm() {
+  const { assetId } = useParams();
+  return (
+    <RecordShell recordKey="asset" id={assetId ? Number(assetId) : null}>
+      <AssetFormInner />
+    </RecordShell>
   );
 }

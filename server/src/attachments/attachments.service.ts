@@ -19,13 +19,13 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, count, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { amcContracts, assets, attachments, ATTACHMENT_MODULES, serviceCalls, sites, ticketActivities, tickets, users, type AttachmentModule } from '../db/schema.js';
+import { amcContracts, assets, attachments, ATTACHMENT_MODULES, customers, engineers, serviceCalls, sites, ticketActivities, tickets, users, type AttachmentModule } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { canOnCall } from '../calls/calls.service.js';
 import { can, canOnTicket, canWorkOnTicket, level, refuse, type Access, type Doctype } from '../auth/permissions.js';
 
 type Viewer = { userId: number; access: Access };
-const PARENT: Record<AttachmentModule, Doctype> = { Ticket: 'Ticket', Asset: 'Asset', AMC: 'AMC Contract', Site: 'Site', Call: 'Service Call' };
+const PARENT: Record<AttachmentModule, Doctype> = { Ticket: 'Ticket', Asset: 'Asset', AMC: 'AMC Contract', Site: 'Site', Call: 'Service Call', Customer: 'Customer', Engineer: 'Engineer' };
 
 const MAX_PER_RECORD = 100;
 
@@ -94,6 +94,16 @@ async function findRecord(db: Db, module: AttachmentModule, refId: number): Prom
     if (!c) throw notFound('Service call');
     return { label: c.no, closedTicket: c.status === 'Cancelled' ? 'Cancelled' : undefined };
   }
+  if (module === 'Customer') {
+    const [c] = await db.select({ name: customers.customerName }).from(customers).where(eq(customers.id, refId)).limit(1);
+    if (!c) throw notFound('Customer');
+    return { label: c.name };
+  }
+  if (module === 'Engineer') {
+    const [e] = await db.select({ name: engineers.engineerName }).from(engineers).where(and(eq(engineers.id, refId), isNull(engineers.deletedAt))).limit(1);
+    if (!e) throw notFound('Engineer');
+    return { label: e.name };
+  }
   const [s] = await db.select({ code: sites.siteCode }).from(sites).where(and(eq(sites.id, refId), isNull(sites.deletedAt))).limit(1);
   if (!s) throw notFound('Site');
   return { label: s.code };
@@ -128,7 +138,7 @@ export async function checkAttachmentAccess(db: Db, module: AttachmentModule, re
 export function parseRef(moduleRaw: unknown, idRaw: unknown): { module: AttachmentModule; refId: number } {
   const module = String(moduleRaw ?? '') as AttachmentModule;
   const refId = Number(idRaw);
-  if (!(ATTACHMENT_MODULES as readonly string[]).includes(module)) throw invalid({ refModule: 'Choose Ticket, Asset, AMC or Site.' });
+  if (!(ATTACHMENT_MODULES as readonly string[]).includes(module)) throw invalid({ refModule: 'Unknown record type.' });
   if (!Number.isInteger(refId) || refId <= 0) throw invalid({ refId: 'Record not found.' });
   return { module, refId };
 }
