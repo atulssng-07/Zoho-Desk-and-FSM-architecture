@@ -162,6 +162,20 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Home dashboards
+
+Menu **Home** (the landing page after login; engineers still land on My Jobs). Choose a dashboard top-right (remembered on this computer); a month picker where it applies. Refreshes every minute.
+
+| Dashboard | What it shows |
+|---|---|
+| **Home** (default) | Cards: total calls in the month, completed work orders, open calls, waiting for a date, visits today, new / open tickets, SLA breached. Calls by month (6 months, logged vs completed). Calls completed by each engineer. **Open calls & tickets by status** with customer, site, contact (tap to call), subject, assigned, visit date — filter chips + search. |
+| **Service Calls** | Status cards, next 7 days, open by status; lists: today's visits (on the way / at site), waiting for a date, overdue, awaiting material/approval. |
+| **Tickets** | Month totals (logged, resolved, SLA breached, rating), open by status / priority, top categories, by source, SLA at-risk/breached list. |
+| **AMC** | Active / expiring / expired / upcoming, value of live contracts; **customer-wise AMC** table: contract, type, period, days left, value, covers, assets, PM visits done/per year, tickets (open), status — filter + search. |
+| **Engineers** | Per engineer: jobs today vs limit, open, completed in month, days left pending, travel km & allowance, rating, last seen. |
+
+Each dashboard shows only to roles that can read its records; "own" readers see only their own numbers.
+
 ## Form sidebar, comments and activity (every record page)
 
 Ticket, Service Call, Customer, Site, Asset, AMC contract and Engineer pages have an ERPNext-style sidebar on the left (on a phone: **☰** slides it in):
@@ -489,6 +503,7 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/maps/parse` | `{ text }` Google Maps link or "lat, lng" → `{ lat, lng }` |
 | GET | `/api/maps/route?fromLat=&fromLng=&toLat=&toLng=` | road km, minutes and line |
 | GET | `/api/calls/:id/job-map` | engineer's job map: site, base, allowance, trip |
+| GET | `/api/dashboard`, `/api/dashboard/:key?month=YYYY-MM` | key = home, calls, tickets, amc, engineers |
 | GET | `/api/records/:kind/:id/sidebar` | kind = ticket, call, customer, site, asset, amc, engineer: assigned, files, comments, activity |
 | POST / DELETE | `/api/records/:kind/:id/assign`, `/assign/:userId` | `{ userIds, note }` |
 | POST / PUT / DELETE | `/api/records/:kind/:id/comments`, `/comments/:commentId` | `{ body }` |

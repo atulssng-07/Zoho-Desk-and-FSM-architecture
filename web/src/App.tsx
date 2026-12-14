@@ -12,6 +12,7 @@ import { RateCard } from './pages/calls/RateCard';
 import { SyncLog } from './pages/SyncLog';
 import { DropdownOptions } from './pages/DropdownOptions';
 import { LiveMap } from './pages/LiveMap';
+import { Home } from './pages/Home';
 import { ZoneList } from './pages/ZoneList';
 import { TravelAllowance } from './pages/TravelAllowance';
 import { Account } from './pages/Account';
@@ -52,7 +53,8 @@ export const useAuth = () => useContext(AuthContext);
 export function homeFor(user: User | null) {
   if (!user) return '/login';
   if (user.engineerId) return '/my-jobs';
-  if (user.perms.Ticket?.read) return '/tickets';
+  // Dashboards: anyone who reads calls, tickets, AMC or engineers
+  if (user.perms.Ticket?.read || user.perms['Service Call']?.read || user.perms['AMC Contract']?.read || user.perms.Engineer?.read) return '/home';
   if (user.perms['Service Call']?.read) return '/planner';
   if (user.perms.Customer?.read) return '/customers';
   return '/account';
@@ -139,6 +141,7 @@ function Layout({ children }: { children: ReactNode }) {
         {user && (
           <>
             <nav>
+              {!user.engineerId && homeFor(user) === '/home' && <NavLink to="/home">Home</NavLink>}
               {user.perms.Ticket?.read && <NavLink to="/tickets">{user.perms.Ticket.read === 'own' ? 'My Tickets' : 'Tickets'}</NavLink>}
               {user.engineerId && <NavLink to="/my-jobs">My Jobs</NavLink>}
               {user.perms['Service Call']?.read && (user.perms['Service Call'].read === 'all' || !user.engineerId) && <NavLink to="/planner">Call Planner</NavLink>}
@@ -242,6 +245,7 @@ export function App() {
           <Route path="/sync-log" element={page(<SyncLog />)} />
           <Route path="/options" element={page(<DropdownOptions />)} />
           <Route path="/live" element={page(<LiveMap />)} />
+          <Route path="/home" element={page(<Home />)} />
           <Route path="/zones" element={page(<ZoneList />)} />
           <Route path="/travel" element={page(<TravelAllowance />)} />
           <Route path="/tickets" element={page(<TicketList />)} />

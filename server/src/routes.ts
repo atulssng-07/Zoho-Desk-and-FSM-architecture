@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { checkPassword, requireLogin, toPublicUser, verifyLogin } from './auth/auth.js';
 import { rateLimit } from './lib/rate-limit.js';
 import { auditMiddleware } from './records/audit.js';
+import { amcDashboard, callsDashboard, checkKey, dashboardsFor, engineersDashboard, homeDashboard, ticketsDashboard } from './dashboard/dashboard.service.js';
 import { addComment, assign, assignableUsers, deleteComment, editComment, isRecordKey, sidebar, unassign } from './records/records.service.js';
 import type { RoutingFetch } from './maps/routing.js';
 import { parseLocationText, resolveMapLink, SHORT_MAP_LINK } from './maps/geo.js';
@@ -300,6 +301,26 @@ export function apiRoutes(
   api.delete('/records/:recordKey/:recordId/comments/:commentId', async (req, res) => {
     await deleteComment(db, recKey(req), Number(req.params.recordId), Number(req.params.commentId), recViewer(req));
     res.status(204).end();
+  });
+
+  // Home dashboards
+  const dashCtx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone });
+  api.get('/dashboard', async (req, res) => {
+    res.json({ dashboards: dashboardsFor(req.access!) });
+  });
+  api.get('/dashboard/:key', async (req, res) => {
+    const key = String(req.params.key);
+    checkKey(key);
+    const month = typeof req.query.month === 'string' ? req.query.month : undefined;
+    res.setHeader('Cache-Control', 'no-store');
+    if (key === 'home') {
+      if (!dashboardsFor(req.access!).some((d) => d.key === 'home')) throw new HttpError(403, 'No access.');
+      return res.json(await homeDashboard(db, dashCtx(req), month));
+    }
+    if (key === 'calls') return res.json(await callsDashboard(db, dashCtx(req)));
+    if (key === 'tickets') return res.json(await ticketsDashboard(db, dashCtx(req), month));
+    if (key === 'amc') return res.json(await amcDashboard(db, dashCtx(req)));
+    return res.json(await engineersDashboard(db, dashCtx(req), month));
   });
 
   // 1.13 Users (Admin only)
