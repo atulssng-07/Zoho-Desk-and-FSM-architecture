@@ -15,7 +15,8 @@ import {
   type TicketCategoryRow,
   type UserOption,
 } from '../../api';
-import { useAuth, useGoWithFlash } from '../../App';
+import { useAuth, useCan, useGoWithFlash } from '../../App';
+import { ADD, AddCategoryDialog, AddOptionDialog } from '../../components/QuickAdd';
 import { useValidDefault, withSaved } from '../../options';
 
 type Form = {
@@ -73,6 +74,9 @@ export function TicketForm() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [duplicates, setDuplicates] = useState<Duplicate[] | null>(null);
+  const [adding, setAdding] = useState<null | 'category' | 'subcategory' | 'chargeType'>(null);
+  const canAddCategory = useCan('Ticket Category', 'create');
+  const canAddOption = useCan('Dropdown Option', 'write');
 
   // Lists and (when editing) the ticket
   useEffect(() => {
@@ -152,10 +156,12 @@ export function TicketForm() {
 
   /** Choosing a sub-category fills in its default priority (new tickets). */
   const pickSub = (value: string) => {
+    if (value === ADD) return setAdding('subcategory');
     const sub = cats.find((c) => String(c.id) === value);
     setForm((f) => ({ ...f, subcategoryId: value, priority: !editing && sub ? sub.defaultPriority : f.priority }));
   };
   const pickCategory = (value: string) => {
+    if (value === ADD) return setAdding('category');
     const cat = cats.find((c) => String(c.id) === value);
     setForm((f) => ({ ...f, categoryId: value, subcategoryId: '', amcId: editing ? f.amcId : '', priority: !editing && cat ? cat.defaultPriority : f.priority }));
   };
@@ -217,8 +223,33 @@ export function TicketForm() {
   const contactsHere = useMemo(() => customer?.contacts ?? [], [customer]);
   const backUrl = editing ? `/tickets/${ticketId}` : customerId && params.get('customerId') ? `/customers/${customerId}/tickets` : '/tickets';
 
+  const parentCat = cats.find((c) => String(c.id) === form.categoryId) ?? null;
   return (
     <>
+      {(adding === 'category' || adding === 'subcategory') && (
+        <AddCategoryDialog
+          parent={adding === 'subcategory' ? parentCat : null}
+          onCancel={() => setAdding(null)}
+          onAdded={(row) => {
+            setCats((cs) => [...cs, row]);
+            setAdding(null);
+            if (row.parentId === null) setForm((f) => ({ ...f, categoryId: String(row.id), subcategoryId: '', amcId: editing ? f.amcId : '', priority: editing ? f.priority : row.defaultPriority }));
+            else setForm((f) => ({ ...f, subcategoryId: String(row.id), priority: editing ? f.priority : row.defaultPriority }));
+          }}
+        />
+      )}
+      {adding === 'chargeType' && (
+        <AddOptionDialog
+          listKey="chargeTypes"
+          label="Charge Type"
+          onCancel={() => setAdding(null)}
+          onAdded={(v) => {
+            setMeta((m) => (m ? { ...m, chargeTypes: [...m.chargeTypes, v] } : m));
+            set('chargeType', v);
+            setAdding(null);
+          }}
+        />
+      )}
       <div className="page-head">
         <div>
           <p className="muted">
@@ -394,6 +425,11 @@ export function TicketForm() {
                     {c.categoryName}
                   </option>
                 ))}
+                {canAddCategory && (
+                  <option value={ADD} className="add-option">
+                    + Add Category…
+                  </option>
+                )}
               </select>
               {err('categoryId')}
             </div>
@@ -408,6 +444,11 @@ export function TicketForm() {
                     {c.categoryName}
                   </option>
                 ))}
+                {canAddCategory && form.categoryId && (
+                  <option value={ADD} className="add-option">
+                    + Add Sub-category…
+                  </option>
+                )}
               </select>
               {err('subcategoryId')}
             </div>
@@ -514,10 +555,16 @@ export function TicketForm() {
               <div className="field">
                 <label htmlFor="chargeType">Charge Type {chargeable && <span className="req">*</span>}</label>
                 {chargeable ? (
-                  <select value={form.chargeType} onChange={(e) => set('chargeType', e.target.value)} {...a11y('chargeType')}>
+                  <select value={form.chargeType} onChange={(e) => (e.target.value === ADD ? setAdding('chargeType') : set('chargeType', e.target.value))} {...a11y('chargeType')}>
                     <option value="">Choose…</option>
-                    <option>Visit charge</option>
-                    <option>Quoted</option>
+                    {withSaved(meta?.chargeTypes, form.chargeType, editing && !form.chargeType.startsWith('Free')).map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
+                    {canAddOption && (
+                      <option value={ADD} className="add-option">
+                        + Add Charge Type…
+                      </option>
+                    )}
                   </select>
                 ) : (
                   <input type="text" readOnly value={effective === 'Warranty' ? 'Free (Warranty)' : effective === 'AMC' ? 'Free (AMC)' : ''} aria-label="Charge type" />

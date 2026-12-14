@@ -78,6 +78,19 @@ describe('create ticket', () => {
     expect(ok.slaPolicyId).not.toBe(std.id); // AMC's policy still applies to the SLA
   });
 
+  it('Charge Type list is editable: an added type is accepted, unknown or Free types are refused when chargeable', async () => {
+    const { add, fire, panel } = await setup();
+    const { app } = testApp();
+    await makeUser('nitin', 'test-pass-123', true, 'Admin');
+    const admin = await loggedIn(app, 'nitin');
+    const base = { assetIds: [], categoryId: fire.id, subcategoryId: panel.id, serviceCharge: 500 };
+    expect((await add({ ...base, chargeType: 'Per hour' }).expect(422)).body.fields).toHaveProperty('chargeType');
+    expect((await add({ ...base, chargeType: 'Free (AMC)' }).expect(422)).body.fields).toHaveProperty('chargeType');
+    await admin.post('/api/options/chargeTypes', { value: 'Per hour' }).expect(201);
+    expect((await admin.get('/api/meta').expect(200)).body.chargeTypes).toEqual(['Visit charge', 'Quoted', 'Per hour']);
+    expect((await add({ ...base, chargeType: 'Per hour' }).expect(201)).body).toMatchObject({ coverage: 'Chargeable', chargeType: 'Per hour' });
+  });
+
   it('coverage override needs a reason and goes to the timeline', async () => {
     const { api, add } = await setup();
     const res = await add({ coverage: 'Chargeable', chargeType: 'Quoted', serviceCharge: 2000 }).expect(422);

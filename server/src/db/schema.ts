@@ -520,7 +520,10 @@ export type TicketStatus = (typeof TICKET_STATUSES)[number];
 export const COVERAGES = ['Warranty', 'AMC', 'Chargeable'] as const;
 export type Coverage = (typeof COVERAGES)[number];
 export const CHARGE_TYPES = ['Free (AMC)', 'Free (Warranty)', 'Visit charge', 'Quoted'] as const;
-export type ChargeType = (typeof CHARGE_TYPES)[number];
+/** Set by coverage, never chosen. Chargeable types are an editable list (Dropdown Options → Charge Type). */
+export const FREE_CHARGE_TYPES = ['Free (AMC)', 'Free (Warranty)'] as const;
+export const CHARGEABLE_TYPES = ['Visit charge', 'Quoted'] as const;
+export type ChargeType = string;
 export const RESOLUTION_TYPES = ['Fixed remotely', 'Fixed on site', 'Duplicate', 'Out of scope', 'Cancelled by customer'] as const;
 export const SLA_STATUSES = ['On track', 'At risk', 'Breached', 'Met'] as const;
 export type SlaStatus = (typeof SLA_STATUSES)[number];
@@ -558,7 +561,7 @@ export const tickets = pgTable(
     holdStartedAt: timestamp('hold_started_at', { withTimezone: true }),
     status: varchar('status', { length: 30 }).$type<TicketStatus>().notNull().default('New'),
     agentId: integer('agent_id').references(() => users.id, { onDelete: 'restrict' }),
-    chargeType: varchar('charge_type', { length: 20 }).$type<ChargeType>().notNull(),
+    chargeType: varchar('charge_type', { length: 40 }).notNull(),
     serviceCharge: numeric('service_charge', { precision: 12, scale: 2, mode: 'number' }),
     visitNeeded: boolean('visit_needed').notNull().default(false),
     resolutionType: varchar('resolution_type', { length: 30 }),
@@ -581,7 +584,6 @@ export const tickets = pgTable(
     index('tickets_created_idx').on(t.createdAt),
     check('tickets_status_check', inList(t.status, TICKET_STATUSES)),
     check('tickets_coverage_check', inList(t.coverage, COVERAGES)),
-    check('tickets_charge_check', inList(t.chargeType, CHARGE_TYPES)),
     check('tickets_priority_check', sql`${t.priority} in ('P1', 'P2', 'P3', 'P4')`),
     check('tickets_sla_status_check', inList(t.slaStatus, SLA_STATUSES)),
     check('tickets_rating_check', sql`${t.feedbackRating} is null or ${t.feedbackRating} between 1 and 5`),
@@ -754,7 +756,7 @@ export const serviceCalls = pgTable(
     workDone: text('work_done').notNull().default(''),
     cancelReason: text('cancel_reason').notNull().default(''),
     // Charges (lines in service_charge_lines)
-    chargeType: varchar('charge_type', { length: 20 }).$type<ChargeType>().notNull(),
+    chargeType: varchar('charge_type', { length: 40 }).notNull(),
     taxRate: numeric('tax_rate', { precision: 5, scale: 2, mode: 'number' }).notNull().default(18),
     estimatedTotal: numeric('estimated_total', { precision: 12, scale: 2, mode: 'number' }).notNull().default(0),
     approvalStatus: varchar('approval_status', { length: 20 }).notNull().default('Not needed'),
@@ -783,7 +785,6 @@ export const serviceCalls = pgTable(
     check('service_calls_invoice_check', inList(t.invoiceStatus, INVOICE_STATUSES)),
     check('service_calls_payment_check', inList(t.paymentStatus, PAYMENT_STATUSES)),
     check('service_calls_coverage_check', inList(t.coverage, COVERAGES)),
-    check('service_calls_charge_type_check', inList(t.chargeType, CHARGE_TYPES)),
     check('service_calls_priority_check', sql`${t.priority} in ('P1', 'P2', 'P3', 'P4')`),
     check('service_calls_slot_check', sql`(${t.slotStart} is null and ${t.slotEnd} is null) or (${t.slotStart} is not null and ${t.slotEnd} is not null and ${t.slotEnd} > ${t.slotStart})`),
     check('service_calls_tax_check', sql`${t.taxRate} between 0 and 50`),

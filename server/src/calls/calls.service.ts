@@ -426,8 +426,9 @@ export function totalsOf(lines: Line[], taxRate: number) {
   return { gross, discount, taxable, taxRate, tax, total: r2(taxable + tax) };
 }
 
-const chargeForCoverage = (coverage: Coverage, wanted?: string | null): ChargeType | null =>
-  coverage === 'Warranty' ? 'Free (Warranty)' : coverage === 'AMC' ? 'Free (AMC)' : wanted === 'Visit charge' || wanted === 'Quoted' ? (wanted as ChargeType) : null;
+/** Free types follow the coverage; a chargeable type must be in Dropdown Options → Charge Type (or the one the call already has). */
+const chargeForCoverage = (coverage: Coverage, wanted: string | null | undefined, ok: (v: unknown) => boolean): ChargeType | null =>
+  coverage === 'Warranty' ? 'Free (Warranty)' : coverage === 'AMC' ? 'Free (AMC)' : ok(wanted) ? (wanted as ChargeType) : null;
 
 // ---- Create ------------------------------------------------------------------------------
 
@@ -509,7 +510,7 @@ export async function createCall(db: Db, raw: unknown, ctx: CallCtx) {
     const cov = await coverageFor(db, { customerId: customer!.id, siteId: site!.id, categoryId: category!.id, assetIds: [] }, ctx.today);
     coverage = i.callType === 'Warranty' ? 'Warranty' : cov.autoCoverage;
     amcId = cov.amcId;
-    chargeType = chargeForCoverage(coverage, 'Visit charge')!;
+    chargeType = chargeForCoverage(coverage, 'Visit charge', () => true)!;
   }
   const free = coverage !== 'Chargeable';
   const taxRate = await defaultTaxRate(db);
@@ -980,8 +981,8 @@ export async function saveCharges(db: Db, callId: number, raw: unknown, ctx: Cal
       coverage = i.coverage as Coverage;
     }
   }
-  const chargeType = chargeForCoverage(coverage, i.chargeType);
-  if (!chargeType) f.chargeType = 'Chargeable: choose Visit charge or Quoted.';
+  const chargeType = chargeForCoverage(coverage, i.chargeType, (v) => okOption('chargeTypes', v, c.chargeType));
+  if (!chargeType) f.chargeType = 'Chargeable: choose the charge type.';
 
   const taxRate = Number(i.taxRate);
   if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 50) f.taxRate = 'GST rate: 0 to 50 %.';

@@ -162,6 +162,19 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Adding values from a dropdown
+
+Some dropdowns end with **+ Add …** so a new value can be added without leaving the form; it is selected straight away.
+
+| Dropdown | Where | Who sees "+ Add" | Saved to |
+|---|---|---|---|
+| Category | New/edit ticket, new call | Ticket Category: create (Admin, Manager, Service Coordinator) | Setup → Ticket Categories |
+| Sub-category | New/edit ticket (under the chosen category; takes its priority and skill) | same | Setup → Ticket Categories |
+| Charge Type | Ticket (chargeable), call Charges tab | Dropdown Option: write (Admin) | Setup → Dropdown Options → Charge Type |
+| Charge line type | Call Charges tab, each line | same | Setup → Dropdown Options → Charge Line Type |
+
+Charge Type is now an editable list (migration 0023). *Free (AMC)* and *Free (Warranty)* are still set by coverage; *Visit charge* is locked (copied to the visit as its charge line).
+
 ## Home dashboards
 
 Menu **Home** (the landing page after login; engineers still land on My Jobs). Choose a dashboard top-right (remembered on this computer); a month picker where it applies. Refreshes every minute.

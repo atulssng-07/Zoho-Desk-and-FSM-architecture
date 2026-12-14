@@ -2,7 +2,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, getMeta, type CallDetail, type CustomerDetailData, type CustomerList, type Meta, type Ticket, type TicketCategoryRow } from '../../api';
-import { useGoWithFlash } from '../../App';
+import { useCan, useGoWithFlash } from '../../App';
+import { ADD, AddCategoryDialog } from '../../components/QuickAdd';
 
 export function CallForm() {
   const [params] = useSearchParams();
@@ -20,6 +21,8 @@ export function CallForm() {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [addingCat, setAddingCat] = useState(false);
+  const canAddCategory = useCan('Ticket Category', 'create');
 
   useEffect(() => {
     getMeta().then(setMeta).catch(() => undefined);
@@ -201,14 +204,29 @@ export function CallForm() {
                   <label htmlFor="categoryId">
                     Category <span className="req">*</span>
                   </label>
-                  <select id="categoryId" value={form.categoryId} onChange={(e) => set('categoryId', e.target.value)}>
+                  <select id="categoryId" value={form.categoryId} onChange={(e) => (e.target.value === ADD ? setAddingCat(true) : set('categoryId', e.target.value))}>
                     <option value="">Choose…</option>
                     {cats.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.categoryName}
                       </option>
                     ))}
+                    {canAddCategory && (
+                      <option value={ADD} className="add-option">
+                        + Add Category…
+                      </option>
+                    )}
                   </select>
+                  {addingCat && (
+                    <AddCategoryDialog
+                      onCancel={() => setAddingCat(false)}
+                      onAdded={(row) => {
+                        setCats((cs) => [...cs, row]);
+                        set('categoryId', String(row.id));
+                        setAddingCat(false);
+                      }}
+                    />
+                  )}
                   {err('categoryId')}
                 </div>
               </div>

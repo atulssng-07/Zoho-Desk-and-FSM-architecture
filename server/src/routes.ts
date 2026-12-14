@@ -45,7 +45,7 @@ import {
   recordFeedback,
   updateTicket,
 } from './tickets/tickets.service.js';
-import { CHARGE_TYPES, COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
+import { COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
 import { checkAttachmentAccess, getAttachment, listAttachments, parseRef, removeAttachment, saveAttachment, storedPath } from './attachments/attachments.service.js';
 import express from 'express';
 import {
@@ -460,7 +460,6 @@ export function apiRoutes(
       priorities: PRIORITIES,
       ticketStatuses: TICKET_STATUSES,
       coverages: COVERAGES,
-      chargeTypes: CHARGE_TYPES,
       slaStatuses: SLA_STATUSES,
       callStatuses: CALL_STATUSES,
       materialStatuses: MATERIAL_STATUSES,

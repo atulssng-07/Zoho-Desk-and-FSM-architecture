@@ -23,6 +23,8 @@ import { TripCard } from '../../components/TripCard';
 import { ScheduleForm } from './ScheduleForm';
 import { useValidDefault, withSaved } from '../../options';
 import { RecordShell } from '../../components/RecordShell';
+import { ADD, AddOptionDialog } from '../../components/QuickAdd';
+import { useCan } from '../../App';
 
 const TABS = [
   ['overview', 'Overview'],
@@ -687,6 +689,12 @@ function Charges({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: (t
   const setMethod = useCallback((v: string) => setAppr((a) => ({ ...a, method: v })), []);
   useValidDefault(false, appr.method, meta?.approvalMethods, setMethod);
   const editable = c.can.charges && c.status !== 'Cancelled' && c.invoiceStatus !== 'Invoiced';
+  // "+ Add …" in the Charge Type / line type dropdowns (Admin: Dropdown Option write)
+  const canAddOption = useCan('Dropdown Option', 'write');
+  const [adding, setAdding] = useState<null | 'chargeType' | number>(null);
+  const [added, setAdded] = useState<{ chargeTypes: string[]; chargeLineTypes: string[] }>({ chargeTypes: [], chargeLineTypes: [] });
+  const chargeTypeList = [...new Set([...withSaved(meta?.chargeTypes ?? ['Visit charge', 'Quoted'], c.chargeType, !c.chargeType.startsWith('Free')), ...added.chargeTypes])];
+  const lineTypeList = (v: string) => [...new Set([...withSaved(meta?.chargeLineTypes, v, true), ...added.chargeLineTypes])];
 
   useEffect(() => {
     api<{ rates: Rate[] }>('GET', '/rate-card').then((r) => setRates(r.rates.filter((x) => x.isActive))).catch(() => undefined);
@@ -727,6 +735,23 @@ function Charges({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: (t
 
   return (
     <div className="card">
+      {adding !== null && (
+        <AddOptionDialog
+          listKey={adding === 'chargeType' ? 'chargeTypes' : 'chargeLineTypes'}
+          label={adding === 'chargeType' ? 'Charge Type' : 'Charge Line Type'}
+          onCancel={() => setAdding(null)}
+          onAdded={(v) => {
+            if (adding === 'chargeType') {
+              setAdded((a) => ({ ...a, chargeTypes: [...a.chargeTypes, v] }));
+              setChargeType(v);
+            } else {
+              setAdded((a) => ({ ...a, chargeLineTypes: [...a.chargeLineTypes, v] }));
+              setLine(adding, { lineType: v });
+            }
+            setAdding(null);
+          }}
+        />
+      )}
       <div className="field-row three">
         <div className="field">
           <label htmlFor="coverage">Coverage</label>
@@ -743,9 +768,15 @@ function Charges({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: (t
         <div className="field">
           <label htmlFor="chargeType">Charge type</label>
           {coverage === 'Chargeable' ? (
-            <select id="chargeType" value={chargeType} disabled={!editable} onChange={(e) => setChargeType(e.target.value)}>
-              <option>Visit charge</option>
-              <option>Quoted</option>
+            <select id="chargeType" value={chargeType} disabled={!editable} onChange={(e) => (e.target.value === ADD ? setAdding('chargeType') : setChargeType(e.target.value))}>
+              {chargeTypeList.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+              {canAddOption && (
+                <option value={ADD} className="add-option">
+                  + Add Charge Type…
+                </option>
+              )}
             </select>
           ) : (
             <input id="chargeType" type="text" readOnly value={coverage === 'AMC' ? 'Free (AMC)' : 'Free (Warranty)'} />
@@ -774,10 +805,15 @@ function Charges({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: (t
           {lines.map((l, n) => (
             <tr key={n}>
               <td>
-                <select aria-label={`Line ${n + 1} type`} value={l.lineType} disabled={!editable} onChange={(e) => setLine(n, { lineType: e.target.value })}>
-                  {withSaved(meta?.chargeLineTypes, l.lineType, true).map((t) => (
+                <select aria-label={`Line ${n + 1} type`} value={l.lineType} disabled={!editable} onChange={(e) => (e.target.value === ADD ? setAdding(n) : setLine(n, { lineType: e.target.value }))}>
+                  {lineTypeList(l.lineType).map((t) => (
                     <option key={t}>{t}</option>
                   ))}
+                  {canAddOption && (
+                    <option value={ADD} className="add-option">
+                      + Add type…
+                    </option>
+                  )}
                 </select>
               </td>
               <td>

@@ -516,7 +516,7 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
   else if (coverage === 'AMC') chargeType = 'Free (AMC)';
   else {
     chargeType = (i.chargeType ?? '') as ChargeType;
-    if (chargeType !== 'Visit charge' && chargeType !== 'Quoted') f.chargeType = 'Chargeable: choose Visit charge or Quoted.';
+    if (!(await isOption(db, 'chargeTypes', chargeType, current?.chargeType))) f.chargeType = 'Chargeable: choose the charge type.';
     if (!f.serviceCharge && (serviceCharge === null || serviceCharge <= 0)) f.serviceCharge = 'Chargeable: enter the service charge.';
   }
 

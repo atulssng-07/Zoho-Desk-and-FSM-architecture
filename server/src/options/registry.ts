@@ -14,7 +14,7 @@ import {
   CALL_STATUSES,
   CALL_TYPES,
   CHARGE_LINE_TYPES,
-  CHARGE_TYPES,
+  CHARGEABLE_TYPES,
   COVERAGES,
   CUSTOMER_STATUSES,
   ENGINEER_STATUSES,
@@ -27,6 +27,7 @@ import {
   SLA_STATUSES,
   TICKET_SOURCES,
   TICKET_STATUSES,
+  FREE_CHARGE_TYPES,
 } from '../db/schema.js';
 import { INDIAN_STATES } from '../sites/constants.js';
 
@@ -76,8 +77,20 @@ export const EDITABLE_LISTS = {
     },
     usage: [{ table: 'service_calls', column: 'call_type', label: 'service calls' }],
   },
-  chargeLineTypes: {
+  chargeTypes: {
     label: 'Charge Type',
+    module: 'Tickets',
+    help: 'How chargeable work is billed (ticket and call). Free (AMC) / Free (Warranty) are set by coverage.',
+    maxLength: 40,
+    starting: CHARGEABLE_TYPES,
+    locked: { 'Visit charge': 'Copied to the visit as its charge line.' },
+    usage: [
+      { table: 'tickets', column: 'charge_type', label: 'tickets' },
+      { table: 'service_calls', column: 'charge_type', label: 'service calls' },
+    ],
+  },
+  chargeLineTypes: {
+    label: 'Charge Line Type',
     module: 'Call Planner',
     help: 'Lines on a call\'s charges and on the Rate Card.',
     maxLength: 20,
@@ -175,7 +188,7 @@ export const FIXED_LISTS: Record<string, { label: string; module: string; values
   priorities: { label: 'Priority', module: 'Tickets', values: PRIORITIES, reason: 'SLA times are set per priority.' },
   ticketStatuses: { label: 'Ticket Status', module: 'Tickets', values: TICKET_STATUSES, reason: 'The ticket workflow (allowed moves, SLA, close, reopen).' },
   coverages: { label: 'Coverage', module: 'Tickets', values: COVERAGES, reason: 'Decides free or chargeable work.' },
-  chargeTypes: { label: 'Service Charge', module: 'Tickets', values: CHARGE_TYPES, reason: 'Follows the coverage.' },
+  freeChargeTypes: { label: 'Free Charge Type', module: 'Tickets', values: FREE_CHARGE_TYPES, reason: 'Set by coverage (AMC / Warranty).' },
   slaStatuses: { label: 'SLA Status', module: 'Tickets', values: SLA_STATUSES, reason: 'Worked out by the SLA clock.' },
   callStatuses: { label: 'Call Status', module: 'Call Planner', values: CALL_STATUSES, reason: 'The call workflow (dispatch, approval, billing).' },
   materialStatuses: { label: 'Material Status', module: 'Call Planner', values: MATERIAL_STATUSES, reason: 'Moves a call to Awaiting Material.' },
