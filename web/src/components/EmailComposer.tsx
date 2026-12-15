@@ -16,7 +16,21 @@ type Ctx = {
   files: { id: number; name: string; size: number; module: string; createdAt: string }[];
   printFormats: { key: string; label: string }[];
   subject: string;
+  vars: Record<string, string>;
 };
+type Template = { id: number; name: string; subject: string; body: string; isShared: boolean; createdBy: number | null; ownerName: string | null; canEdit: boolean };
+const FIELDS: { key: string; label: string }[] = [
+  { key: 'customer_name', label: 'Customer' },
+  { key: 'contact_name', label: 'Contact' },
+  { key: 'site_name', label: 'Site' },
+  { key: 'ticket_no', label: 'Ticket no.' },
+  { key: 'ticket_subject', label: 'Ticket subject' },
+  { key: 'visit_date', label: 'Visit date' },
+  { key: 'my_name', label: 'My name' },
+  { key: 'today', label: 'Today' },
+];
+const fill = (text: string, vars: Record<string, string>) => text.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (all, k: string) => (k in vars ? vars[k] || '' : all));
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
 const ACCEPT = '.jpg,.jpeg,.png,.webp,.heic,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.mp4,.mov,.webm';
 const size = (b: number) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -200,6 +214,31 @@ export function EmailComposer({ customerId, to: presetTo, ticketId, onClose, onS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId]);
 
+  // Templates
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [templateId, setTemplateId] = useState('');
+  const [editing, setEditing] = useState<null | { id?: number; name: string; subject: string; body: string; isShared: boolean }>(null);
+  const loadTemplates = () => api<Template[]>('GET', '/email-templates').then(setTemplates).catch(() => undefined);
+  useEffect(() => {
+    void loadTemplates();
+  }, []);
+  const chosen = templates.find((t) => String(t.id) === templateId);
+  const useTemplate = (idText: string) => {
+    if (idText === 'new') return setEditing({ name: '', subject: '', body: '', isShared: true });
+    setTemplateId(idText);
+    const t = templates.find((x) => String(x.id) === idText);
+    if (!t || !ctx) return;
+    const current = (editorRef.current?.innerText ?? '').trim();
+    if (current && !window.confirm(`Replace the subject and message with "${t.name}"?`)) return;
+    // Values are escaped before they go into the message
+    const safe = Object.fromEntries(Object.entries(ctx.vars).map(([k, v]) => [k, esc(v)]));
+    if (t.subject) setSubject(fill(t.subject, ctx.vars));
+    const next = fill(t.body, safe);
+    if (editorRef.current) editorRef.current.innerHTML = next;
+    setHtml(next);
+  };
+  const saveAsTemplate = () => setEditing({ name: '', subject, body: editorRef.current?.innerHTML ?? html, isShared: true });
+
   const addSignature = () => {
     if (!ctx?.signature) return;
     const next = `${editorRef.current?.innerHTML ?? html}<p><br></p><div class="signature">--<br>${ctx.signature}</div>`;
@@ -326,6 +365,42 @@ export function EmailComposer({ customerId, to: presetTo, ticketId, onClose, onS
                 <AddressField id="em-bcc" label="BCC" value={bcc} onChange={setBcc} suggestions={sugg} error={fields.bcc} />
               </div>
             )}
+            <div className="field em-template">
+              <label htmlFor="em-template">Template</label>
+              <div className="em-row">
+                <select id="em-template" value={templateId} onChange={(e) => useTemplate(e.target.value)}>
+                  <option value="">— No template —</option>
+                  {templates.some((t) => t.isShared) && (
+                    <optgroup label="Standard / shared">
+                      {templates.filter((t) => t.isShared).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {templates.some((t) => !t.isShared) && (
+                    <optgroup label="My templates">
+                      {templates.filter((t) => !t.isShared).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <option value="new">+ New template…</option>
+                </select>
+                {chosen?.canEdit && (
+                  <button type="button" className="btn btn-secondary btn-small" onClick={() => setEditing({ id: chosen.id, name: chosen.name, subject: chosen.subject, body: chosen.body, isShared: chosen.isShared })}>
+                    Edit
+                  </button>
+                )}
+                <button type="button" className="btn btn-secondary btn-small" title="Save this subject and message as a template" onClick={saveAsTemplate}>
+                  Save as template
+                </button>
+              </div>
+              {chosen && <p className="hint">Filled from “{chosen.name}”. You can change anything before sending.</p>}
+            </div>
             <div className="field">
               <label htmlFor="em-subject">
                 Subject <span className="req">*</span>
@@ -397,12 +472,141 @@ export function EmailComposer({ customerId, to: presetTo, ticketId, onClose, onS
             {error && <div className="alert alert-error">{error}</div>}
           </div>
         )}
+        {editing && (
+          <TemplateEditor
+            value={editing}
+            onCancel={() => setEditing(null)}
+            onSaved={(t) => {
+              setEditing(null);
+              void loadTemplates().then(() => setTemplateId(String(t.id)));
+            }}
+            onDeleted={() => {
+              setEditing(null);
+              setTemplateId('');
+              void loadTemplates();
+            }}
+          />
+        )}
         <div className="em-foot">
           <button type="button" className="btn btn-secondary" onClick={discard}>
             Discard
           </button>
           <button type="button" className="btn" disabled={sending || !ctx || !ctx.configured} onClick={() => void send()}>
             {sending ? 'Sending…' : 'Send'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Make or change a template. {{fields}} are filled in when the template is used. */
+function TemplateEditor({ value, onCancel, onSaved, onDeleted }: { value: { id?: number; name: string; subject: string; body: string; isShared: boolean }; onCancel: () => void; onSaved: (t: Template) => void; onDeleted: () => void }) {
+  const [name, setName] = useState(value.name);
+  const [subject, setSubject] = useState(value.subject);
+  const [body, setBody] = useState(value.body);
+  const [shared, setShared] = useState(value.isShared);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const subjectRef = useRef<HTMLInputElement>(null);
+  const [lastBox, setLastBox] = useState<'subject' | 'body'>('body');
+  const insert = (key: string) => {
+    const token = `{{${key}}}`;
+    if (lastBox === 'subject' && subjectRef.current) {
+      const el = subjectRef.current;
+      const at = el.selectionStart ?? subject.length;
+      setSubject(subject.slice(0, at) + token + subject.slice(el.selectionEnd ?? at));
+      return;
+    }
+    ref.current?.focus();
+    document.execCommand('insertText', false, token);
+    setBody(ref.current?.innerHTML ?? body);
+  };
+  const save = async () => {
+    setBusy(true);
+    setFields({});
+    setError('');
+    try {
+      const payload = { name, subject, body: ref.current?.innerHTML ?? body, isShared: shared };
+      const t = await api<Template>(value.id ? 'PUT' : 'POST', value.id ? `/email-templates/${value.id}` : '/email-templates', payload);
+      onSaved(t);
+    } catch (err) {
+      if (err instanceof ApiError && Object.keys(err.fields).length) setFields(err.fields);
+      else setError(err instanceof ApiError ? err.message : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!value.id || !window.confirm(`Delete the template "${value.name}"?`)) return;
+    try {
+      await api('DELETE', `/email-templates/${value.id}`);
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not delete.');
+    }
+  };
+  return (
+    <div className="qa-backdrop tpl-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <div className="card em-box tpl-box" role="dialog" aria-modal="true" aria-label={value.id ? 'Edit template' : 'New template'} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onCancel())}>
+        <div className="em-head">
+          <h2 className="section-title">{value.id ? `Edit template · ${value.name}` : 'New email template'}</h2>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onCancel}>
+            ×
+          </button>
+        </div>
+        <div className="em-scroll">
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="tpl-name">
+                Template name <span className="req">*</span>
+              </label>
+              <input id="tpl-name" type="text" maxLength={100} value={name} autoFocus placeholder="e.g. AMC renewal reminder" onChange={(e) => setName(e.target.value)} className={fields.name ? 'invalid' : undefined} />
+              {fields.name && <p className="error">{fields.name}</p>}
+            </div>
+            <div className="field">
+              <label>Who can use it</label>
+              <label className="check">
+                <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> Shared with everyone (standard)
+              </label>
+              {!shared && <p className="hint">Only you will see it.</p>}
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="tpl-subject">Subject</label>
+            <input id="tpl-subject" ref={subjectRef} type="text" maxLength={300} value={subject} onFocus={() => setLastBox('subject')} onChange={(e) => setSubject(e.target.value)} className={fields.subject ? 'invalid' : undefined} />
+            {fields.subject && <p className="error">{fields.subject}</p>}
+          </div>
+          <div className="field">
+            <label>Insert a field (filled in when used)</label>
+            <div className="chips">
+              {FIELDS.map((f) => (
+                <button type="button" key={f.key} className="chip" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(f.key)}>
+                  + {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field" onFocus={() => setLastBox('body')}>
+            <label>Message</label>
+            <Editor html={body} onChange={() => undefined} editorRef={ref} />
+            {fields.body && <p className="error">{fields.body}</p>}
+          </div>
+          {error && <div className="alert alert-error">{error}</div>}
+        </div>
+        <div className="em-foot">
+          {value.id && (
+            <button type="button" className="btn btn-danger btn-small tpl-delete" onClick={() => void remove()}>
+              Delete
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void save()}>
+            {busy ? 'Saving…' : 'Save template'}
           </button>
         </div>
       </div>

@@ -180,6 +180,8 @@ Icons at the top of every customer, and small ones on each contact row:
 - **Email** – email box like ERPNext: From, To (contacts suggested), CC/BCC (▾), Subject, rich text (styles, bold/italic/underline/strike, colours, quote, code, link, picture, lists, align, indent, table), **Add Signature** (set in My Account), **Send me a copy** (BCC to your user email), **Send Read Receipt**, **Attach Document Print** (Customer Summary PDF), **Select Attachments** / **+ Add Attachment** (customer, site and ticket files; new files also kept in the customer's Attachments). Limit 20 MB.
 - Everything is kept in the customer's **Communication** tab. Ticket WhatsApp messages show there too.
 
+**Email templates** – *Template* dropdown in the email box: pick one and the subject + message are filled in (still editable). *+ New template…*, *Edit*, *Save as template*. Fields like `{{customer_name}}`, `{{contact_name}}`, `{{site_name}}`, `{{ticket_no}}`, `{{ticket_subject}}`, `{{visit_date}}`, `{{my_name}}`, `{{today}}` are filled from the customer / ticket. Shared (standard) or only for me. Five standard templates to start (visit scheduled, ticket resolved, AMC renewal, quotation follow-up, payment reminder) — Admin changes those; others change their own.
+
 **Permission** – Setup → Roles & Permissions → **Communication**: `WhatsApp`, `Send email`, `Call (dial)`, `Read` (history). Starting rights: Manager / Service Coordinator / Support Agent all; Accounts Team email + call; Director read; Engineer call. Admin always all.
 
 **Email setup – Microsoft 365 (it.helpdesk@dreamzcraft.net)** – sent through Microsoft Graph with an app login (no mailbox password; basic SMTP login is being switched off by Microsoft). A copy lands in the mailbox's Sent Items.
@@ -567,6 +569,7 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET | `/api/customers/:id/communications?channel=` | communication history |
 | GET/POST | `/api/customers/:id/email` | email box data / send |
 | POST | `/api/customers/:id/contact-log` | note a WhatsApp or call |
+| GET/POST/PUT/DELETE | `/api/email-templates[/:id]` | email templates |
 | GET/PUT | `/api/my/signature` | my email signature |
 | GET/POST | `/api/tickets/:id/assign?date=` | Assign Engineer screen / send to engineers |
 | GET/POST | `/api/tickets/:id/whatsapp` | numbers + ready messages / note a send on the timeline |

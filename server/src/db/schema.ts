@@ -1227,3 +1227,19 @@ export const communications = pgTable(
     check('communications_status_check', inList(t.status, COMM_STATUSES)),
   ],
 );
+
+/** Standard email texts to pick in the email box. Shared = everyone sees it; else only its owner. */
+export const emailTemplates = pgTable(
+  'email_templates',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    name: varchar('name', { length: 100 }).notNull(),
+    subject: varchar('subject', { length: 300 }).notNull().default(''),
+    body: text('body').notNull().default(''), // HTML; {{customer_name}} etc. are filled in when chosen
+    isShared: boolean('is_shared').notNull().default(true),
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('email_templates_owner_idx').on(t.createdBy)],
+);

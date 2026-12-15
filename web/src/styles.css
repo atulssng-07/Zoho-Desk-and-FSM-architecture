@@ -806,3 +806,10 @@ option.add-option { color: var(--teal); font-weight: 600; }
 .tag-good { color: #2b8a3e; }
 .assign-actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
 @media (max-width: 900px) { .assign-grid { grid-template-columns: 1fr; } }
+
+/* ---- email templates ---- */
+.em-template select { flex: 1; }
+.em-template .em-row { align-items: center; }
+.tpl-backdrop { z-index: 1100; padding-top: 6vh; }
+.tpl-box { max-width: 760px; }
+.tpl-delete { margin-right: auto; }

@@ -14,7 +14,7 @@ import nodemailer from 'nodemailer';
 import sanitizeHtml from 'sanitize-html';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { attachments, communications, contacts, customers, sites, tickets, users } from '../db/schema.js';
+import { attachments, communications, contacts, customers, serviceCalls, sites, tickets, users } from '../db/schema.js';
 import type { Access } from '../auth/permissions.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
@@ -105,12 +105,39 @@ export async function emailContext(db: Db, customerId: number, v: Viewer, ticket
     .from(contacts)
     .where(and(eq(contacts.customerId, customerId), isNull(contacts.deletedAt), ne(contacts.email, '')))
     .orderBy(desc(contacts.isPrimary), asc(contacts.contactName));
-  const [me] = await db.select({ signature: users.emailSignature, email: users.email }).from(users).where(eq(users.id, v.userId)).limit(1);
+  const [me] = await db.select({ signature: users.emailSignature, email: users.email, name: users.fullName }).from(users).where(eq(users.id, v.userId)).limit(1);
   const files = (await customerFiles(db, customerId)).map(({ filePath: _p, ...f }) => f);
   let subject = '';
+  // Values for {{…}} in templates
+  const vars: Record<string, string> = {
+    customer_name: c.customerName,
+    contact_name: people.find((p) => p.isPrimary)?.name ?? people[0]?.name ?? 'Sir/Madam',
+    site_name: '',
+    ticket_no: '',
+    ticket_subject: '',
+    visit_date: '',
+    my_name: me?.name ?? '',
+    today: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }),
+  };
   if (ticketId) {
-    const [t] = await db.select({ no: tickets.ticketNo, subject: tickets.subject }).from(tickets).where(and(eq(tickets.id, ticketId), eq(tickets.customerId, customerId))).limit(1);
-    if (t) subject = `${t.no}: ${t.subject}`;
+    const [t] = await db
+      .select({ no: tickets.ticketNo, subject: tickets.subject, siteName: sites.siteName, contactName: contacts.contactName })
+      .from(tickets)
+      .leftJoin(sites, eq(sites.id, tickets.siteId))
+      .leftJoin(contacts, eq(contacts.id, tickets.contactId))
+      .where(and(eq(tickets.id, ticketId), eq(tickets.customerId, customerId)))
+      .limit(1);
+    if (t) {
+      subject = `${t.no}: ${t.subject}`;
+      Object.assign(vars, { ticket_no: t.no, ticket_subject: t.subject, site_name: t.siteName ?? '', contact_name: t.contactName ?? vars.contact_name });
+      const [v] = await db
+        .select({ date: serviceCalls.scheduledDate, start: serviceCalls.slotStart, end: serviceCalls.slotEnd })
+        .from(serviceCalls)
+        .where(and(eq(serviceCalls.ticketId, ticketId), isNull(serviceCalls.deletedAt), inArray(serviceCalls.status, ['Scheduled', 'In Progress'])))
+        .orderBy(asc(serviceCalls.scheduledDate))
+        .limit(1);
+      if (v?.date) vars.visit_date = `${new Date(`${v.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}${v.start ? `, ${v.start.slice(0, 5)}–${(v.end ?? '').slice(0, 5)}` : ''}`;
+    }
   }
   return {
     configured: !!sender,
@@ -122,6 +149,7 @@ export async function emailContext(db: Db, customerId: number, v: Viewer, ticket
     files,
     printFormats: PRINT_FORMATS,
     subject,
+    vars,
   };
 }
 

@@ -45,6 +45,7 @@ import {
   updateTicket,
 } from './tickets/tickets.service.js';
 import { assignEngineers, assignView } from './calls/assign.service.js';
+import { createTemplate, deleteTemplate, listTemplates, updateTemplate } from './communications/templates.service.js';
 import { emailContext, history as commHistory, logContact, saveSignature, sendEmail } from './communications/comms.service.js';
 import { logWhatsApp, publicFeedback, recordFeedback, submitPublicFeedback, whatsappInfo } from './tickets/feedback.service.js';
 import { COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
@@ -787,6 +788,19 @@ export function apiRoutes(
   });
   api.post('/customers/:customerId/contact-log', async (req, res) => {
     res.status(201).json(await logContact(db, id(req, 'customerId', 'Customer'), req.body, viewer(req)));
+  });
+  // Email templates (permission: Communication → Send email; owner or Admin changes)
+  api.get('/email-templates', async (req, res) => {
+    res.json(await listTemplates(db, viewer(req)));
+  });
+  api.post('/email-templates', async (req, res) => {
+    res.status(201).json(await createTemplate(db, req.body, viewer(req)));
+  });
+  api.put('/email-templates/:templateId', async (req, res) => {
+    res.json(await updateTemplate(db, id(req, 'templateId', 'Template'), req.body, viewer(req)));
+  });
+  api.delete('/email-templates/:templateId', async (req, res) => {
+    res.json(await deleteTemplate(db, id(req, 'templateId', 'Template'), viewer(req)));
   });
   api.get('/my/signature', async (req, res) => {
     const [u] = await db.select({ signature: users.emailSignature }).from(users).where(eq(users.id, req.user!.id)).limit(1);
