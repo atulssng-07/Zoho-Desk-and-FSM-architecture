@@ -172,15 +172,19 @@ Icons at the top of every customer, and small ones on each contact row:
 
 **Permission** – Setup → Roles & Permissions → **Communication**: `WhatsApp`, `Send email`, `Call (dial)`, `Read` (history). Starting rights: Manager / Service Coordinator / Support Agent all; Accounts Team email + call; Director read; Engineer call. Admin always all.
 
-**Email setup (.env)** – email is sent by our server:
+**Email setup – Microsoft 365 (it.helpdesk@dreamzcraft.net)** – sent through Microsoft Graph with an app login (no mailbox password; basic SMTP login is being switched off by Microsoft). A copy lands in the mailbox's Sent Items.
+1. entra.microsoft.com → App registrations → **New registration** → name `HelpDesk Pro Mail`, single tenant → Register. Copy **Application (client) ID** and **Directory (tenant) ID**.
+2. **API permissions** → Add → Microsoft Graph → **Application permissions** → `Mail.Send` → Add → **Grant admin consent**.
+3. **Certificates & secrets** → New client secret (24 months) → copy the **Value** (shown once). Put a reminder to renew it.
+4. Recommended: limit the app to this one mailbox (Exchange Online PowerShell, Application Access Policy / RBAC for Applications) — otherwise Mail.Send can send as any mailbox.
+5. `.env`:
 ```
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=dreamzinfomatics@gmail.com
-SMTP_PASS=<Gmail App Password, 16 letters>
-MAIL_FROM=Dreamzcraft Service <dreamzinfomatics@gmail.com>
+MS_TENANT_ID=<directory id>
+MS_CLIENT_ID=<application id>
+MS_CLIENT_SECRET=<secret value>
+MAIL_FROM=Dreamzcraft IT Helpdesk <it.helpdesk@dreamzcraft.net>
 ```
-Gmail: turn on 2-Step Verification, then Google Account → Security → App passwords. Restart after changing `.env`.
+Restart. Attachments up to 20 MB (big files go by upload session). Plain SMTP still works if the MS_* lines are empty (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`).
 
 ## WhatsApp and customer feedback
 

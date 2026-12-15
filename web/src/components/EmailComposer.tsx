@@ -290,7 +290,7 @@ export function EmailComposer({ customerId, to: presetTo, ticketId, onClose, onS
           <div className="em-scroll">
             {!ctx.configured && (
               <div className="alert alert-warning">
-                Email is not set up on the server yet (SMTP in <code>.env</code>). You can write the email, but it can't be sent until the Admin sets it up.
+                Email is not set up on the server yet (Microsoft 365 settings in <code>.env</code>). You can write the email, but it can't be sent until the Admin sets it up.
               </div>
             )}
             <div className="field-row em-top">

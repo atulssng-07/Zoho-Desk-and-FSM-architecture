@@ -53,13 +53,18 @@ const schema = z.object({
   LOCATION_API_KEY: z.string().default(''), // Lystloc → HelpDesk Pro location push (blank = off)
   LOCATION_KEEP_DAYS: int(90),
 
-  // Email from the customer page (SMTP). Gmail: smtp.gmail.com, 587, an App Password.
+  // Email from the customer page.
+  // Microsoft 365 (recommended): app registration with Mail.Send → MS_TENANT_ID / MS_CLIENT_ID / MS_CLIENT_SECRET
+  MS_TENANT_ID: z.string().default(''),
+  MS_CLIENT_ID: z.string().default(''),
+  MS_CLIENT_SECRET: z.string().default(''),
+  // Or any SMTP server (Gmail: smtp.gmail.com, 587, an App Password)
   SMTP_HOST: z.string().default(''),
   SMTP_PORT: int(587),
   SMTP_SECURE: bool(false), // true for port 465
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
-  MAIL_FROM: z.string().default(''), // e.g. Dreamzcraft Service <dreamzinfomatics@gmail.com>; blank = SMTP_USER
+  MAIL_FROM: z.string().default(''), // e.g. Dreamzcraft IT Helpdesk <it.helpdesk@dreamzcraft.net>; blank = SMTP_USER
   MAIL_FROM_EXTRA: z.string().default(''), // other "From" addresses the mail server allows, comma separated
 });
 
@@ -87,7 +92,7 @@ export type Config = {
   trustProxy: boolean;
   timezone: string;
   erpnext: ErpnextSettings;
-  mail: { host: string; port: number; secure: boolean; user: string; pass: string; from: string[] };
+  mail: { host: string; port: number; secure: boolean; user: string; pass: string; from: string[]; graph: { tenantId: string; clientId: string; clientSecret: string } | null };
   maps: { routingUrl: string; timeoutSeconds: number; roadFactor: number; publicUrl: string; locationApiKey: string; keepDays: number };
 };
 
@@ -124,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       secure: e.SMTP_SECURE,
       user: e.SMTP_USER.trim(),
       pass: e.SMTP_PASS,
+      graph: e.MS_TENANT_ID.trim() && e.MS_CLIENT_ID.trim() && e.MS_CLIENT_SECRET ? { tenantId: e.MS_TENANT_ID.trim(), clientId: e.MS_CLIENT_ID.trim(), clientSecret: e.MS_CLIENT_SECRET } : null,
       from: [e.MAIL_FROM.trim() || e.SMTP_USER.trim(), ...e.MAIL_FROM_EXTRA.split(',').map((x) => x.trim())].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i),
     },
     maps: {

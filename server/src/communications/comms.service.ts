@@ -2,7 +2,7 @@
  * WhatsApp / Email / Call from a customer's page (and WhatsApp on tickets).
  *
  *  - Who may use each one: Role Permissions → Communication (whatsapp, email, call; read = history)
- *  - Email is sent from our server by SMTP (.env SMTP_*), like the ERPNext email box:
+ *  - Email is sent from our server — Microsoft 365 (Graph, .env MS_*) or SMTP (.env SMTP_*) — like the ERPNext email box:
  *    From, To, CC, BCC, Subject, rich text, signature, send me a copy, read receipt,
  *    attachments (customer / ticket files) and a printed PDF of the customer summary
  *  - WhatsApp opens wa.me and Call opens the phone dialer (tel:); both are only noted here
@@ -20,6 +20,7 @@ import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
 import { storedPath } from '../attachments/attachments.service.js';
 import { customerSummaryPdf } from './print.js';
+import { createGraphSender, type GraphSettings } from './graph.js';
 
 export type MailMessage = {
   from: string;
@@ -34,7 +35,7 @@ export type MailMessage = {
   attachments: { filename: string; content: Buffer; contentType?: string }[];
 };
 export type MailSender = (m: MailMessage) => Promise<{ messageId: string }>;
-type MailSettings = { host: string; port: number; secure: boolean; user: string; pass: string; from: string[] };
+type MailSettings = { host: string; port: number; secure: boolean; user: string; pass: string; from: string[]; graph?: GraphSettings | null };
 
 let sender: MailSender | null = null;
 let fromList: string[] = [];
@@ -44,6 +45,11 @@ export function configureMail(mail: MailSettings, fake?: MailSender) {
   fromList = mail.from.length ? mail.from : fake ? ['Dreamzcraft Service <service@dreamzcraft.test>'] : [];
   if (fake) {
     sender = fake;
+    return;
+  }
+  // Microsoft 365 through Graph (app login), when set
+  if (mail.graph) {
+    sender = fromList.length ? createGraphSender(mail.graph) : null;
     return;
   }
   if (!mail.host || !mail.user || !mail.pass) {
@@ -162,7 +168,7 @@ const bare = (addr: string) => (addr.match(/<([^>]+)>/)?.[1] ?? addr).trim();
 export async function sendEmail(db: Db, uploadDir: string, customerId: number, raw: unknown, v: Viewer) {
   if (!can(v, 'email')) throw refuse(v, 'Send email');
   const customer = await loadCustomer(db, customerId);
-  if (!sender) throw new HttpError(409, 'Email is not set up yet. Ask the Admin to fill SMTP_HOST, SMTP_USER and SMTP_PASS in .env and restart.');
+  if (!sender) throw new HttpError(409, 'Email is not set up yet. Ask the Admin to fill MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET and MAIL_FROM (Microsoft 365) in .env and restart.');
   const parsed = emailSchema.safeParse(raw ?? {});
   if (!parsed.success) throw invalid({ form: 'The form data is not valid.' });
   const i = parsed.data;
