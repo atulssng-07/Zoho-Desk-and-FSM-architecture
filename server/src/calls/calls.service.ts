@@ -389,6 +389,7 @@ export async function getCallDetail(db: Db, id: number, ctx: CallCtx) {
     skillName: category?.skillName ?? null,
     ticket,
     coordinatorName: coordinator ? coordinator.fullName || coordinator.username : null,
+    completedByName: c.completedBy ? await db.select({ n: sql<string>`coalesce(nullif(${users.fullName}, ''), ${users.username})` }).from(users).where(eq(users.id, c.completedBy)).then((r) => r[0]?.n ?? null) : null,
     parentCall: parent,
     followUps,
     engineers: await (async () => {
@@ -860,8 +861,15 @@ export async function suggestEngineers(db: Db, callId: number, date: string, ctx
   const c = await getCall(db, callId);
   await guard(db, ctx, c, 'read');
   if (!validDate(date)) throw invalid({ date: 'Choose a date.' });
-  const [site] = await db.select({ zoneId: sites.zoneId }).from(sites).where(eq(sites.id, c.siteId)).limit(1);
-  const [cat] = await db.select({ skillId: ticketCategories.skillId }).from(ticketCategories).where(eq(ticketCategories.id, c.categoryId)).limit(1);
+  return suggestFor(db, { siteId: c.siteId, categoryId: c.categoryId, date, exceptCallId: callId });
+}
+
+/** Engineers ranked for a site + category on a date: free, skilled, same zone, light day first. */
+export async function suggestFor(db: Db, p: { siteId: number; categoryId: number; date: string; exceptCallId?: number }) {
+  const callId = p.exceptCallId;
+  const date = p.date;
+  const [site] = await db.select({ zoneId: sites.zoneId }).from(sites).where(eq(sites.id, p.siteId)).limit(1);
+  const [cat] = await db.select({ skillId: ticketCategories.skillId }).from(ticketCategories).where(eq(ticketCategories.id, p.categoryId)).limit(1);
   const list = await db
     .select({ id: engineers.id, name: engineers.engineerName, status: engineers.status, zoneId: engineers.baseZoneId, zone: zones.name, maxJobsPerDay: engineers.maxJobsPerDay, canLead: engineers.canLead, designation: engineers.designation })
     .from(engineers)
@@ -916,6 +924,7 @@ export async function changeCallStatus(db: Db, callId: number, raw: unknown, ctx
       if (!c.completedAt || now.getTime() - c.completedAt.getTime() > REOPEN_DAYS * 86_400_000) throw new HttpError(409, `Completed more than ${REOPEN_DAYS} days ago. Plan a follow-up visit instead.`);
       if (note.length < 5) f.note = 'Write why the work is reopened.';
       set.completedAt = null;
+      set.completedBy = null;
       message = 'Reopened (Completed → In Progress).';
     }
     set.startedAt = c.startedAt ?? now;
@@ -927,6 +936,7 @@ export async function changeCallStatus(db: Db, callId: number, raw: unknown, ctx
     if (workDone.length < 5) f.workDone = 'Write what was done on site.';
     set.workDone = workDone;
     set.completedAt = now;
+    set.completedBy = ctx.userId;
     if (c.coverage === 'Chargeable') {
       const actual = i.actualCharge === null || i.actualCharge === undefined || i.actualCharge === '' ? NaN : Number(i.actualCharge);
       if (!Number.isFinite(actual) || actual < 0) f.actualCharge = 'Enter the actual charge (₹) for this chargeable visit.';

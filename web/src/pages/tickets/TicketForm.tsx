@@ -77,6 +77,9 @@ export function TicketForm() {
   const [adding, setAdding] = useState<null | 'category' | 'subcategory' | 'chargeType'>(null);
   const canAddCategory = useCan('Ticket Category', 'create');
   const canAddOption = useCan('Dropdown Option', 'write');
+  const canAssignCall = useCan('Service Call', 'assign');
+  const canCreateCall = useCan('Service Call', 'create');
+  const canAssign = canAssignCall && canCreateCall;
 
   // Lists and (when editing) the ticket
   useEffect(() => {
@@ -189,7 +192,7 @@ export function TicketForm() {
     };
     try {
       const t = editing ? await api<Ticket>('PUT', `/tickets/${ticketId}`, body) : await api<Ticket>('POST', '/tickets', body);
-      go(editing ? `/tickets/${t.id}` : `/tickets/${t.id}?wa=created`, { type: 'success', text: editing ? 'Ticket updated.' : `Ticket ${t.ticketNo} logged.` });
+      go(editing ? `/tickets/${t.id}` : canAssign ? `/tickets/${t.id}/assign?new=1` : `/tickets/${t.id}?wa=created`, { type: 'success', text: editing ? 'Ticket updated.' : `Ticket ${t.ticketNo} logged.` });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && Array.isArray(err.data.duplicates)) {
         setDuplicates(err.data.duplicates as Duplicate[]);

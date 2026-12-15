@@ -162,6 +162,16 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Assign Engineer (step after a ticket is logged)
+
+Log ticket → **Assign engineer** → tell the customer on WhatsApp.
+- Opens by itself after a new ticket is saved (if you may assign), or from the ticket's **+ Assign engineer** button.
+- **+ Assign** one or more engineers from the list (best first: free, skill, same zone, light day; shows jobs that day). ★ = lead (first one by default); the rest are helpers. A lead must be "Can lead a job" when there are helpers.
+- Visit date (Today / next days), time (whole day, morning, afternoon or set a time), visit type, a note to the engineers.
+- Makes the site visit (service call) if the ticket has none, else updates its open visit. Busy day / holiday / overbook / reschedule checks are the same as the Call Planner.
+- Every assigned engineer gets the job on their phone; **any one of them can start and complete it** — the visit shows *Completed … by* whoever finished it.
+- Permission: Service Call → Create + Assign. *Skip for now* leaves the ticket unassigned.
+
 ## WhatsApp / Email / Call on the customer page
 
 Icons at the top of every customer, and small ones on each contact row:
@@ -558,6 +568,7 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET/POST | `/api/customers/:id/email` | email box data / send |
 | POST | `/api/customers/:id/contact-log` | note a WhatsApp or call |
 | GET/PUT | `/api/my/signature` | my email signature |
+| GET/POST | `/api/tickets/:id/assign?date=` | Assign Engineer screen / send to engineers |
 | GET/POST | `/api/tickets/:id/whatsapp` | numbers + ready messages / note a send on the timeline |
 | GET/POST | `/api/public/feedback/:token` | customer feedback form (no login) |
 | GET | `/api/dashboard`, `/api/dashboard/:key?month=YYYY-MM` | key = home, calls, tickets, amc, engineers |

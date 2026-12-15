@@ -248,7 +248,7 @@ export async function whatsappInfo(db: Db, ticketId: number, baseUrl: string, vi
       kind: 'created',
       label: 'Ticket logged',
       text: (n) =>
-        `${greet(n)} your service request has been registered with Dreamzcraft.\n\nTicket No: *${t.ticketNo}*\nIssue: ${t.subject}${where ? `\nSite: ${where.slice(4)}` : ''}\nPriority: ${t.priority}\n\nOur team will contact you shortly. Please quote the ticket number for any follow-up.\n– Team Dreamzcraft`,
+        `${greet(n)} your service request has been registered with Dreamzcraft.\n\nTicket No: *${t.ticketNo}*\nIssue: ${t.subject}${where ? `\nSite: ${where.slice(4)}` : ''}\nPriority: ${t.priority}${visit?.date ? `\nEngineer visit: ${when(visit.date, visit.slotStart)}` : ''}\n\nOur team will contact you shortly. Please quote the ticket number for any follow-up.\n– Team Dreamzcraft`,
     },
     {
       kind: 'update',

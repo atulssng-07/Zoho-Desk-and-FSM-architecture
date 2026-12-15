@@ -1,0 +1,2 @@
+ALTER TABLE "service_calls" ADD COLUMN "completed_by" integer;--> statement-breakpoint
+ALTER TABLE "service_calls" ADD CONSTRAINT "service_calls_completed_by_users_id_fk" FOREIGN KEY ("completed_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;

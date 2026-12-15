@@ -760,6 +760,7 @@ export const serviceCalls = pgTable(
     coordinatorId: integer('coordinator_id').references(() => users.id, { onDelete: 'set null' }),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    completedBy: integer('completed_by').references(() => users.id, { onDelete: 'set null' }), // whoever of the team finished it
     workDone: text('work_done').notNull().default(''),
     cancelReason: text('cancel_reason').notNull().default(''),
     // Charges (lines in service_charge_lines)

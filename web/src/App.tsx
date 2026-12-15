@@ -14,6 +14,7 @@ import { DropdownOptions } from './pages/DropdownOptions';
 import { LiveMap } from './pages/LiveMap';
 import { CustomerComms } from './pages/customer/CustomerComms';
 import { Home } from './pages/Home';
+import { AssignEngineer } from './pages/tickets/AssignEngineer';
 import { ZoneList } from './pages/ZoneList';
 import { TravelAllowance } from './pages/TravelAllowance';
 import { Account } from './pages/Account';
@@ -248,6 +249,7 @@ export function App() {
           <Route path="/options" element={page(<DropdownOptions />)} />
           <Route path="/live" element={page(<LiveMap />)} />
           <Route path="/home" element={page(<Home />)} />
+          <Route path="/tickets/:ticketId/assign" element={page(<AssignEngineer />)} />
           <Route path="/zones" element={page(<ZoneList />)} />
           <Route path="/travel" element={page(<TravelAllowance />)} />
           <Route path="/tickets" element={page(<TicketList />)} />

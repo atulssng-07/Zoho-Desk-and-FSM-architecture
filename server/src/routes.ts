@@ -44,6 +44,7 @@ import {
   listTickets,
   updateTicket,
 } from './tickets/tickets.service.js';
+import { assignEngineers, assignView } from './calls/assign.service.js';
 import { emailContext, history as commHistory, logContact, saveSignature, sendEmail } from './communications/comms.service.js';
 import { logWhatsApp, publicFeedback, recordFeedback, submitPublicFeedback, whatsappInfo } from './tickets/feedback.service.js';
 import { COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
@@ -884,6 +885,14 @@ export function apiRoutes(
   });
   api.get('/calls/:callId', async (req, res) => {
     res.json(await getCallDetail(db, callIdOf(req), ctx(req)));
+  });
+  // Assign Engineer (after a ticket is logged): one or more engineers, any of them can complete
+  api.get('/tickets/:ticketId/assign', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await assignView(db, tid(req), String(req.query.date ?? ''), ctx(req)));
+  });
+  api.post('/tickets/:ticketId/assign', async (req, res) => {
+    res.json(await assignEngineers(db, tid(req), req.body, ctx(req)));
   });
   api.get('/calls/:callId/suggest', async (req, res) => {
     res.json(await suggestEngineers(db, callIdOf(req), String(req.query.date ?? ''), ctx(req)));

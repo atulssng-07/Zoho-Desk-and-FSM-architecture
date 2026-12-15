@@ -560,6 +560,7 @@ function Overview({ c, meta, onSaved }: { c: Call; meta: Meta | null; onSaved: (
               <dt>Completed</dt>
               <dd>
                 {formatDateTime(c.completedAt)}
+                {c.completedByName && <span className="muted"> · by {c.completedByName}</span>}
                 <div className="small">{c.workDone}</div>
               </dd>
             </>

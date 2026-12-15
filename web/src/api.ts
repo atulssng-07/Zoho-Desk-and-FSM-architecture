@@ -554,6 +554,7 @@ export type CallDetail = {
   coordinatorId: number | null;
   startedAt: string | null;
   completedAt: string | null;
+  completedByName?: string | null;
   workDone: string;
   cancelReason: string;
   chargeType: string;

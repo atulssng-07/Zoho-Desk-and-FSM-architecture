@@ -430,11 +430,18 @@ function TicketDetailInner() {
         <div className="section-head">
           <h2 className="section-title">Site visits {t.visits.length > 0 && <span className="count">{t.visits.length}</span>}</h2>
           {!['Resolved', 'Closed', 'Cancelled'].includes(t.status) && (
-            <Can doc="Service Call" action="create">
-              <Link to={`/calls/new?ticketId=${t.id}`} className="btn btn-small">
-                + Plan a visit
-              </Link>
-            </Can>
+            <span className="head-actions">
+              <Can doc="Service Call" action="assign">
+                <Link to={`/tickets/${t.id}/assign`} className="btn btn-small">
+                  + Assign engineer
+                </Link>
+              </Can>
+              <Can doc="Service Call" action="create">
+                <Link to={`/calls/new?ticketId=${t.id}`} className="btn btn-small btn-secondary">
+                  Plan a visit (details)
+                </Link>
+              </Can>
+            </span>
           )}
         </div>
         {t.visits.length === 0 ? (
