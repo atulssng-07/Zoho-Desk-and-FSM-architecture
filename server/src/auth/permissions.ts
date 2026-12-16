@@ -54,6 +54,11 @@ export const DOCTYPES = {
     note: 'Road km base → site per visit. Own = the engineer\'s own claims. Write = correct km (with a reason). Approve here = approve / reject / mark paid. Travel settings: Admin.',
   },
   'Live Location': { actions: ['read'], owner: false, note: 'Live map of engineers and their GPS trail.' },
+  'Engineer Performance': {
+    actions: ['read', 'write'],
+    owner: true,
+    note: 'Performance analytics and Lystloc visit checks. Own = the engineer linked to the user. Write = review flagged visits and link check-ins. Settings: Admin only.',
+  },
   Customer: { actions: ['read', 'sync'], owner: false, note: 'Customers come from ERPNext; Sync runs the ERPNext pull.' },
   Contact: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   Communication: {

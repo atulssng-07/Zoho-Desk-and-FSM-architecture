@@ -21,7 +21,7 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate email_templates, communications, ticket_engineer_ratings, record_activity, record_comments, record_assignments, call_reschedules, call_visit_days, travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
+  await pool.query('truncate visit_verifications, lystloc_events, email_templates, communications, ticket_engineer_ratings, record_activity, record_comments, record_assignments, call_reschedules, call_visit_days, travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
   await pool.query('insert into roles select * from seed.roles; insert into doc_permissions select * from seed.doc_permissions; insert into select_options select * from seed.select_options; delete from app_settings; insert into app_settings select * from seed.app_settings; insert into email_templates (name, subject, body, is_shared) select name, subject, body, is_shared from seed.email_templates order by id;');
   await pool.query("select setval('roles_id_seq', (select max(id) from roles)), setval('doc_permissions_id_seq', (select max(id) from doc_permissions)), setval('select_options_id_seq', (select max(id) from select_options))");
   await pool.query('alter sequence site_code_seq restart with 1');
@@ -53,6 +53,8 @@ export function fakeErpnext() {
     customers: [] as Record<string, unknown>[],
     contacts: [] as Record<string, unknown>[],
     holidayLists: {} as Record<string, Record<string, unknown>[]>,
+    checkins: [] as Record<string, unknown>[],
+    checkinNoGps: false, // an older HRMS without latitude/longitude on Employee Checkin
     status: 200,
     calls: [] as { url: URL; headers: Record<string, string> }[],
   };
@@ -65,6 +67,13 @@ export function fakeErpnext() {
     if (hl) {
       const list = state.holidayLists[hl[1]!];
       return list ? Response.json({ data: { name: hl[1], holidays: list } }) : new Response('{"exc_type":"DoesNotExistError"}', { status: 404 });
+    }
+    if (decodeURIComponent(u.pathname).endsWith('/Employee Checkin')) {
+      const fields = u.searchParams.get('fields') ?? '';
+      if (state.checkinNoGps && fields.includes('latitude')) return new Response('{"exc_type":"DataError","exception":"Field not permitted in query: latitude"}', { status: 417 });
+      const start = Number(u.searchParams.get('limit_start'));
+      const size = Number(u.searchParams.get('limit_page_length'));
+      return Response.json({ data: state.checkins.slice(start, start + size) });
     }
     const all = u.pathname.endsWith('/Customer') ? state.customers : u.pathname.endsWith('/Contact') ? state.contacts : null;
     if (!all) return new Response('{}', { status: 404 });

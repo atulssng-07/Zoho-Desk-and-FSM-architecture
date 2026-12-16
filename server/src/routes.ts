@@ -11,7 +11,7 @@ import { createLocationRequest, publicLocationRequest, saveLocationFromDevice, s
 import { apiKeyMatches, ingestPushedLocations, jobMap, liveBoard, publicTrack, recordMyLocations, resetTrackToken, routeBetween, trackShare, trail, tripAction } from './maps/tracking.service.js';
 import { adjustClaim, claimsCsv, claimsForCompletedCall, decideClaims, getTravelSettings, listClaims, recalculateClaim, saveTravelSettings } from './maps/travel.service.js';
 import { loadAccess } from './auth/permissions.js';
-import { can, refuse, type Action, type Doctype } from './auth/permissions.js';
+import { can, level, refuse, type Action, type Doctype } from './auth/permissions.js';
 import { assertAdminLeft, changeOwnPassword, createUser, listUsers, resetPassword, updateUser } from './users/users.service.js';
 import { createRole, deleteProfile, deleteRole, doctypeList, listPermissions, listProfiles, listRoles, savePermission, saveProfile, updateRole } from './users/roles.service.js';
 import type { Config } from './config.js';
@@ -19,7 +19,7 @@ import { createContact, makePrimary, removeContact, updateContact } from './cust
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
 import { and, eq, isNull } from 'drizzle-orm';
-import { engineers, users } from './db/schema.js';
+import { appSettings, engineers, users } from './db/schema.js';
 import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, PRIORITIES, SITE_STATUSES } from './db/schema.js';
 import { syncHolidays } from './sla/holiday-sync.js';
 import {
@@ -45,6 +45,10 @@ import {
   updateTicket,
 } from './tickets/tickets.service.js';
 import { assignEngineers, assignView } from './calls/assign.service.js';
+import { engineerAnalytics, performance, performanceCsv, performanceVisits } from './performance/metrics.service.js';
+import { ingestPushedCheckins, linkEvent, rematch, reviewQueue, reviewVisit, syncErpnextCheckins } from './performance/checkins.service.js';
+import { getPerfSettings, savePerfSettings } from './performance/settings.js';
+import { LYSTLOC_DIRECT } from './performance/lystloc-adapter.js';
 import { createTemplate, deleteTemplate, listTemplates, updateTemplate } from './communications/templates.service.js';
 import { emailContext, history as commHistory, logContact, saveSignature, sendEmail } from './communications/comms.service.js';
 import { logWhatsApp, publicFeedback, recordFeedback, submitPublicFeedback, whatsappInfo } from './tickets/feedback.service.js';
@@ -195,6 +199,13 @@ export function apiRoutes(
     if (!config.maps.locationApiKey) throw new HttpError(404, 'Not found.');
     if (!apiKeyMatches(req.get('X-Api-Key'), config.maps.locationApiKey)) throw new HttpError(401, 'Wrong or missing X-Api-Key.');
     res.json(await ingestPushedLocations(db, req.body));
+  });
+
+  // --- Lystloc check-ins pushed in (same API key as locations) -------------------------
+  api.post('/integrations/lystloc/events', rateLimit(600, 60 * 60_000), async (req, res) => {
+    if (!config.maps.locationApiKey) throw new HttpError(404, 'Not found.');
+    if (!apiKeyMatches(req.get('X-Api-Key'), config.maps.locationApiKey)) throw new HttpError(401, 'Wrong or missing X-Api-Key.');
+    res.json(await ingestPushedCheckins(db, req.body, config.timezone));
   });
 
   // --- Login (open) -------------------------------------------------------
@@ -905,6 +916,75 @@ export function apiRoutes(
   api.get('/calls/:callId', async (req, res) => {
     res.json(await getCallDetail(db, callIdOf(req), ctx(req)));
   });
+  // Engineer Performance (permission: Engineer Performance; settings Admin only)
+  const pq = (req: Request) => req.query as Record<string, unknown>;
+  api.get('/performance', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await performance(db, pq(req), viewer(req), config.timezone));
+  });
+  api.get('/performance/visits', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await performanceVisits(db, pq(req), viewer(req), config.timezone));
+  });
+  api.get('/performance/export.csv', async (req, res) => {
+    const csv = await performanceCsv(db, pq(req), viewer(req), config.timezone);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${csv.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(csv.body);
+  });
+  api.get('/performance/engineers/:engineerId', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await engineerAnalytics(db, id(req, 'engineerId', 'Engineer'), pq(req), viewer(req), config.timezone));
+  });
+  const perfAdmin = (req: Request) => {
+    if (!req.access!.isAdmin) throw new HttpError(403, 'Only an Admin can change Engineer Performance settings.');
+  };
+  const perfReview = (req: Request) => {
+    if (!req.access!.isAdmin && level(req.access!, 'Engineer Performance', 'write') !== 'all') throw new HttpError(403, 'Not permitted: Engineer Performance → Write.');
+  };
+  api.get('/performance/settings', async (req, res) => {
+    perfReview(req);
+    const [last] = await db.select().from(appSettings).where(eq(appSettings.key, 'perf_last_checkin_sync')).limit(1);
+    res.json({
+      settings: await getPerfSettings(db),
+      pushUrl: `${baseUrl(req)}/api/integrations/lystloc/events`,
+      pushKeySet: !!config.maps.locationApiKey,
+      erpnextConfigured: !!(config.erpnext.url && config.erpnext.apiKey),
+      lastSync: last ? JSON.parse(last.value) : null,
+      lystlocDirect: LYSTLOC_DIRECT,
+      canEdit: req.access!.isAdmin,
+    });
+  });
+  api.put('/performance/settings', async (req, res) => {
+    perfAdmin(req);
+    res.json(await savePerfSettings(db, req.body));
+  });
+  api.post('/performance/sync-erpnext', async (req, res) => {
+    perfReview(req);
+    const sinceDay = typeof req.body?.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.from) ? req.body.from : undefined;
+    const result = await syncErpnextCheckins(db, config.erpnext, erpnextFetch, erpnextSleep, config.timezone, sinceDay);
+    const value = JSON.stringify({ at: new Date().toISOString(), by: req.user!.id, ...result });
+    await db.insert(appSettings).values({ key: 'perf_last_checkin_sync', value }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
+    res.json(result);
+  });
+  api.post('/performance/rematch', async (req, res) => {
+    perfReview(req);
+    const b = (req.body ?? {}) as { from?: string; to?: string };
+    const ok = (d?: string) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined);
+    res.json(await rematch(db, config.timezone, { from: ok(b.from), to: ok(b.to), days: 7 }));
+  });
+  api.get('/performance/review', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await reviewQueue(db, viewer(req), config.timezone));
+  });
+  api.put('/performance/verifications/:callId/:engineerId', async (req, res) => {
+    res.json(await reviewVisit(db, id(req, 'callId', 'Service call'), id(req, 'engineerId', 'Engineer'), req.body, viewer(req)));
+  });
+  api.put('/performance/events/:eventId/link', async (req, res) => {
+    res.json(await linkEvent(db, id(req, 'eventId', 'Check-in'), req.body, viewer(req)));
+  });
+
   // Assign Engineer (after a ticket is logged): one or more engineers, any of them can complete
   api.get('/tickets/:ticketId/assign', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

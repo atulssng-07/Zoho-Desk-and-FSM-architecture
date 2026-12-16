@@ -748,8 +748,15 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
       await tx.insert(callReschedules).values({ callId, fromDate: c.scheduledDate, fromSlot: oldSlot, toDate: date, toSlot: newSlot, requestedBy: i.requestedBy, reason, userId: ctx.userId });
     }
     const [row] = await tx.update(serviceCalls).set({ scheduledDate: date, slotStart: start, slotEnd: end, status, updatedBy: ctx.userId, updatedAt: new Date() }).where(eq(serviceCalls.id, callId)).returning();
+    // Engineers who stay keep when they were first assigned and their trip times (for performance figures)
+    const kept = new Map((await tx.select().from(callEngineers).where(eq(callEngineers.callId, callId))).map((r) => [r.engineerId, r]));
     await tx.delete(callEngineers).where(eq(callEngineers.callId, callId));
-    await tx.insert(callEngineers).values(allIds.map((engineerId) => ({ callId, engineerId, isLead: engineerId === leadId })));
+    await tx.insert(callEngineers).values(
+      allIds.map((engineerId) => {
+        const old = kept.get(engineerId);
+        return { callId, engineerId, isLead: engineerId === leadId, ...(old ? { assignedAt: old.assignedAt, onTheWayAt: old.onTheWayAt, reachedAt: old.reachedAt, reachedDistanceM: old.reachedDistanceM } : {}) };
+      }),
+    );
     const names = `${lead!.engineerName}${helperIds.length ? ` with ${team.filter((e) => e.id !== leadId).map((e) => e.engineerName).join(', ')}` : ''}`;
     const after = slotText({ scheduledDate: date, slotStart: start, slotEnd: end });
     const wasPlanned = c.scheduledDate !== null;

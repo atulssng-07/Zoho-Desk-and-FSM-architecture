@@ -2,6 +2,9 @@ import { createApp } from './app.js';
 import { assertSessionSecret, loadConfig } from './config.js';
 import { createDatabase } from './db/client.js';
 import { deleteOldLocations } from './maps/tracking.service.js';
+import { deleteOldCheckins, syncErpnextCheckins } from './performance/checkins.service.js';
+import { getPerfSettings } from './performance/settings.js';
+import { appSettings } from './db/schema.js';
 
 const config = loadConfig();
 assertSessionSecret(config);
@@ -13,10 +16,29 @@ const server = app.listen(config.port, '0.0.0.0', () => {
 });
 
 // GPS points are kept LOCATION_KEEP_DAYS days (default 90): clean up once a day
-const cleanup = () =>
+const cleanup = () => {
   deleteOldLocations(db, config.maps.keepDays)
     .then((n) => n && console.log(`Removed ${n} GPS points older than ${config.maps.keepDays} days`))
     .catch((err) => console.error('GPS cleanup failed:', err));
+  deleteOldCheckins(db)
+    .then((n) => n && console.log(`Removed ${n} old Lystloc check-ins`))
+    .catch((err) => console.error('Check-in cleanup failed:', err));
+};
+
+// Lystloc check-ins from ERPNext Employee Checkin: every 15 minutes, when that source is chosen
+const checkinSync = async () => {
+  try {
+    const s = await getPerfSettings(db);
+    if (!s.lystlocEnabled || s.checkinSource === 'push' || !config.erpnext.url || !config.erpnext.apiKey) return;
+    const result = await syncErpnextCheckins(db, config.erpnext, undefined, undefined, config.timezone);
+    const value = JSON.stringify({ at: new Date().toISOString(), by: null, ...result });
+    await db.insert(appSettings).values({ key: 'perf_last_checkin_sync', value }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
+  } catch (err) {
+    console.error('Check-in sync failed:', err instanceof Error ? err.message : err);
+  }
+};
+setTimeout(() => void checkinSync(), 90_000).unref();
+setInterval(() => void checkinSync(), 15 * 60_000).unref();
 setTimeout(cleanup, 60_000).unref();
 setInterval(cleanup, 24 * 60 * 60_000).unref();
 

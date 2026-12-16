@@ -807,6 +807,7 @@ export const callEngineers = pgTable(
     callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'cascade' }),
     engineerId: bigint('engineer_id', { mode: 'number' }).notNull().references(() => engineers.id, { onDelete: 'restrict' }),
     isLead: boolean('is_lead').notNull().default(false),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(), // first put on this job (kept across reschedules)
     // Trip, from the engineer's phone
     onTheWayAt: timestamp('on_the_way_at', { withTimezone: true }),
     reachedAt: timestamp('reached_at', { withTimezone: true }),
@@ -1242,4 +1243,75 @@ export const emailTemplates = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('email_templates_owner_idx').on(t.createdBy)],
+);
+
+// ---- Engineer performance & Lystloc check-ins -------------------------------------------
+
+export const VERIFICATION_STATUSES = ['VERIFIED', 'FLAGGED', 'UNVERIFIED', 'NEEDS_REVIEW'] as const;
+export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
+export const CHECKIN_SOURCES = ['push', 'erpnext', 'lystloc'] as const;
+export const EVENT_MATCH = ['PENDING', 'MATCHED', 'NO_VISIT', 'NEEDS_REVIEW', 'UNKNOWN_ENGINEER'] as const;
+
+/** Lystloc check-ins / check-outs as received (kept as sent, for audit). One row per source event. */
+export const lystlocEvents = pgTable(
+  'lystloc_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    source: varchar('source', { length: 10 }).notNull(), // push | erpnext | lystloc
+    externalId: varchar('external_id', { length: 140 }).notNull(), // the source's own event id
+    employeeRef: varchar('employee_ref', { length: 140 }).notNull(), // Lystloc ID or ERPNext Employee as sent
+    engineerId: bigint('engineer_id', { mode: 'number' }).references(() => engineers.id, { onDelete: 'cascade' }),
+    eventType: varchar('event_type', { length: 10 }).notNull(), // check_in | check_out
+    eventAt: timestamp('event_at', { withTimezone: true }).notNull(),
+    latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }),
+    longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }),
+    accuracyM: integer('accuracy_m'),
+    raw: jsonb('raw').notNull().default(sql`'{}'::jsonb`),
+    matchStatus: varchar('match_status', { length: 20 }).notNull().default('PENDING'),
+    callId: bigint('call_id', { mode: 'number' }).references(() => serviceCalls.id, { onDelete: 'set null' }),
+    distanceM: integer('distance_m'), // from the matched site's pin
+    candidates: jsonb('candidates').$type<number[]>().notNull().default(sql`'[]'::jsonb`),
+    matchNote: text('match_note').notNull().default(''),
+    matchedBy: integer('matched_by').references(() => users.id, { onDelete: 'set null' }), // set when an admin linked it by hand
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('lystloc_events_source_ext_unique').on(t.source, t.externalId),
+    index('lystloc_events_engineer_time_idx').on(t.engineerId, t.eventAt),
+    index('lystloc_events_call_idx').on(t.callId),
+    check('lystloc_events_type_check', inList(t.eventType, ['check_in', 'check_out'] as const)),
+    check('lystloc_events_source_check', inList(t.source, CHECKIN_SOURCES)),
+    check('lystloc_events_match_check', inList(t.matchStatus, EVENT_MATCH)),
+  ],
+);
+
+/** Was the engineer really at the site? One row per engineer per visit. */
+export const visitVerifications = pgTable(
+  'visit_verifications',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'cascade' }),
+    engineerId: bigint('engineer_id', { mode: 'number' }).notNull().references(() => engineers.id, { onDelete: 'cascade' }),
+    status: varchar('status', { length: 20 }).$type<VerificationStatus>().notNull(), // shown (an admin's review wins)
+    autoStatus: varchar('auto_status', { length: 20 }).$type<VerificationStatus>().notNull(), // from the check-ins
+    checkInEventId: bigint('check_in_event_id', { mode: 'number' }).references(() => lystlocEvents.id, { onDelete: 'set null' }),
+    checkOutEventId: bigint('check_out_event_id', { mode: 'number' }).references(() => lystlocEvents.id, { onDelete: 'set null' }),
+    distanceM: integer('distance_m'),
+    geofenceM: integer('geofence_m'),
+    // Arrival recovered from a verified check-in when "Reached" was not tapped (the engineer's own time is never changed)
+    recoveredReachedAt: timestamp('recovered_reached_at', { withTimezone: true }),
+    recoveredLeftAt: timestamp('recovered_left_at', { withTimezone: true }), // check-out: shown only, never "work completed"
+    recoveryReason: text('recovery_reason').notNull().default(''),
+    reviewedBy: integer('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    reviewNote: text('review_note').notNull().default(''),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('visit_verifications_call_engineer_unique').on(t.callId, t.engineerId),
+    index('visit_verifications_engineer_idx').on(t.engineerId),
+    check('visit_verifications_status_check', inList(t.status, VERIFICATION_STATUSES)),
+    check('visit_verifications_auto_check', inList(t.autoStatus, VERIFICATION_STATUSES)),
+  ],
 );
