@@ -44,7 +44,13 @@ let workingFormat: { fmt: 'json' | 'form'; tz: string } | null = null; // rememb
  * One Lystloc call. Lystloc's docs list every endpoint as POST with api_key (+ timezone) but do not say
  * JSON or form data, so JSON is tried first, then form data, and both "Asia/Kolkata" spellings.
  */
-export async function lystlocPost(s: LystlocSettings, path: string, params: Record<string, string>, fetchImpl: Fetch = fetch): Promise<{ response: unknown; meta: unknown; format: string }> {
+export async function lystlocPost(
+  s: LystlocSettings,
+  path: string,
+  params: Record<string, string>,
+  fetchImpl: Fetch = fetch,
+  opts: { noTimezone?: boolean } = {},
+): Promise<{ response: unknown; meta: unknown; format: string }> {
   if (!s.apiKey) throw new LystlocError('Lystloc API key is not set. Add LYSTLOC_API_KEY to .env and restart.');
   const url = `${s.base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
   const lower = s.timezone.replace(/\/(\w)/, (_m, c: string) => `/${c.toLowerCase()}`); // "Asia/kolkata" spelling
@@ -58,10 +64,10 @@ export async function lystlocPost(s: LystlocSettings, path: string, params: Reco
   const seen = new Set<string>();
   const problems: string[] = [];
   for (const t of tries) {
-    const key = `${t.fmt}/${t.tz}`;
+    const key = opts.noTimezone ? `${t.fmt}/no timezone` : `${t.fmt}/${t.tz}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const payload = { api_key: s.apiKey.trim(), timezone: t.tz, ...params };
+    const payload: Record<string, string> = { api_key: s.apiKey.trim(), ...(opts.noTimezone ? {} : { timezone: t.tz }), ...params };
     let res: Response;
     try {
       res =
@@ -87,10 +93,10 @@ export async function lystlocPost(s: LystlocSettings, path: string, params: Reco
         return { response: [], meta: null, format: key };
       }
       problems.push(`${key}: ${m}`.slice(0, 160));
-      if (/invalid input/i.test(m)) workingFormat = t; // JSON was read; the fields were refused
+      if (/invalid input/i.test(m) && !opts.noTimezone) workingFormat = t; // JSON was read; the fields were refused
       continue;
     }
-    workingFormat = t;
+    if (!opts.noTimezone) workingFormat = t;
     return { response: body!.response ?? [], meta: body!.meta ?? null, format: key };
   }
   // Never echo the key back
@@ -110,12 +116,42 @@ export async function fetchLystlocDay(s: LystlocSettings, day: string, fetchImpl
   return { rows: parse(list, day), employees: list.length, format, list };
 }
 
+const liveVariant: { all?: number; one?: number } = {}; // which request shape Lystloc accepted
+
 export type LiveRecord = { empId: string; name: string; latitude: number | null; longitude: number | null; lastSeenAt: Date | null; shortAddress: string; longAddress: string };
 
 /** v1.0/get/lt_record: every employee's last known position. */
 export async function fetchLiveTracking(s: LystlocSettings, fetchImpl: Fetch = fetch, empId?: string): Promise<LiveRecord[]> {
-  // The docs list emp_id as a field of the request: send it always (blank = all employees)
-  const r = await lystlocPost(s, 'v1.0/get/lt_record', { emp_id: empId ?? '' }, fetchImpl);
+  // The docs call emp_id and timezone optional but mark them required: try each way, keep the one that works
+  const variants: { label: string; params: Record<string, string>; noTimezone?: boolean }[] = empId
+    ? [
+        { label: `emp_id ${empId}`, params: { emp_id: empId } },
+        { label: `emp_id ${empId}, no timezone`, params: { emp_id: empId }, noTimezone: true },
+      ]
+    : [
+        { label: 'emp_id blank', params: { emp_id: '' } },
+        { label: 'no emp_id', params: {} },
+        { label: 'emp_id blank, no timezone', params: { emp_id: '' }, noTimezone: true },
+        { label: 'no emp_id, no timezone', params: {}, noTimezone: true },
+      ];
+  const key = empId ? 'one' : 'all';
+  const order = liveVariant[key] !== undefined ? [variants[liveVariant[key]!]!, ...variants.filter((_v, i) => i !== liveVariant[key])] : variants;
+  const problems: string[] = [];
+  let r: Awaited<ReturnType<typeof lystlocPost>> | null = null;
+  for (const v of order) {
+    try {
+      r = await lystlocPost(s, 'v1.0/get/lt_record', v.params, fetchImpl, { noTimezone: v.noTimezone });
+      liveVariant[key] = variants.indexOf(v);
+      break;
+    } catch (err) {
+      if (!(err instanceof LystlocError)) throw err;
+      const body = err.message.replace(/^Lystloc did not accept [^:]+: /, '');
+      const msgs = [...new Set(body.split(' | ').map((x) => x.slice(x.lastIndexOf(': ') + 2).trim()))];
+      problems.push(`${v.label} → ${msgs.join(' / ') || err.message}`);
+      if (/api key/i.test(err.message)) break; // a key problem will not change with other fields
+    }
+  }
+  if (!r) throw new LystlocError(`Lystloc refused live tracking (v1.0/get/lt_record): ${problems.join('; ')}`);
   const list = Array.isArray(r.response) ? (r.response as Record<string, unknown>[]) : r.response && typeof r.response === 'object' ? [r.response as Record<string, unknown>] : [];
   return list
     .map((x) => {

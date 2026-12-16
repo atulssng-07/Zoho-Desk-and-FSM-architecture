@@ -236,8 +236,10 @@ export async function syncLiveTracking(db: Db, ls: LystlocSettings, fetchFn?: Ly
       try {
         list.push(...(await fetchLiveTracking(ls, fetchFn, empId)));
       } catch (e) {
-        errors.push(empId);
-        if (errors.length >= 3 && !list.length) throw new HttpError(502, e instanceof Error ? e.message : String(e));
+        errors.push(e instanceof Error ? e.message : String(e));
+        if (errors.length >= 3 && !list.length) {
+          throw new HttpError(502, `${(err as Error).message.replaceAll(ls.apiKey, '***')} — and for single staff: ${errors[0]!.replace(/^Lystloc refused live tracking \(v1.0\/get\/lt_record\): /, '').replaceAll(ls.apiKey, '***')}. Ask Lystloc support whether live tracking API is on for this key.`);
+        }
       }
     }
   }

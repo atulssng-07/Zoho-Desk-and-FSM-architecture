@@ -374,6 +374,18 @@ describe('Engineer Performance figures', () => {
     const per = (await coord.post('/api/lystloc/live/refresh', {}).expect(200)).body;
     expect(per).toMatchObject({ perEmployee: true, moved: 1 });
     ly.liveNeedsEmp = false;
+    // A Lystloc that wants no timezone on live tracking
+    ly.liveNoTimezone = true;
+    ly.live[0]!.last_seen_utc = new Date(Date.now() - 20_000).toISOString().slice(0, 19).replace('T', ' ');
+    expect((await coord.post('/api/lystloc/live/refresh', {}).expect(200)).body).toMatchObject({ moved: 1 });
+    ly.liveNoTimezone = false;
+    // Refused every way: one clear message listing what was tried
+    ly.liveRefuseAll = true;
+    const all = (await coord.post('/api/lystloc/live/refresh', {}).expect(502)).body.error;
+    expect(all).toMatch(/emp_id blank → Invalid Input/);
+    expect(all).toMatch(/no emp_id, no timezone → Invalid Input/);
+    expect(all).toMatch(/single staff: emp_id LY-/);
+    ly.liveRefuseAll = false;
     const live = (await coord.get('/api/live/engineers').expect(200)).body.engineers.find((e: { id: number }) => e.id === rahul.id);
     expect(live).toMatchObject({ address: 'Rajpur Rd, Dehradun', source: 'Lystloc', position: { lat: 30.3201, lng: 78.0401 }, attendance: { status: 'Present' } });
 

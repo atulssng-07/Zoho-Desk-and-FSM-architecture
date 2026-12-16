@@ -124,6 +124,8 @@ export function fakeLystloc() {
     calls: [] as { url: string; type: string; body: string }[],
     key: 'LY-KEY-123',
     liveNeedsEmp: false,
+    liveNoTimezone: false,
+    liveRefuseAll: false,
   };
   const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
@@ -132,10 +134,12 @@ export function fakeLystloc() {
     state.calls.push({ url: u, type, body });
     const p = type.includes('json') ? (JSON.parse(body) as Record<string, string>) : Object.fromEntries(new URLSearchParams(body));
     if (p.api_key !== state.key) return Response.json({ responseCode: 0, responseMessage: 'Invalid API key' });
-    if (type.includes('json') || p.timezone !== 'Asia/kolkata') return Response.json({ responseCode: 0, responseMessage: 'Invalid request' });
+    if (type.includes('json') || (p.timezone !== 'Asia/kolkata' && !(u.endsWith('lt_record') && !('timezone' in p)))) return Response.json({ responseCode: 0, responseMessage: 'Invalid request' });
     const ok = (response: unknown, meta?: unknown) => Response.json({ responseCode: 1, responseMessage: 'Success', response, ...(meta ? { meta } : {}) });
     if (u.endsWith('/v1.1/checkins/day')) return ok(state.days[p.date!] ?? []);
     if (u.endsWith('/v1.0/get/lt_record')) {
+      if (state.liveNoTimezone && 'timezone' in p) return Response.json({ responseCode: 0, responseMessage: 'Invalid Input' });
+      if (state.liveRefuseAll) return Response.json({ responseCode: 0, responseMessage: 'Invalid Input' });
       if (!('emp_id' in p) || (state.liveNeedsEmp && !p.emp_id)) return Response.json({ responseCode: 0, responseMessage: 'Invalid Input' });
       return ok(p.emp_id ? state.live.filter((x) => x.emp_id === p.emp_id) : state.live);
     }

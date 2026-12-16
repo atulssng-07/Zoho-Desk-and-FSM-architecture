@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 import { assertSessionSecret, loadConfig } from './config.js';
-import { createDatabase } from './db/client.js';
+import { createDatabase, runMigrations } from './db/client.js';
 import { deleteOldLocations } from './maps/tracking.service.js';
 import { deleteOldCheckins, syncErpnextCheckins, syncLystlocCheckins } from './performance/checkins.service.js';
 import { getPerfSettings } from './performance/settings.js';
@@ -10,6 +10,8 @@ import { appSettings } from './db/schema.js';
 const config = loadConfig();
 assertSessionSecret(config);
 const { db, pool } = createDatabase(config.databaseUrl);
+// Apply new database changes before serving (safe to repeat), so a "git pull + restart" never runs new code on an old database
+await runMigrations(db);
 const app = createApp({ db, pool, config });
 
 const server = app.listen(config.port, '0.0.0.0', () => {
