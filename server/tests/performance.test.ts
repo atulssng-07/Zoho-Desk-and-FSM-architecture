@@ -30,8 +30,8 @@ const at = (day: string, hhmm: string) => zoned(TZ, day, hhmm);
 const SITE_A = { lat: 30.3165, lng: 78.0322 };
 const SITE_B = { lat: 30.35, lng: 78.07 }; // ~5 km from A
 
-async function setup() {
-  const t = testApp({ LOCATION_API_KEY: KEY });
+async function setup(env: Record<string, string> = {}) {
+  const t = testApp({ LOCATION_API_KEY: KEY, ...env });
   await makeUser('coordinator', 'test-pass-123', true, 'Admin');
   const coord = await loggedIn(t.app, 'coordinator');
   await makeUser('rahul', 'test-pass-123', true, 'Engineer');
@@ -150,6 +150,44 @@ describe('Lystloc check-ins → visit verification', () => {
     expect((await vis(v6.id, sunil.id)).verification).toBe('VERIFIED');
     await coord.put(`/api/performance/verifications/${v6.id}/${sunil.id}`, { status: 'AUTO' }).expect(200);
     expect((await vis(v6.id, sunil.id)).verification).toBe('FLAGGED');
+  });
+
+  it('Lystloc API: only site visits verify; fussy format found; repeat runs add nothing; key never shown', async () => {
+    const t = await setup({ LYSTLOC_API_KEY: 'LY-KEY-123' });
+    const { coord: admin, siteA, rahul, visit } = t;
+    const v = await visit({ site: siteA, team: [rahul.id], reached: { [rahul.id]: at(D, '10:00') } });
+    const s = (await admin.get('/api/performance/settings')).body;
+    expect(s.lystlocApi).toEqual({ configured: true, url: 'https://api.lystloc.com/v1.1/checkins/day' });
+    await admin.post('/api/performance/sync-lystloc', { from: D, to: D }).expect(409); // source is push
+    await admin.put('/api/performance/settings', { ...s.settings, checkinSource: 'lystloc' }).expect(200);
+    t.lystloc.state.days[D] = [
+      {
+        emp_id: 'HR-EMP-1',
+        name: 'Rahul Negi',
+        logins: [
+          {
+            // Day login at the office: attendance, never a site visit
+            in_time: `${D} 09:05:00`, in_latitude: '30.3400', in_longitude: '78.0100', out_time: `${D} 18:10:00`, out_latitude: '30.3400', out_longitude: '78.0100',
+            checkins: [
+              { in_time: `${D} 10:03:12`, in_latitude: String(SITE_A.lat + 25 / 111_320), in_longitude: String(SITE_A.lng), out_time: `${D} 11:40:00`, out_latitude: String(SITE_A.lat), out_longitude: String(SITE_A.lng) },
+              { in_time: `${D} 16:00:00`, in_latitude: '', in_longitude: '', out_time: '' }, // still checked in, no GPS
+            ],
+          },
+        ],
+      },
+      { emp_id: 'HR-EMP-99', name: 'Someone else', logins: [{ checkins: [{ in_time: `${D} 12:00:00` }] }] },
+    ];
+    const r = (await admin.post('/api/performance/sync-lystloc', { from: D, to: D }).expect(200)).body;
+    expect(r).toMatchObject({ added: 4, days: 1, employees: 2, format: 'form/Asia/kolkata', unknownEmployeeIds: ['HR-EMP-99'] });
+    expect(t.lystloc.state.calls[0]!.type).toMatch(/json/); // tried JSON first
+    const x = (await admin.get(`/api/performance/visits?from=${D}&to=${D}`).expect(200)).body.items.find((i: { callId: number }) => i.callId === v.id);
+    expect(x).toMatchObject({ verification: 'VERIFIED', distanceM: 25 });
+    expect((await admin.post('/api/performance/sync-lystloc', { from: D, to: D }).expect(200)).body).toMatchObject({ added: 0, duplicates: 4 });
+    // Wrong key: clear message, key not echoed
+    t.lystloc.state.key = 'OTHER';
+    const bad = (await admin.post('/api/performance/sync-lystloc', { from: D, to: D }).expect(502)).body.error;
+    expect(bad).toMatch(/Invalid API key/);
+    expect(bad).not.toContain('LY-KEY-123');
   });
 
   it('ERPNext Employee Checkin source: IN/OUT, IST times, older HRMS without GPS fields', async () => {

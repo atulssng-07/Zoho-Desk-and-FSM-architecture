@@ -1,3 +1,4 @@
+import type { LystlocFetch } from './performance/lystloc-adapter.js';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { checkPassword, requireLogin, toPublicUser, verifyLogin } from './auth/auth.js';
@@ -46,9 +47,9 @@ import {
 } from './tickets/tickets.service.js';
 import { assignEngineers, assignView } from './calls/assign.service.js';
 import { engineerAnalytics, performance, performanceCsv, performanceVisits } from './performance/metrics.service.js';
-import { ingestPushedCheckins, linkEvent, rematch, reviewQueue, reviewVisit, syncErpnextCheckins } from './performance/checkins.service.js';
+import { ingestPushedCheckins, linkEvent, rematch, reviewQueue, reviewVisit, syncErpnextCheckins, syncLystlocCheckins } from './performance/checkins.service.js';
 import { getPerfSettings, savePerfSettings } from './performance/settings.js';
-import { LYSTLOC_DIRECT } from './performance/lystloc-adapter.js';
+
 import { createTemplate, deleteTemplate, listTemplates, updateTemplate } from './communications/templates.service.js';
 import { emailContext, history as commHistory, logContact, saveSignature, sendEmail } from './communications/comms.service.js';
 import { logWhatsApp, publicFeedback, recordFeedback, submitPublicFeedback, whatsappInfo } from './tickets/feedback.service.js';
@@ -162,6 +163,7 @@ export function apiRoutes(
   erpnextFetch?: FetchFn,
   erpnextSleep?: (ms: number) => Promise<void>,
   routingFetch?: RoutingFetch,
+  lystlocFetch?: LystlocFetch,
 ) {
   const api = Router();
   const mapsDeps = { db, config, routingFetch };
@@ -952,7 +954,7 @@ export function apiRoutes(
       pushKeySet: !!config.maps.locationApiKey,
       erpnextConfigured: !!(config.erpnext.url && config.erpnext.apiKey),
       lastSync: last ? JSON.parse(last.value) : null,
-      lystlocDirect: LYSTLOC_DIRECT,
+      lystlocApi: { configured: !!config.lystloc.apiKey, url: config.lystloc.url },
       canEdit: req.access!.isAdmin,
     });
   });
@@ -965,6 +967,15 @@ export function apiRoutes(
     const sinceDay = typeof req.body?.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.from) ? req.body.from : undefined;
     const result = await syncErpnextCheckins(db, config.erpnext, erpnextFetch, erpnextSleep, config.timezone, sinceDay);
     const value = JSON.stringify({ at: new Date().toISOString(), by: req.user!.id, ...result });
+    await db.insert(appSettings).values({ key: 'perf_last_checkin_sync', value }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
+    res.json(result);
+  });
+  api.post('/performance/sync-lystloc', async (req, res) => {
+    perfReview(req);
+    const b = (req.body ?? {}) as { from?: string; to?: string };
+    const ok = (d?: string) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined);
+    const result = await syncLystlocCheckins(db, config.lystloc, lystlocFetch, config.timezone, { from: ok(b.from), to: ok(b.to) });
+    const value = JSON.stringify({ at: new Date().toISOString(), by: req.user!.id, source: 'lystloc', ...result });
     await db.insert(appSettings).values({ key: 'perf_last_checkin_sync', value }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
     res.json(result);
   });

@@ -190,7 +190,9 @@ Filters: period (this/last month, month + year, date range), engineer, category,
    ```
    `type`: check_in / check_out (IN/OUT also accepted). Same `id` again is ignored (no duplicates).
 2. **ERPNext Employee Checkin** (where Lystloc is already synced): read every 15 min; IN/OUT, time (ERPNext local time), latitude/longitude if your HRMS has them. Optional *Device ID contains* filter to leave out biometric punches. Rows without IN/OUT are skipped, never guessed.
-3. **Lystloc's own API:** not connected — needs from Lystloc: base URL + sign-in method, check-in list endpoint with paging, a sample response, rate limits / webhooks. Credentials will go only in server `.env`.
+3. **Lystloc API directly** (recommended): set `LYSTLOC_API_KEY` in server `.env` (never in git), choose source *Lystloc API*. Every 15 min HelpDesk Pro calls `POST https://api.lystloc.com/v1.1/checkins/day` with `{api_key, timezone, date}` for yesterday + today (JSON first, then form data — whichever Lystloc accepts). Only **site visits** (`logins[].checkins[]`) are used; the day login/logout is attendance and is ignored. `emp_id` must match the engineer's Lystloc ID or ERPNext Employee ID. *Read from Lystloc now* (up to 7 days) for back-fill.
+
+Use one source only (Lystloc API **or** ERPNext): both at once would count the same check-in twice. If you stay on ERPNext, set *Device ID contains* = `Site Visit` so the day login is left out.
 
 Check-ins are kept 400 days (setting); visits keep their check status after that. Permission: Role Permissions → **Engineer Performance** (read; write = review; own = the engineer linked to the user). Settings: Admin only.
 
@@ -614,7 +616,7 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET | `/api/performance/visits`, `/api/performance/export.csv`, `/api/performance/engineers/:id?month=` | drill-down, CSV, engineer 6-month trends |
 | GET/PUT | `/api/performance/settings` | settings (PUT: Admin) |
 | GET / PUT | `/api/performance/review`, `/api/performance/verifications/:callId/:engineerId`, `/api/performance/events/:id/link` | review queue, set check, link check-in |
-| POST | `/api/performance/sync-erpnext`, `/api/performance/rematch` | read ERPNext check-ins now, match again |
+| POST | `/api/performance/sync-erpnext`, `/api/performance/sync-lystloc`, `/api/performance/rematch` | read ERPNext / Lystloc check-ins now (`{from, to}`), match again |
 | POST | `/api/integrations/lystloc/events` | Lystloc check-ins pushed in (X-Api-Key) |
 | GET/POST | `/api/tickets/:id/assign?date=` | Assign Engineer screen / send to engineers |
 | GET/POST | `/api/tickets/:id/whatsapp` | numbers + ready messages / note a send on the timeline |

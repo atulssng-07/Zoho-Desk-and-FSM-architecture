@@ -38,6 +38,7 @@ import type { ErpnextSettings } from '../config.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { metresBetween } from '../maps/geo.js';
 import { getPerfSettings, type PerfSettings } from './settings.js';
+import { fetchLystlocDay, LystlocError, type LystlocSettings } from './lystloc-adapter.js';
 
 type Viewer = { userId: number; access: Access };
 const RANK: Record<VerificationStatus, number> = { VERIFIED: 4, FLAGGED: 3, UNVERIFIED: 2, NEEDS_REVIEW: 1 };
@@ -77,7 +78,7 @@ async function engineerMap(db: Db, refs: string[]) {
 }
 
 /** Saves new events (duplicates by source + event id are skipped), then matches them. */
-async function saveEvents(db: Db, source: 'push' | 'erpnext', list: InEvent[], tz: string) {
+async function saveEvents(db: Db, source: 'push' | 'erpnext' | 'lystloc', list: InEvent[], tz: string) {
   const s = await getPerfSettings(db);
   const map = await engineerMap(db, list.map((e) => e.employeeRef));
   let added = 0;
@@ -136,7 +137,7 @@ const pushSchema = z.object({
 export async function ingestPushedCheckins(db: Db, raw: unknown, tz: string) {
   const s = await getPerfSettings(db);
   if (!s.lystlocEnabled) throw new HttpError(409, 'Lystloc integration is turned off (Settings → Engineer Performance).');
-  if (s.checkinSource === 'erpnext') throw new HttpError(409, 'Check-ins are set to come from ERPNext. Change the source to "push" or "both" to send them here.');
+  if (s.checkinSource !== 'push' && s.checkinSource !== 'both') throw new HttpError(409, `Check-ins are set to come from ${s.checkinSource === 'erpnext' ? 'ERPNext' : 'the Lystloc API'}. Change the source to "push" or "both" to send them here.`);
   const p = pushSchema.safeParse(raw ?? {});
   if (!p.success) throw invalid({ form: `Expected { events: [{ id, employeeId, type: "check_in"|"check_out", time (ISO with offset), latitude?, longitude?, accuracyM? }] }. ${p.error.issues[0]?.path.join('.') ?? ''} ${p.error.issues[0]?.message ?? ''}`.trim() });
   const now = Date.now();
@@ -167,7 +168,7 @@ export async function ingestPushedCheckins(db: Db, raw: unknown, tz: string) {
 export async function syncErpnextCheckins(db: Db, erp: ErpnextSettings, fetchFn: FetchFn | undefined, sleep: ((ms: number) => Promise<void>) | undefined, tz: string, sinceDay?: string) {
   const s = await getPerfSettings(db);
   if (!s.lystlocEnabled) throw new HttpError(409, 'Lystloc integration is turned off (Settings → Engineer Performance).');
-  if (s.checkinSource === 'push') throw new HttpError(409, 'Check-ins are set to come by push. Change the source to "erpnext" or "both" to read ERPNext.');
+  if (s.checkinSource !== 'erpnext' && s.checkinSource !== 'both') throw new HttpError(409, 'Check-ins are not set to come from ERPNext. Change the source to "erpnext" or "both" to read ERPNext.');
   const client = new ErpnextClient(erp, fetchFn, sleep);
   if (!client.isConfigured()) throw new HttpError(400, 'ERPNext is not configured. Add ERPNEXT_URL, ERPNEXT_API_KEY and ERPNEXT_API_SECRET to .env.');
   const [last] = await db.select({ at: sql<Date | null>`max(${lystlocEvents.eventAt})` }).from(lystlocEvents).where(eq(lystlocEvents.source, 'erpnext'));
@@ -215,6 +216,41 @@ export async function syncErpnextCheckins(db: Db, erp: ErpnextSettings, fetchFn:
   const result = await saveEvents(db, 'erpnext', list, tz);
   await rematch(db, tz, { days: 3 });
   return { ...result, from, skippedNoInOut: skipped, gpsFields };
+}
+
+/** Site-visit check-ins straight from Lystloc's API, day by day (at most 7 days a run). */
+export async function syncLystlocCheckins(db: Db, ls: LystlocSettings, fetchFn: Parameters<typeof fetchLystlocDay>[2] | undefined, tz: string, range: { from?: string; to?: string } = {}) {
+  const s = await getPerfSettings(db);
+  if (!s.lystlocEnabled) throw new HttpError(409, 'Lystloc integration is turned off (Settings → Engineer Performance).');
+  if (s.checkinSource !== 'lystloc') throw new HttpError(409, 'Check-ins are not set to come from the Lystloc API. Change the source to "lystloc".');
+  if (!ls.apiKey) throw new HttpError(400, 'Lystloc API key is not set. Add LYSTLOC_API_KEY to .env and restart.');
+  const today = dayIn(tz, new Date());
+  const to = range.to && range.to <= today ? range.to : today;
+  const from = range.from ?? dayIn(tz, new Date(Date.now() - 86_400_000)); // yesterday + today: late check-outs
+  if (from > to) throw invalid({ from: 'The start date is after the end date.' });
+  const days: string[] = [];
+  for (let d = from; d <= to && days.length < 7; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) days.push(d);
+  if (days.at(-1) !== to) throw invalid({ from: 'At most 7 days at a time.' });
+  const list: InEvent[] = [];
+  let employees = 0;
+  let format = '';
+  for (const day of days) {
+    let got: Awaited<ReturnType<typeof fetchLystlocDay>>;
+    try {
+      got = await fetchLystlocDay(ls, day, fetchFn);
+    } catch (err) {
+      if (err instanceof LystlocError) throw new HttpError(502, err.message);
+      throw err;
+    }
+    employees = Math.max(employees, got.employees);
+    format = got.format;
+    for (const r of got.rows) {
+      list.push({ externalId: r.externalId, employeeRef: r.employeeId, type: r.type, at: zoned(tz, r.day, r.time), latitude: r.latitude, longitude: r.longitude, accuracyM: null, raw: r.raw });
+    }
+  }
+  const result = await saveEvents(db, 'lystloc', list, tz);
+  await rematch(db, tz, { days: 3 });
+  return { ...result, from, to, days: days.length, employees, format };
 }
 
 // ---- Matching -------------------------------------------------------------------------------

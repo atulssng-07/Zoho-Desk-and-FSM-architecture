@@ -114,6 +114,21 @@ export function fakeRouting() {
   return { state, fetch };
 }
 
+/** Fake Lystloc API (POST /v1.1/checkins/day). Accepts only form data with "Asia/kolkata", like a fussy server. */
+export function fakeLystloc() {
+  const state = { days: {} as Record<string, unknown[]>, calls: [] as { type: string; body: string }[], key: 'LY-KEY-123' };
+  const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const type = String((init?.headers as Record<string, string>)?.['Content-Type'] ?? '');
+    const body = String(init?.body ?? '');
+    state.calls.push({ type, body });
+    const p = type.includes('json') ? (JSON.parse(body) as Record<string, string>) : Object.fromEntries(new URLSearchParams(body));
+    if (p.api_key !== state.key) return Response.json({ responseCode: 0, responseMessage: 'Invalid API key' });
+    if (type.includes('json') || p.timezone !== 'Asia/kolkata') return Response.json({ responseCode: 0, responseMessage: 'Invalid request' });
+    return Response.json({ responseCode: 1, responseMessage: 'Success', response: state.days[p.date] ?? [] });
+  }) as typeof fetch;
+  return { state, fetch };
+}
+
 /** Fake mail server: keeps what was sent; set fail to make it refuse. */
 export function fakeMail() {
   const sent: MailMessage[] = [];
@@ -134,8 +149,9 @@ export function testApp(env: Record<string, string> = {}) {
   const push = fakePush();
   const routing = fakeRouting();
   const mail = fakeMail();
-  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent', pushSender: push.sender, routingFetch: routing.fetch, mailSender: mail.sender });
-  return { app, erp, push, routing, mail };
+  const lystloc = fakeLystloc();
+  const app = createApp({ db, pool, config: testConfig(env), erpnextFetch: erp.fetch, erpnextSleep: noWait, webDist: '/nonexistent', pushSender: push.sender, routingFetch: routing.fetch, mailSender: mail.sender, lystlocFetch: lystloc.fetch });
+  return { app, erp, push, routing, mail, lystloc };
 }
 
 export async function makeUser(username = 'coordinator', password = 'test-pass-123', isActive = true, role = 'Service Coordinator') {

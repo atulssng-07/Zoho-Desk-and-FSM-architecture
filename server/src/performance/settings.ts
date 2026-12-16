@@ -7,7 +7,7 @@ import { invalid } from '../lib/errors.js';
 
 export type PerfSettings = {
   lystlocEnabled: boolean;
-  checkinSource: 'push' | 'erpnext' | 'both';
+  checkinSource: 'push' | 'erpnext' | 'lystloc' | 'both';
   erpnextDeviceFilter: string; // ERPNext Employee Checkin device_id must contain this (blank = all with GPS)
   geofenceM: number; // used when "each site's own radius" is off, or a site has none
   useSiteGeofence: boolean;
@@ -64,7 +64,7 @@ export async function getPerfSettings(db: Db): Promise<PerfSettings> {
   const statuses = (get('assignedStatuses') ?? '').split(',').map((s) => s.trim()).filter((s) => (CALL_STATUSES as readonly string[]).includes(s));
   return {
     lystlocEnabled: (get('lystlocEnabled') ?? 'true') === 'true',
-    checkinSource: (['push', 'erpnext', 'both'] as const).find((x) => x === get('checkinSource')) ?? DEFAULTS.checkinSource,
+    checkinSource: (['push', 'erpnext', 'lystloc', 'both'] as const).find((x) => x === get('checkinSource')) ?? DEFAULTS.checkinSource,
     erpnextDeviceFilter: get('erpnextDeviceFilter') ?? '',
     geofenceM: num('geofenceM', 200, 50, 2000),
     useSiteGeofence: (get('useSiteGeofence') ?? 'true') === 'true',
@@ -81,7 +81,7 @@ export async function getPerfSettings(db: Db): Promise<PerfSettings> {
 
 const schema = z.object({
   lystlocEnabled: z.boolean(),
-  checkinSource: z.enum(['push', 'erpnext', 'both']),
+  checkinSource: z.enum(['push', 'erpnext', 'lystloc', 'both']),
   erpnextDeviceFilter: z.string().max(60).default(''),
   geofenceM: z.number().int(),
   useSiteGeofence: z.boolean(),

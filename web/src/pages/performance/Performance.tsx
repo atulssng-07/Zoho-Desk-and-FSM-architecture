@@ -1094,7 +1094,7 @@ export function EngineerAnalytics() {
 
 type Settings = {
   lystlocEnabled: boolean;
-  checkinSource: 'push' | 'erpnext' | 'both';
+  checkinSource: 'push' | 'erpnext' | 'lystloc' | 'both';
   erpnextDeviceFilter: string;
   geofenceM: number;
   useSiteGeofence: boolean;
@@ -1107,7 +1107,7 @@ type Settings = {
   defaultPeriod: 'this-month' | 'last-30-days' | 'last-month';
   keepDays: number;
 };
-type SettingsResp = { settings: Settings; pushUrl: string; pushKeySet: boolean; erpnextConfigured: boolean; lastSync: Record<string, unknown> | null; lystlocDirect: { available: boolean; missing: string[] }; canEdit: boolean };
+type SettingsResp = { settings: Settings; pushUrl: string; pushKeySet: boolean; erpnextConfigured: boolean; lastSync: Record<string, unknown> | null; lystlocApi: { configured: boolean; url: string }; canEdit: boolean };
 const ALL_STATUSES = ['Pending Assignment', 'Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Completed'];
 
 export function PerformanceSettings() {
@@ -1143,12 +1143,20 @@ export function PerformanceSettings() {
       setBusy('');
     }
   };
-  const run = async (what: 'sync' | 'rematch') => {
+  const run = async (what: 'sync' | 'lystloc' | 'rematch') => {
     setBusy(what);
     setMsg('');
     try {
-      const r = await api<Record<string, unknown>>('POST', what === 'sync' ? '/performance/sync-erpnext' : '/performance/rematch', what === 'sync' && syncFrom ? { from: syncFrom } : {});
-      setMsg(what === 'sync' ? `ERPNext: ${r.added} new check-ins, ${r.duplicates} already here, ${r.skippedNoInOut} without IN/OUT skipped${r.gpsFields === false ? ' (this ERPNext has no GPS fields on Employee Checkin)' : ''}.` : `Matched again: ${r.rematched} check-ins.`);
+      const path = what === 'sync' ? '/performance/sync-erpnext' : what === 'lystloc' ? '/performance/sync-lystloc' : '/performance/rematch';
+      const r = await api<Record<string, unknown>>('POST', path, what !== 'rematch' && syncFrom ? { from: syncFrom } : {});
+      const unknown = Array.isArray(r.unknownEmployeeIds) && r.unknownEmployeeIds.length ? ` Not linked to an engineer: ${(r.unknownEmployeeIds as string[]).join(', ')} (set Lystloc ID / ERPNext Employee on the engineer).` : '';
+      setMsg(
+        what === 'sync'
+          ? `ERPNext: ${r.added} new check-ins, ${r.duplicates} already here, ${r.skippedNoInOut} without IN/OUT skipped${r.gpsFields === false ? ' (this ERPNext has no GPS fields on Employee Checkin)' : ''}.${unknown}`
+          : what === 'lystloc'
+            ? `Lystloc (${r.from} → ${r.to}): ${r.added} new site-visit check-ins, ${r.duplicates} already here.${unknown}`
+            : `Matched again: ${r.rematched} check-ins.`,
+      );
       void load();
     } catch (err) {
       setMsg(err instanceof ApiError ? err.message : 'Failed.');
@@ -1175,14 +1183,15 @@ export function PerformanceSettings() {
             <label htmlFor="ps-src">Where check-ins come from</label>
             <select id="ps-src" value={s.checkinSource} disabled={ro} onChange={(e) => up('checkinSource', e.target.value as Settings['checkinSource'])}>
               <option value="push">Pushed to HelpDesk Pro (API key)</option>
+              <option value="lystloc">Lystloc API directly (every 15 min)</option>
               <option value="erpnext">ERPNext Employee Checkin (every 15 min)</option>
               <option value="both">Both</option>
             </select>
           </div>
-          {s.checkinSource !== 'push' && (
+          {(s.checkinSource === 'erpnext' || s.checkinSource === 'both') && (
             <div className="field">
               <label htmlFor="ps-dev">ERPNext Device ID contains (optional)</label>
-              <input id="ps-dev" type="text" value={s.erpnextDeviceFilter} disabled={ro} placeholder="e.g. Lystloc — leaves out biometric punches" onChange={(e) => up('erpnextDeviceFilter', e.target.value)} />
+              <input id="ps-dev" type="text" value={s.erpnextDeviceFilter} disabled={ro} placeholder="Site Visit — only Lystloc site visits, not day login" onChange={(e) => up('erpnextDeviceFilter', e.target.value)} />
             </div>
           )}
         </div>
@@ -1195,18 +1204,21 @@ export function PerformanceSettings() {
             {resp.lastSync && <> · last read {formatDateTime(String(resp.lastSync.at))}: {String(resp.lastSync.added)} new</>}
           </div>
           <div>
-            <b>Lystloc's own API:</b> not connected yet — needs from Lystloc: {resp.lystlocDirect.missing.join('; ')}.
+            <b>Lystloc API:</b> {resp.lystlocApi.configured ? <span className="tone-good">key set in .env</span> : <span className="tone-warn">set LYSTLOC_API_KEY in .env to turn it on</span>} · only site visits are used (not the day login)
           </div>
         </div>
         {!ro && (
           <div className="actions">
-            {s.checkinSource !== 'push' && (
-              <>
-                <input type="date" value={syncFrom} max={todayIST()} onChange={(e) => setSyncFrom(e.target.value)} aria-label="Read from date" />
-                <button type="button" className="btn btn-secondary btn-small" disabled={!!busy} onClick={() => void run('sync')}>
-                  {busy === 'sync' ? 'Reading…' : 'Read from ERPNext now'}
-                </button>
-              </>
+            {s.checkinSource !== 'push' && <input type="date" value={syncFrom} max={todayIST()} onChange={(e) => setSyncFrom(e.target.value)} aria-label="Read from date" />}
+            {s.checkinSource === 'lystloc' && (
+              <button type="button" className="btn btn-secondary btn-small" disabled={!!busy} onClick={() => void run('lystloc')}>
+                {busy === 'lystloc' ? 'Reading…' : 'Read from Lystloc now'}
+              </button>
+            )}
+            {(s.checkinSource === 'erpnext' || s.checkinSource === 'both') && (
+              <button type="button" className="btn btn-secondary btn-small" disabled={!!busy} onClick={() => void run('sync')}>
+                {busy === 'sync' ? 'Reading…' : 'Read from ERPNext now'}
+              </button>
             )}
             <button type="button" className="btn btn-secondary btn-small" disabled={!!busy} onClick={() => void run('rematch')}>
               {busy === 'rematch' ? 'Matching…' : 'Match check-ins again (last 7 days)'}

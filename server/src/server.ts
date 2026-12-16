@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { assertSessionSecret, loadConfig } from './config.js';
 import { createDatabase } from './db/client.js';
 import { deleteOldLocations } from './maps/tracking.service.js';
-import { deleteOldCheckins, syncErpnextCheckins } from './performance/checkins.service.js';
+import { deleteOldCheckins, syncErpnextCheckins, syncLystlocCheckins } from './performance/checkins.service.js';
 import { getPerfSettings } from './performance/settings.js';
 import { appSettings } from './db/schema.js';
 
@@ -25,12 +25,15 @@ const cleanup = () => {
     .catch((err) => console.error('Check-in cleanup failed:', err));
 };
 
-// Lystloc check-ins from ERPNext Employee Checkin: every 15 minutes, when that source is chosen
+// Lystloc check-ins (Lystloc API or ERPNext Employee Checkin): every 15 minutes, per the chosen source
 const checkinSync = async () => {
   try {
     const s = await getPerfSettings(db);
-    if (!s.lystlocEnabled || s.checkinSource === 'push' || !config.erpnext.url || !config.erpnext.apiKey) return;
-    const result = await syncErpnextCheckins(db, config.erpnext, undefined, undefined, config.timezone);
+    if (!s.lystlocEnabled) return;
+    let result: Record<string, unknown>;
+    if (s.checkinSource === 'lystloc' && config.lystloc.apiKey) result = { source: 'lystloc', ...(await syncLystlocCheckins(db, config.lystloc, undefined, config.timezone)) };
+    else if ((s.checkinSource === 'erpnext' || s.checkinSource === 'both') && config.erpnext.url && config.erpnext.apiKey) result = await syncErpnextCheckins(db, config.erpnext, undefined, undefined, config.timezone);
+    else return;
     const value = JSON.stringify({ at: new Date().toISOString(), by: null, ...result });
     await db.insert(appSettings).values({ key: 'perf_last_checkin_sync', value }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
   } catch (err) {

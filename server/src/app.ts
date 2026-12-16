@@ -1,3 +1,4 @@
+import type { LystlocFetch } from './performance/lystloc-adapter.js';
 import connectPgSimple from 'connect-pg-simple';
 import { configurePush, type PushSender } from './notifications/notifications.service.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -23,9 +24,10 @@ export type AppDeps = {
   pushSender?: PushSender; // tests only
   routingFetch?: RoutingFetch; // tests pass a fake road-distance server
   mailSender?: MailSender; // tests only
+  lystlocFetch?: LystlocFetch; // tests: a fake Lystloc
 };
 
-export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web', pushSender, routingFetch, mailSender }: AppDeps) {
+export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDist = 'dist/web', pushSender, routingFetch, mailSender, lystlocFetch }: AppDeps) {
   // Phone notifications: real Web Push with the VAPID keys, or a fake in tests
   configurePush(config.vapid, pushSender);
   // Email: SMTP from .env, or a fake in tests
@@ -72,7 +74,7 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
     res.json({ ok: true });
   });
 
-  app.use('/api', apiRoutes(db, config, erpnextFetch, erpnextSleep, routingFetch));
+  app.use('/api', apiRoutes(db, config, erpnextFetch, erpnextSleep, routingFetch, lystlocFetch));
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
 
   // React screens (production build). In development, Vite serves them.
