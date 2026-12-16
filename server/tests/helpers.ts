@@ -123,6 +123,7 @@ export function fakeLystloc() {
     contacts: {} as Record<string, Record<string, unknown>[]>,
     calls: [] as { url: string; type: string; body: string }[],
     key: 'LY-KEY-123',
+    liveNeedsEmp: false,
   };
   const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
@@ -134,7 +135,10 @@ export function fakeLystloc() {
     if (type.includes('json') || p.timezone !== 'Asia/kolkata') return Response.json({ responseCode: 0, responseMessage: 'Invalid request' });
     const ok = (response: unknown, meta?: unknown) => Response.json({ responseCode: 1, responseMessage: 'Success', response, ...(meta ? { meta } : {}) });
     if (u.endsWith('/v1.1/checkins/day')) return ok(state.days[p.date!] ?? []);
-    if (u.endsWith('/v1.0/get/lt_record')) return ok(state.live);
+    if (u.endsWith('/v1.0/get/lt_record')) {
+      if (!('emp_id' in p) || (state.liveNeedsEmp && !p.emp_id)) return Response.json({ responseCode: 0, responseMessage: 'Invalid Input' });
+      return ok(p.emp_id ? state.live.filter((x) => x.emp_id === p.emp_id) : state.live);
+    }
     if (u.endsWith('/v1.1/get/customer_details')) {
       const n = Number(p.page) || 1;
       return ok(state.customerPages[n - 1] ?? [], { total_pages: state.customerPages.length, total_customers: 0 });

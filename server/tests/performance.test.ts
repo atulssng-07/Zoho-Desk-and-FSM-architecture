@@ -368,6 +368,12 @@ describe('Engineer Performance figures', () => {
     ];
     expect((await coord.post('/api/lystloc/live/refresh', {}).expect(200)).body).toEqual({ employees: 2, moved: 1, unknownEmployeeIds: ['LY-X'] });
     expect((await coord.post('/api/lystloc/live/refresh', {}).expect(200)).body.moved).toBe(0);
+    // Lystloc refuses a blank emp_id: ask per known employee instead
+    ly.liveNeedsEmp = true;
+    ly.live[0]!.last_seen_utc = new Date(Date.now() - 30_000).toISOString().slice(0, 19).replace('T', ' ');
+    const per = (await coord.post('/api/lystloc/live/refresh', {}).expect(200)).body;
+    expect(per).toMatchObject({ perEmployee: true, moved: 1 });
+    ly.liveNeedsEmp = false;
     const live = (await coord.get('/api/live/engineers').expect(200)).body.engineers.find((e: { id: number }) => e.id === rahul.id);
     expect(live).toMatchObject({ address: 'Rajpur Rd, Dehradun', source: 'Lystloc', position: { lat: 30.3201, lng: 78.0401 }, attendance: { status: 'Present' } });
 

@@ -215,7 +215,27 @@ export async function attendanceBoard(db: Db, day: string, tz: string) {
 /** Pull every employee's last position. New positions go on the Live Map (and the GPS trail). */
 export async function syncLiveTracking(db: Db, ls: LystlocSettings, fetchFn?: LystlocFetch) {
   if (!ls.apiKey) throw new HttpError(400, 'Lystloc API key is not set. Add LYSTLOC_API_KEY to .env and restart.');
-  const list = await wrap(fetchLiveTracking(ls, fetchFn));
+  let list: Awaited<ReturnType<typeof fetchLiveTracking>>;
+  let perEmployee = false;
+  try {
+    list = await fetchLiveTracking(ls, fetchFn);
+  } catch (err) {
+    if (!(err instanceof LystlocError) || !/invalid input/i.test(err.message)) return wrap(Promise.reject(err));
+    // Lystloc refuses "all employees": ask for each known employee instead
+    perEmployee = true;
+    list = [];
+    const ids = await knownEmpIds(db);
+    if (!ids.length) throw new HttpError(502, 'Lystloc needs an employee ID for live tracking. Set the Lystloc ID (or ERPNext Employee ID) on the engineers first.');
+    const errors: string[] = [];
+    for (const empId of ids) {
+      try {
+        list.push(...(await fetchLiveTracking(ls, fetchFn, empId)));
+      } catch (e) {
+        errors.push(empId);
+        if (errors.length >= 3 && !list.length) throw new HttpError(502, e instanceof Error ? e.message : String(e));
+      }
+    }
+  }
   const map = await engineerMap(db, list.map((x) => x.empId));
   let moved = 0;
   const unknown: string[] = [];
@@ -244,7 +264,17 @@ export async function syncLiveTracking(db: Db, ls: LystlocSettings, fetchFn?: Ly
         .where(and(eq(engineers.id, engineerId), eq(engineers.lastSource, 'Lystloc'), eq(engineers.lastSeenAt, x.lastSeenAt)));
     }
   }
-  return { employees: list.length, moved, unknownEmployeeIds: unknown };
+  return { employees: list.length, moved, unknownEmployeeIds: unknown, ...(perEmployee ? { perEmployee: true } : {}) };
+}
+
+/** Lystloc IDs we know: engineers' Lystloc ID (else ERPNext Employee ID) + staff seen in attendance. At most 200. */
+async function knownEmpIds(db: Db) {
+  const engs = await db.select({ ly: engineers.lystlocEmployeeId, erp: engineers.erpnextEmployeeId }).from(engineers).where(and(isNull(engineers.deletedAt), ne(engineers.status, 'Left')));
+  const att = await db.selectDistinct({ empId: lystlocAttendance.empId }).from(lystlocAttendance);
+  const ids = new Set<string>();
+  for (const e of engs) if (e.ly || e.erp) ids.add((e.ly || e.erp).trim());
+  for (const a of att) ids.add(a.empId.trim());
+  return [...ids].filter(Boolean).slice(0, 200);
 }
 
 // ---- Employees: link Lystloc staff to engineers ------------------------------------------------

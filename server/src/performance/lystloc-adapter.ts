@@ -86,6 +86,7 @@ export async function lystlocPost(s: LystlocSettings, path: string, params: Reco
         return { response: [], meta: null, format: key };
       }
       problems.push(`${key}: ${m}`.slice(0, 160));
+      if (/invalid input/i.test(m)) workingFormat = t; // JSON was read; the fields were refused
       continue;
     }
     workingFormat = t;
@@ -112,7 +113,8 @@ export type LiveRecord = { empId: string; name: string; latitude: number | null;
 
 /** v1.0/get/lt_record: every employee's last known position. */
 export async function fetchLiveTracking(s: LystlocSettings, fetchImpl: Fetch = fetch, empId?: string): Promise<LiveRecord[]> {
-  const r = await lystlocPost(s, 'v1.0/get/lt_record', empId ? { emp_id: empId } : {}, fetchImpl);
+  // The docs list emp_id as a field of the request: send it always (blank = all employees)
+  const r = await lystlocPost(s, 'v1.0/get/lt_record', { emp_id: empId ?? '' }, fetchImpl);
   const list = Array.isArray(r.response) ? (r.response as Record<string, unknown>[]) : r.response && typeof r.response === 'object' ? [r.response as Record<string, unknown>] : [];
   return list
     .map((x) => {
@@ -154,7 +156,7 @@ export async function fetchCustomers(s: LystlocSettings, fetchImpl: Fetch = fetc
   let page = 1;
   let pages = 1;
   do {
-    const r = await lystlocPost(s, 'v1.1/get/customer_details', { page: String(page) }, fetchImpl);
+    const r = await lystlocPost(s, 'v1.1/get/customer_details', { emp_id: '', date: '', page: String(page) }, fetchImpl);
     const list = Array.isArray(r.response) ? (r.response as Record<string, unknown>[]) : [];
     for (const emp of list) {
       const details = Array.isArray(emp.customer_details) ? (emp.customer_details as Record<string, unknown>[]) : [];
