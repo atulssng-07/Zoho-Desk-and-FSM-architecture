@@ -278,10 +278,12 @@ export async function syncLiveTracking(db: Db, ls: LystlocSettings, fetchFn?: Ly
 async function knownEmpIds(db: Db) {
   const engs = await db.select({ ly: engineers.lystlocEmployeeId, erp: engineers.erpnextEmployeeId }).from(engineers).where(and(isNull(engineers.deletedAt), ne(engineers.status, 'Left')));
   const att = await db.selectDistinct({ empId: lystlocAttendance.empId }).from(lystlocAttendance);
+  // Real IDs Lystloc itself sent first (attendance), then engineers' Lystloc IDs, then ERPNext IDs
   const ids = new Set<string>();
-  for (const e of engs) if (e.ly || e.erp) ids.add((e.ly || e.erp).trim());
   for (const a of att) ids.add(a.empId.trim());
-  return [...ids].filter(Boolean).slice(0, 200);
+  for (const e of engs) if (e.ly) ids.add(e.ly.trim());
+  for (const e of engs) if (!e.ly && e.erp) ids.add(e.erp.trim());
+  return [...ids].filter((x) => x && !/^demo-/i.test(x)).slice(0, 200);
 }
 
 // ---- Employees: link Lystloc staff to engineers ------------------------------------------------
