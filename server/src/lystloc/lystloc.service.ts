@@ -219,7 +219,8 @@ export async function attendanceBoard(db: Db, day: string, tz: string, showRaw =
 // ---- Live tracking ---------------------------------------------------------------------------
 
 /** Pull every employee's last position. New positions go on the Live Map (and the GPS trail). */
-export async function syncLiveTracking(db: Db, ls: LystlocSettings, fetchFn?: LystlocFetch) {
+export async function syncLiveTracking(db: Db, lsIn: LystlocSettings & { liveApiKey?: string }, fetchFn?: LystlocFetch) {
+  const ls = { ...lsIn, apiKey: lsIn.liveApiKey || lsIn.apiKey };
   if (!ls.apiKey) throw new HttpError(400, 'Lystloc API key is not set. Add LYSTLOC_API_KEY to .env and restart.');
   let list: Awaited<ReturnType<typeof fetchLiveTracking>>;
   let perEmployee = false;
@@ -331,7 +332,8 @@ export async function linkStaff(db: Db, empIdRaw: string, raw: unknown) {
 
 // ---- Customers --------------------------------------------------------------------------------
 
-export async function syncLystlocCustomers(db: Db, ls: LystlocSettings, fetchFn?: LystlocFetch) {
+export async function syncLystlocCustomers(db: Db, lsIn: LystlocSettings & { customerApiKey?: string }, fetchFn?: LystlocFetch) {
+  const ls = { ...lsIn, apiKey: lsIn.customerApiKey || lsIn.apiKey };
   if (!ls.apiKey) throw new HttpError(400, 'Lystloc API key is not set. Add LYSTLOC_API_KEY to .env and restart.');
   const { customers, pages } = await wrap(fetchCustomers(ls, fetchFn));
   let added = 0;
@@ -382,7 +384,8 @@ export async function listLystlocCustomers(db: Db, q: { search?: string; linked?
 }
 
 /** Contacts of one Lystloc customer; read from Lystloc the first time or when asked. */
-export async function lystlocCustomerContactList(db: Db, ls: LystlocSettings, fetchFn: LystlocFetch | undefined, id: number, refresh: boolean) {
+export async function lystlocCustomerContactList(db: Db, lsIn: LystlocSettings & { customerApiKey?: string }, fetchFn: LystlocFetch | undefined, id: number, refresh: boolean) {
+  const ls = { ...lsIn, apiKey: lsIn.customerApiKey || lsIn.apiKey };
   const [c] = await db.select().from(lystlocCustomers).where(eq(lystlocCustomers.id, id)).limit(1);
   if (!c) throw notFound('Lystloc customer');
   if ((refresh || !c.contactsSyncedAt) && ls.apiKey) {
