@@ -20,7 +20,8 @@
     "demo-data": "tsx server/src/scripts/demo-data.ts",
     "sync": "tsx server/src/scripts/sync-erpnext.ts",
     "secret": "node -e \"console.log(require('node:crypto').randomBytes(48).toString('base64url'))\"",
-    "vapid": "tsx server/src/scripts/vapid.ts"
+    "vapid": "tsx server/src/scripts/vapid.ts",
+    "lystloc:check": "tsx server/src/scripts/lystloc-check.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
