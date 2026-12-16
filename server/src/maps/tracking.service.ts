@@ -6,11 +6,11 @@
  *  - The customer's link shows the engineer only while on the way to them.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, asc, desc, eq, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { todayIn } from '../assets/assets.service.js';
 import type { Db } from '../db/client.js';
-import { callActivities, callEngineers, contacts, customers, engineerLocations, engineers, serviceCalls, sites, zones, type ServiceCall } from '../db/schema.js';
+import { callActivities, callEngineers, contacts, customers, engineerLocations, engineers, lystlocAttendance, serviceCalls, sites, zones, type ServiceCall } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { notify } from '../notifications/notifications.service.js';
 import { directionsLink, metresBetween, round6, type Point } from './geo.js';
@@ -49,7 +49,7 @@ function usable(p: InPoint, now: number) {
   return t <= now + 120_000 && t >= now - 86_400_000;
 }
 
-async function savePoints(db: Db, engineerId: number, points: InPoint[], source: 'App' | 'Lystloc', callId: number | null) {
+export async function savePoints(db: Db, engineerId: number, points: InPoint[], source: 'App' | 'Lystloc', callId: number | null) {
   const now = Date.now();
   const ok = points.filter((p) => usable(p, now)).sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt));
   if (!ok.length) return 0;
@@ -292,6 +292,7 @@ export async function liveBoard(db: Db, timezone: string, zoneId?: number) {
       speedKmh: engineers.lastSpeedKmh,
       seenAt: engineers.lastSeenAt,
       source: engineers.lastSource,
+      address: engineers.lastAddress,
     })
     .from(engineers)
     .innerJoin(zones, eq(zones.id, engineers.baseZoneId))
@@ -324,6 +325,12 @@ export async function liveBoard(db: Db, timezone: string, zoneId?: number) {
     .where(and(eq(serviceCalls.scheduledDate, today), isNull(serviceCalls.deletedAt), ne(serviceCalls.status, 'Cancelled')))
     .orderBy(asc(serviceCalls.slotStart));
 
+  // Lystloc day check-in: Present (green) / Checked out (red)
+  const att = await db
+    .select({ engineerId: lystlocAttendance.engineerId, status: lystlocAttendance.status, firstIn: lystlocAttendance.firstIn, lastOut: lystlocAttendance.lastOut })
+    .from(lystlocAttendance)
+    .where(and(eq(lystlocAttendance.day, today), isNotNull(lystlocAttendance.engineerId)));
+  const attBy = new Map(att.map((a) => [a.engineerId!, a]));
   const now = Date.now();
   const engineersOut = list.map((e) => {
     const mine = jobs.filter((j) => j.engineerId === e.id);
@@ -336,8 +343,10 @@ export async function liveBoard(db: Db, timezone: string, zoneId?: number) {
     else if (ageMin !== null && ageMin <= 120) state = 'recent';
     const pos = e.lat !== null && e.lng !== null ? { lat: e.lat, lng: e.lng } : null;
     const target = current && current.siteLat !== null && current.siteLng !== null ? { lat: current.siteLat, lng: current.siteLng } : null;
+    const a = attBy.get(e.id);
     return {
       ...e,
+      attendance: a ? { status: a.status, firstIn: a.firstIn, lastOut: a.lastOut } : null,
       position: pos,
       ageMinutes: ageMin,
       state,

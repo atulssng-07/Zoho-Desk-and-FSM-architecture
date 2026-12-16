@@ -4,6 +4,7 @@ import { createDatabase } from './db/client.js';
 import { deleteOldLocations } from './maps/tracking.service.js';
 import { deleteOldCheckins, syncErpnextCheckins, syncLystlocCheckins } from './performance/checkins.service.js';
 import { getPerfSettings } from './performance/settings.js';
+import { refreshAttendance, saveAttendance, syncLiveTracking, syncLystlocCustomers } from './lystloc/lystloc.service.js';
 import { appSettings } from './db/schema.js';
 
 const config = loadConfig();
@@ -31,7 +32,7 @@ const checkinSync = async () => {
     const s = await getPerfSettings(db);
     if (!s.lystlocEnabled) return;
     let result: Record<string, unknown>;
-    if (s.checkinSource === 'lystloc' && config.lystloc.apiKey) result = { source: 'lystloc', ...(await syncLystlocCheckins(db, config.lystloc, undefined, config.timezone)) };
+    if (s.checkinSource === 'lystloc' && config.lystloc.apiKey) result = { source: 'lystloc', ...(await syncLystlocCheckins(db, config.lystloc, undefined, config.timezone, {}, (list, day) => saveAttendance(db, list, day, config.timezone))) };
     else if ((s.checkinSource === 'erpnext' || s.checkinSource === 'both') && config.erpnext.url && config.erpnext.apiKey) result = await syncErpnextCheckins(db, config.erpnext, undefined, undefined, config.timezone);
     else return;
     const value = JSON.stringify({ at: new Date().toISOString(), by: null, ...result });
@@ -50,3 +51,38 @@ const shutdown = () => {
 };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
+
+// Lystloc API: live positions every N min (setting), today's attendance every 5 min, customers daily
+if (config.lystloc.apiKey) {
+  let liveBusy = false;
+  let lastLive = 0;
+  setInterval(() => {
+    if (liveBusy) return;
+    liveBusy = true;
+    void (async () => {
+      try {
+        const s = await getPerfSettings(db);
+        if (!s.lystlocEnabled || !s.livePollMin || Date.now() - lastLive < s.livePollMin * 60_000 - 5_000) return;
+        lastLive = Date.now();
+        await syncLiveTracking(db, config.lystloc);
+      } catch (err) {
+        console.error('Lystloc live tracking failed:', err instanceof Error ? err.message : err);
+      } finally {
+        liveBusy = false;
+      }
+    })();
+  }, 60_000).unref();
+  const attendance = async () => {
+    try {
+      const s = await getPerfSettings(db);
+      if (s.lystlocEnabled) await refreshAttendance(db, config.lystloc, undefined, config.timezone);
+    } catch (err) {
+      console.error('Lystloc attendance failed:', err instanceof Error ? err.message : err);
+    }
+  };
+  setTimeout(() => void attendance(), 30_000).unref();
+  setInterval(() => void attendance(), 5 * 60_000).unref();
+  const customersDaily = () => syncLystlocCustomers(db, config.lystloc).catch((err) => console.error('Lystloc customers failed:', err instanceof Error ? err.message : err));
+  setTimeout(() => void customersDaily(), 120_000).unref();
+  setInterval(() => void customersDaily(), 24 * 60 * 60_000).unref();
+}

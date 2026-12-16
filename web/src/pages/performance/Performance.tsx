@@ -1106,6 +1106,7 @@ type Settings = {
   minSample: number;
   defaultPeriod: 'this-month' | 'last-30-days' | 'last-month';
   keepDays: number;
+  livePollMin: number;
 };
 type SettingsResp = { settings: Settings; pushUrl: string; pushKeySet: boolean; erpnextConfigured: boolean; lastSync: Record<string, unknown> | null; lystlocApi: { configured: boolean; url: string }; canEdit: boolean };
 const ALL_STATUSES = ['Pending Assignment', 'Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Completed'];
@@ -1194,6 +1195,13 @@ export function PerformanceSettings() {
               <input id="ps-dev" type="text" value={s.erpnextDeviceFilter} disabled={ro} placeholder="Site Visit — only Lystloc site visits, not day login" onChange={(e) => up('erpnextDeviceFilter', e.target.value)} />
             </div>
           )}
+        </div>
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="ps-live">Lystloc live position every (minutes, 0 = off)</label>
+            <input id="ps-live" type="number" min={0} max={60} value={s.livePollMin} disabled={ro} onChange={(e) => up('livePollMin', Number(e.target.value))} className={fields.livePollMin ? 'invalid' : undefined} />
+            {fields.livePollMin ? <p className="error">{fields.livePollMin}</p> : <p className="small muted">Needs LYSTLOC_API_KEY. Attendance is read every 5 min, customers daily.</p>}
+          </div>
         </div>
         <div className="integration-status small">
           <div>

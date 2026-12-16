@@ -373,6 +373,7 @@ export const engineers = pgTable(
     lastSpeedKmh: numeric('last_speed_kmh', { precision: 6, scale: 1, mode: 'number' }),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     lastSource: varchar('last_source', { length: 10 }),
+    lastAddress: varchar('last_address', { length: 300 }).notNull().default(''), // from Lystloc live tracking
     ...audit,
   },
   (t) => [
@@ -1314,4 +1315,88 @@ export const visitVerifications = pgTable(
     check('visit_verifications_status_check', inList(t.status, VERIFICATION_STATUSES)),
     check('visit_verifications_auto_check', inList(t.autoStatus, VERIFICATION_STATUSES)),
   ],
+);
+
+// ---- Lystloc: attendance day, live employees, customers ---------------------------------------
+
+export const ATTENDANCE_STATES = ['Present', 'Checked out', 'Absent'] as const;
+
+/** One Lystloc employee's day (from v1.1/checkins/day): login sessions + site visits with times and places. */
+export const lystlocAttendance = pgTable(
+  'lystloc_attendance',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    empId: varchar('emp_id', { length: 140 }).notNull(),
+    empName: varchar('emp_name', { length: 140 }).notNull().default(''),
+    engineerId: bigint('engineer_id', { mode: 'number' }).references(() => engineers.id, { onDelete: 'set null' }),
+    day: date('day', { mode: 'string' }).notNull(),
+    status: varchar('status', { length: 20 }).notNull(),
+    firstIn: timestamp('first_in', { withTimezone: true }),
+    lastOut: timestamp('last_out', { withTimezone: true }),
+    workedMin: integer('worked_min').notNull().default(0),
+    visitCount: integer('visit_count').notNull().default(0),
+    visitMin: integer('visit_min').notNull().default(0),
+    sessions: jsonb('sessions').notNull().default([]),
+    visits: jsonb('visits').notNull().default([]),
+    syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('lystloc_attendance_emp_day_unique').on(t.empId, t.day),
+    index('lystloc_attendance_day_idx').on(t.day),
+    index('lystloc_attendance_engineer_idx').on(t.engineerId, t.day),
+    check('lystloc_attendance_status_check', inList(t.status, ATTENDANCE_STATES)),
+  ],
+);
+
+/** Lystloc employees as last seen by live tracking (v1.0/get/lt_record). */
+export const lystlocEmployees = pgTable('lystloc_employees', {
+  empId: varchar('emp_id', { length: 140 }).primaryKey(),
+  name: varchar('name', { length: 140 }).notNull().default(''),
+  latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }),
+  longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+  shortAddress: varchar('short_address', { length: 300 }).notNull().default(''),
+  longAddress: text('long_address').notNull().default(''),
+  syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Customers entered in Lystloc by field staff (v1.1/get/customer_details). Can be linked to a HelpDesk site. */
+export const lystlocCustomers = pgTable(
+  'lystloc_customers',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    customerId: varchar('customer_id', { length: 60 }).notNull().unique(),
+    customerCode: varchar('customer_code', { length: 60 }).notNull().default(''),
+    customerName: varchar('customer_name', { length: 200 }).notNull(),
+    address: text('address').notNull().default(''),
+    latitude: numeric('latitude', { precision: 9, scale: 6, mode: 'number' }),
+    longitude: numeric('longitude', { precision: 9, scale: 6, mode: 'number' }),
+    addedOn: varchar('added_on', { length: 30 }).notNull().default(''),
+    contactsCount: integer('contacts_count').notNull().default(0),
+    empId: varchar('emp_id', { length: 140 }).notNull().default(''),
+    empName: varchar('emp_name', { length: 140 }).notNull().default(''),
+    siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id, { onDelete: 'set null' }),
+    contactsSyncedAt: timestamp('contacts_synced_at', { withTimezone: true }),
+    syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('lystloc_customers_name_idx').on(t.customerName), index('lystloc_customers_site_idx').on(t.siteId)],
+);
+
+/** Contacts of a Lystloc customer (v1.1/get/customer_contact_details), refreshed on demand. */
+export const lystlocCustomerContacts = pgTable(
+  'lystloc_customer_contacts',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    lystlocCustomerId: bigint('lystloc_customer_id', { mode: 'number' })
+      .notNull()
+      .references(() => lystlocCustomers.id, { onDelete: 'cascade' }),
+    addedOn: varchar('added_on', { length: 30 }).notNull().default(''),
+    name: varchar('name', { length: 200 }).notNull().default(''),
+    phone: varchar('phone', { length: 40 }).notNull().default(''),
+    email: varchar('email', { length: 200 }).notNull().default(''),
+    address: text('address').notNull().default(''),
+    website: varchar('website', { length: 300 }).notNull().default(''),
+    cardImage: varchar('card_image', { length: 500 }).notNull().default(''),
+  },
+  (t) => [index('lystloc_customer_contacts_customer_idx').on(t.lystlocCustomerId)],
 );

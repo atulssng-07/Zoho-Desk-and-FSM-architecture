@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { db, loggedIn, makeContact, makeCustomer, makeUser, testApp, ZONE } from './helpers.js';
-import { callEngineers, callReschedules, callVisitDays, serviceCalls } from '../src/db/schema.js';
+import { callEngineers, callReschedules, callVisitDays, serviceCalls, sites } from '../src/db/schema.js';
 import { zoned } from '../src/performance/checkins.service.js';
 
 const TZ = 'Asia/Kolkata';
@@ -157,7 +157,7 @@ describe('Lystloc check-ins → visit verification', () => {
     const { coord: admin, siteA, rahul, visit } = t;
     const v = await visit({ site: siteA, team: [rahul.id], reached: { [rahul.id]: at(D, '10:00') } });
     const s = (await admin.get('/api/performance/settings')).body;
-    expect(s.lystlocApi).toEqual({ configured: true, url: 'https://api.lystloc.com/v1.1/checkins/day' });
+    expect(s.lystlocApi).toEqual({ configured: true, url: 'https://api.lystloc.com' });
     await admin.post('/api/performance/sync-lystloc', { from: D, to: D }).expect(409); // source is push
     await admin.put('/api/performance/settings', { ...s.settings, checkinSource: 'lystloc' }).expect(200);
     t.lystloc.state.days[D] = [
@@ -294,5 +294,93 @@ describe('Engineer Performance figures', () => {
     await sc.put('/api/performance/settings', s).expect(403);
     await sc.get(`/api/performance?from=${D}&to=${D}`).expect(200);
     await coord.put('/api/performance/settings', { ...s, geofenceM: 10 }).expect(422);
+  });
+
+  it('Lystloc attendance day, live tracking, staff links and customers', async () => {
+    const t = await setup({ LYSTLOC_API_KEY: 'LY-KEY-123' });
+    const { coord, siteA, siteC, rahul, amit, sunil } = t;
+    const ly = t.lystloc.state;
+    // Customers (2 pages) + contacts
+    ly.customerPages = [
+      [{ name: 'Rahul Negi', emp_id: 'LY-R', customer_details: [{ customer_id: 77, customer_code: 'C77', customer_name: 'Welham Academic', customer_address: 'Mall Rd', latitude: '30.3170', longitude: '78.0330', date: '2026-12-01', no_of_contacts: 1 }] }],
+      [{ name: 'Amit Rawat', emp_id: 'LY-A', customer_details: [{ customer_id: 78, customer_name: 'Doon Mall', customer_address: '', latitude: '', longitude: '', no_of_contacts: 0 }] }],
+    ];
+    ly.contacts['77'] = [{ date: '2026-12-01', contact_name: 'Mr Rawat', contact_phone: '9876543210', contact_email: 'r@x.in', contact_address: '', contact_website: '', business_card_img: 'javascript:alert(1)' }];
+    expect((await coord.post('/api/lystloc/customers/refresh', {}).expect(200)).body).toEqual({ customers: 2, added: 2, pages: 2 });
+    expect((await coord.post('/api/lystloc/customers/refresh', {}).expect(200)).body.added).toBe(0);
+    const cl = (await coord.get('/api/lystloc/customers?search=welham').expect(200)).body;
+    expect(cl.items).toHaveLength(1);
+    const c77 = cl.items[0];
+    const contacts = (await coord.get(`/api/lystloc/customers/${c77.id}/contacts`).expect(200)).body;
+    expect(contacts.contacts).toEqual([expect.objectContaining({ name: 'Mr Rawat', phone: '9876543210', cardImage: '' })]);
+    // Link to a site: copy the pin only where the site has none
+    await db.update(sites).set({ latitude: null, longitude: null }).where(eq(sites.id, siteC.id));
+    await coord.put(`/api/lystloc/customers/${c77.id}/site`, { siteId: siteA.id, usePin: true }).expect(422);
+    expect((await coord.put(`/api/lystloc/customers/${c77.id}/site`, { siteId: siteC.id, usePin: true }).expect(200)).body.pinCopied).toBe(true);
+    const [sc] = await db.select().from(sites).where(eq(sites.id, siteC.id));
+    expect(sc).toMatchObject({ latitude: 30.317, longitude: 78.033, locationSource: 'Lystloc customer' });
+
+    // Attendance: a past day (push source = attendance only, no visit verification)
+    ly.days[D] = [
+      {
+        emp_id: 'LY-R',
+        name: 'Rahul Negi',
+        logins: [
+          {
+            in_time: `${D} 09:00:00`, in_location: 'Office, Ballupur', in_latitude: '30.34', in_longitude: '78.01', out_time: `${D} 18:00:00`, out_location: 'Office', out_latitude: '30.34', out_longitude: '78.01',
+            checkins: [
+              { in_time: `${D} 10:00:00`, in_location: 'Mall Rd, Dehradun', in_latitude: '30.3171', in_longitude: '78.0331', out_time: `${D} 11:30:00`, out_location: 'Mall Rd', out_latitude: '30.3171', out_longitude: '78.0331', customer_id: 77, in_meeting_notes: [{ field_name: 'Work', field_type: 'text', field_value: 'NVR replaced' }] },
+            ],
+          },
+        ],
+      },
+      { emp_id: 'HR-EMP-2', name: 'Amit Rawat', logins: [{ in_time: `${D} 09:30:00`, checkins: [] }] }, // forgot to check out
+      { emp_id: 'LY-X', name: 'New Staff', logins: [] },
+    ];
+    expect((await coord.post('/api/lystloc/attendance/refresh', { date: D }).expect(200)).body).toMatchObject({ day: D, employees: 3, checkinsAdded: 0 });
+    const b = (await coord.get(`/api/lystloc/attendance?date=${D}`).expect(200)).body;
+    const pr = (id: number | null, name?: string) => b.people.find((p: { engineerId: number | null; engineerName: string }) => (id ? p.engineerId === id : p.engineerName === name));
+    expect(pr(rahul.id)).toMatchObject({ status: 'Checked out', workedMin: 540, visitMin: 90, missedCheckout: false });
+    expect(pr(rahul.id).visits[0]).toMatchObject({ minutes: 90, customerName: 'Welham Academic', in: { address: 'Mall Rd, Dehradun', lat: 30.3171 }, notes: [{ field: 'Work', value: 'NVR replaced' }] });
+    expect(pr(amit.id)).toMatchObject({ status: 'Checked out', missedCheckout: true, lastOut: null });
+    expect(pr(sunil.id)).toMatchObject({ status: 'Absent', visits: [] });
+    expect(pr(null, 'New Staff')).toMatchObject({ engineerId: null, status: 'Absent' });
+    expect(b.counts).toMatchObject({ visits: 1, visitMin: 90 });
+
+    // Today: open login = Present (green), closed = Checked out (red)
+    ly.days[TODAY] = [
+      { emp_id: 'LY-R', name: 'Rahul Negi', logins: [{ in_time: `${TODAY} 00:00:01`, checkins: [{ in_time: `${TODAY} 00:00:05`, in_latitude: '30.3', in_longitude: '78.0' }] }] },
+      { emp_id: 'LY-A', name: 'Amit Rawat', logins: [{ in_time: `${TODAY} 00:00:01`, out_time: `${TODAY} 00:00:30` }] },
+    ];
+    await coord.post('/api/lystloc/attendance/refresh', {}).expect(200);
+    const tb = (await coord.get('/api/lystloc/attendance').expect(200)).body;
+    expect(tb.isToday).toBe(true);
+    const rToday = tb.people.find((p: { engineerId: number }) => p.engineerId === rahul.id);
+    expect(rToday.status).toBe('Present');
+    expect(rToday.visits[0].open).toBe(true); // still at the site: time keeps running
+    expect(tb.people.find((p: { engineerId: number }) => p.engineerId === amit.id).status).toBe('Checked out');
+
+    // Live tracking → Live Map (address + Present dot); same time again adds nothing
+    const seen = new Date(Date.now() - 60_000).toISOString().slice(0, 19).replace('T', ' ');
+    ly.live = [
+      { emp_id: 'LY-R', name: 'Rahul Negi', latitude: '30.3201', longitude: '78.0401', last_seen_utc: seen, short_address: 'Rajpur Rd, Dehradun', long_address: '' },
+      { emp_id: 'LY-X', name: 'New Staff', latitude: '30.1', longitude: '78.1', last_seen_utc: seen, short_address: 'ISBT' },
+    ];
+    expect((await coord.post('/api/lystloc/live/refresh', {}).expect(200)).body).toEqual({ employees: 2, moved: 1, unknownEmployeeIds: ['LY-X'] });
+    expect((await coord.post('/api/lystloc/live/refresh', {}).expect(200)).body.moved).toBe(0);
+    const live = (await coord.get('/api/live/engineers').expect(200)).body.engineers.find((e: { id: number }) => e.id === rahul.id);
+    expect(live).toMatchObject({ address: 'Rajpur Rd, Dehradun', source: 'Lystloc', position: { lat: 30.3201, lng: 78.0401 }, attendance: { status: 'Present' } });
+
+    // Staff: link the new Lystloc employee to an engineer; an ID in use elsewhere is refused
+    const staff = (await coord.get('/api/lystloc/staff').expect(200)).body.staff;
+    expect(staff.find((x: { empId: string }) => x.empId === 'LY-X')).toMatchObject({ engineerId: null, address: 'ISBT' });
+    await coord.put('/api/lystloc/staff/LY-X', { engineerId: sunil.id }).expect(200);
+    expect((await coord.get(`/api/lystloc/attendance?date=${D}`).expect(200)).body.people.find((p: { engineerId: number }) => p.engineerId === sunil.id).empName).toBe('New Staff');
+    await coord.put('/api/lystloc/staff/LY-R', { engineerId: amit.id }).expect(409);
+    // Wrong key: clear message, key never echoed
+    ly.key = 'OTHER';
+    const bad = (await coord.post('/api/lystloc/live/refresh', {}).expect(502)).body.error;
+    expect(bad).toMatch(/Invalid API key/);
+    expect(bad).not.toContain('LY-KEY-123');
   });
 });

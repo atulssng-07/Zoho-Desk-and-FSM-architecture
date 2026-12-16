@@ -632,6 +632,8 @@ export type LiveEngineer = {
   speedKmh: number | null;
   seenAt: string | null;
   source: 'App' | 'Lystloc' | null;
+  address: string;
+  attendance: { status: 'Present' | 'Checked out' | 'Absent'; firstIn: string | null; lastOut: string | null } | null;
   ageMinutes: number | null;
   state: 'on the way' | 'at site' | 'live' | 'recent' | 'no signal';
   current: { callId: number; callNo: string; siteName: string; city: string; straightKmToSite: number | null } | null;

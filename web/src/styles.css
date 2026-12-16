@@ -855,3 +855,28 @@ tr.selected td { background: #eaf2fc; }
   .perf-kpis { grid-template-columns: 1fr 1fr; }
   .kpi-value-sm { font-size: 19px; }
 }
+
+/* Lystloc attendance */
+.att-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; background: #8a96a3; box-shadow: 0 0 0 2px #fff; }
+.att-dot.att-present { background: #2b8a3e; }
+.att-dot.att-out { background: #e03131; }
+.att-dot.att-absent { background: #adb5bd; }
+.att-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.att-pill.att-present { background: #ebfbee; color: #2b8a3e; }
+.att-pill.att-out { background: #fff5f5; color: #c92a2a; }
+.att-pill.att-absent { background: #f1f3f5; color: #5b6575; }
+.att-card { text-align: left; cursor: pointer; font: inherit; }
+.att-card.active { border-color: #1d5fbf; box-shadow: 0 0 0 1px #1d5fbf inset; }
+.att-table tr.clickable { cursor: pointer; }
+.att-table tr.clickable:hover td { background: #f5f8fd; }
+.att-table .caret { color: #1d5fbf; }
+.att-detail td { background: #f8fafc; }
+.visit-timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid #d0dbec; display: grid; gap: 12px; }
+.visit-timeline li { position: relative; padding-left: 10px; }
+.visit-timeline li::before { content: ''; position: absolute; left: -21px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: #1d5fbf; box-shadow: 0 0 0 2px #fff; }
+.vt-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
+.ly-contacts { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
+.ly-contacts a { margin-right: 10px; }
+.ly-site-hits { display: grid; gap: 4px; max-height: 240px; overflow: auto; margin-bottom: 10px; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1c2433; color: #fff; padding: 10px 16px; border-radius: 8px; z-index: 2000; font-size: 14px; }
+.att-pill.att-done { background: #e7f0fd; color: #1d5fbf; }

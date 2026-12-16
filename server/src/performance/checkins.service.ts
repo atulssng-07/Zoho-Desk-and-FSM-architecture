@@ -38,7 +38,7 @@ import type { ErpnextSettings } from '../config.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { metresBetween } from '../maps/geo.js';
 import { getPerfSettings, type PerfSettings } from './settings.js';
-import { fetchLystlocDay, LystlocError, type LystlocSettings } from './lystloc-adapter.js';
+import { fetchLystlocDay, LystlocError, type LystlocRaw, type LystlocSettings } from './lystloc-adapter.js';
 
 type Viewer = { userId: number; access: Access };
 const RANK: Record<VerificationStatus, number> = { VERIFIED: 4, FLAGGED: 3, UNVERIFIED: 2, NEEDS_REVIEW: 1 };
@@ -62,7 +62,7 @@ export function zoned(tz: string, day: string, hhmm: string) {
 
 type InEvent = { externalId: string; employeeRef: string; type: 'check_in' | 'check_out'; at: Date; latitude: number | null; longitude: number | null; accuracyM: number | null; raw: Record<string, unknown> };
 
-async function engineerMap(db: Db, refs: string[]) {
+export async function engineerMap(db: Db, refs: string[]) {
   const ids = [...new Set(refs.map((r) => r.trim().toLowerCase()).filter(Boolean))];
   if (!ids.length) return new Map<string, number>();
   const rows = await db
@@ -219,7 +219,14 @@ export async function syncErpnextCheckins(db: Db, erp: ErpnextSettings, fetchFn:
 }
 
 /** Site-visit check-ins straight from Lystloc's API, day by day (at most 7 days a run). */
-export async function syncLystlocCheckins(db: Db, ls: LystlocSettings, fetchFn: Parameters<typeof fetchLystlocDay>[2] | undefined, tz: string, range: { from?: string; to?: string } = {}) {
+export async function syncLystlocCheckins(
+  db: Db,
+  ls: LystlocSettings,
+  fetchFn: Parameters<typeof fetchLystlocDay>[2] | undefined,
+  tz: string,
+  range: { from?: string; to?: string } = {},
+  onDay?: (list: LystlocRaw[], day: string) => Promise<unknown>, // also keep the attendance day
+) {
   const s = await getPerfSettings(db);
   if (!s.lystlocEnabled) throw new HttpError(409, 'Lystloc integration is turned off (Settings → Engineer Performance).');
   if (s.checkinSource !== 'lystloc') throw new HttpError(409, 'Check-ins are not set to come from the Lystloc API. Change the source to "lystloc".');
@@ -242,6 +249,7 @@ export async function syncLystlocCheckins(db: Db, ls: LystlocSettings, fetchFn: 
       if (err instanceof LystlocError) throw new HttpError(502, err.message);
       throw err;
     }
+    if (onDay) await onDay(got.list, day);
     employees = Math.max(employees, got.employees);
     format = got.format;
     for (const r of got.rows) {

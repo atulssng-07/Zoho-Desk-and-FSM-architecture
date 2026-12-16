@@ -15,6 +15,7 @@ import { LiveMap } from './pages/LiveMap';
 import { CustomerComms } from './pages/customer/CustomerComms';
 import { Home } from './pages/Home';
 import { EngineerAnalytics, PerformanceSettings, PerformanceView } from './pages/performance/Performance';
+import { LystlocAttendance, LystlocCustomers, LystlocStaff } from './pages/lystloc/Lystloc';
 import { AssignEngineer } from './pages/tickets/AssignEngineer';
 import { ZoneList } from './pages/ZoneList';
 import { TravelAllowance } from './pages/TravelAllowance';
@@ -253,6 +254,9 @@ export function App() {
           <Route path="/sync-log" element={page(<SyncLog />)} />
           <Route path="/options" element={page(<DropdownOptions />)} />
           <Route path="/live" element={page(<LiveMap />)} />
+          <Route path="/lystloc" element={page(<LystlocAttendance />)} />
+          <Route path="/lystloc/customers" element={page(<LystlocCustomers />)} />
+          <Route path="/lystloc/staff" element={page(<LystlocStaff />)} />
           <Route path="/home" element={page(<Home />)} />
           <Route path="/tickets/:ticketId/assign" element={page(<AssignEngineer />)} />
           <Route path="/zones" element={page(<ZoneList />)} />

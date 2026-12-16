@@ -1,3 +1,4 @@
+import { attendanceBoard, linkLystlocCustomerSite, linkStaff, listLystlocCustomers, lystlocCustomerContactList, lystlocStaff, refreshAttendance, saveAttendance, syncLiveTracking, syncLystlocCustomers } from './lystloc/lystloc.service.js';
 import type { LystlocFetch } from './performance/lystloc-adapter.js';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
@@ -278,6 +279,9 @@ export function apiRoutes(
     [/^\/travel\/claims/, 'Travel Allowance', { GET: 'read', POST: 'write', PUT: 'write' }],
     [/^\/travel\/settings/, 'Travel Allowance', { GET: 'read' }], // PUT: Admin, checked below
     [/^\/live\//, 'Live Location', { GET: 'read' }],
+    [/^\/lystloc\/(attendance|live)/, 'Live Location', { GET: 'read', POST: 'read' }],
+    [/^\/lystloc\/customers/, 'Customer', { GET: 'read' }], // link to site / refresh: checked below
+    [/^\/lystloc\/staff/, 'Engineer', { GET: 'read', PUT: 'write' }],
     [/^\/users/, 'User', { GET: 'read', POST: 'write', PUT: 'write' }],
     [/^\/options/, 'Dropdown Option', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
     [/^\/(roles|role-profiles|permissions)/, 'Role', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
@@ -954,7 +958,7 @@ export function apiRoutes(
       pushKeySet: !!config.maps.locationApiKey,
       erpnextConfigured: !!(config.erpnext.url && config.erpnext.apiKey),
       lastSync: last ? JSON.parse(last.value) : null,
-      lystlocApi: { configured: !!config.lystloc.apiKey, url: config.lystloc.url },
+      lystlocApi: { configured: !!config.lystloc.apiKey, url: config.lystloc.base },
       canEdit: req.access!.isAdmin,
     });
   });
@@ -974,11 +978,49 @@ export function apiRoutes(
     perfReview(req);
     const b = (req.body ?? {}) as { from?: string; to?: string };
     const ok = (d?: string) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined);
-    const result = await syncLystlocCheckins(db, config.lystloc, lystlocFetch, config.timezone, { from: ok(b.from), to: ok(b.to) });
+    const result = await syncLystlocCheckins(db, config.lystloc, lystlocFetch, config.timezone, { from: ok(b.from), to: ok(b.to) }, (list, day) => saveAttendance(db, list, day, config.timezone));
     const value = JSON.stringify({ at: new Date().toISOString(), by: req.user!.id, source: 'lystloc', ...result });
     await db.insert(appSettings).values({ key: 'perf_last_checkin_sync', value }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
     res.json(result);
   });
+  // --- Lystloc: attendance day, live tracking, staff, customers ----------------------------
+  const lyLimit = rateLimit(60, 60 * 60_000);
+  api.get('/lystloc/attendance', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ...(await attendanceBoard(db, typeof req.query.date === 'string' && req.query.date ? req.query.date : todayIn(config.timezone), config.timezone)), configured: !!config.lystloc.apiKey });
+  });
+  api.post('/lystloc/attendance/refresh', lyLimit, async (req, res) => {
+    res.json(await refreshAttendance(db, config.lystloc, lystlocFetch, config.timezone, typeof req.body?.date === 'string' ? req.body.date : undefined));
+  });
+  api.post('/lystloc/live/refresh', lyLimit, async (_req, res) => {
+    res.json(await syncLiveTracking(db, config.lystloc, lystlocFetch));
+  });
+  api.get('/lystloc/staff', async (_req, res) => {
+    res.json(await lystlocStaff(db));
+  });
+  api.put('/lystloc/staff/:empId', async (req, res) => {
+    res.json(await linkStaff(db, String(req.params.empId), req.body));
+  });
+  api.get('/lystloc/customers', async (req, res) => {
+    res.json({
+      ...(await listLystlocCustomers(db, { search: typeof req.query.search === 'string' ? req.query.search : '', linked: typeof req.query.linked === 'string' ? req.query.linked : '', page: Number(req.query.page) || 1 })),
+      configured: !!config.lystloc.apiKey,
+      canRefresh: can(req.access!, 'Customer', 'sync'),
+      canLink: can(req.access!, 'Site', 'write'),
+    });
+  });
+  api.post('/lystloc/customers/refresh', lyLimit, async (req, res) => {
+    if (!can(req.access!, 'Customer', 'sync')) refuse(req.access!, 'Customer', 'sync');
+    res.json(await syncLystlocCustomers(db, config.lystloc, lystlocFetch));
+  });
+  api.get('/lystloc/customers/:id/contacts', async (req, res) => {
+    res.json(await lystlocCustomerContactList(db, config.lystloc, lystlocFetch, id(req, 'id', 'Lystloc customer'), req.query.refresh === '1'));
+  });
+  api.put('/lystloc/customers/:id/site', async (req, res) => {
+    if (!can(req.access!, 'Site', 'write')) refuse(req.access!, 'Site', 'write');
+    res.json(await linkLystlocCustomerSite(db, id(req, 'id', 'Lystloc customer'), req.body));
+  });
+
   api.post('/performance/rematch', async (req, res) => {
     perfReview(req);
     const b = (req.body ?? {}) as { from?: string; to?: string };

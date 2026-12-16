@@ -190,9 +190,17 @@ Filters: period (this/last month, month + year, date range), engineer, category,
    ```
    `type`: check_in / check_out (IN/OUT also accepted). Same `id` again is ignored (no duplicates).
 2. **ERPNext Employee Checkin** (where Lystloc is already synced): read every 15 min; IN/OUT, time (ERPNext local time), latitude/longitude if your HRMS has them. Optional *Device ID contains* filter to leave out biometric punches. Rows without IN/OUT are skipped, never guessed.
-3. **Lystloc API directly** (recommended): set `LYSTLOC_API_KEY` in server `.env` (never in git), choose source *Lystloc API*. Every 15 min HelpDesk Pro calls `POST https://api.lystloc.com/v1.1/checkins/day` with `{api_key, timezone, date}` for yesterday + today (JSON first, then form data — whichever Lystloc accepts). Only **site visits** (`logins[].checkins[]`) are used; the day login/logout is attendance and is ignored. `emp_id` must match the engineer's Lystloc ID or ERPNext Employee ID. *Read from Lystloc now* (up to 7 days) for back-fill.
+3. **Lystloc API directly** (recommended): set `LYSTLOC_API_KEY` in server `.env` (never in git), choose source *Lystloc API*. Every 15 min HelpDesk Pro calls `POST <LYSTLOC_API_BASE>/v1.1/checkins/day` with `{api_key, timezone, date}` for yesterday + today (JSON first, then form data — whichever Lystloc accepts). Only **site visits** (`logins[].checkins[]`) are used; the day login/logout is attendance and is ignored. `emp_id` must match the engineer's Lystloc ID or ERPNext Employee ID. *Read from Lystloc now* (up to 7 days) for back-fill.
 
 Use one source only (Lystloc API **or** ERPNext): both at once would count the same check-in twice. If you stay on ERPNext, set *Device ID contains* = `Site Visit` so the day login is left out.
+
+**Lystloc field attendance** (Live Map → *Attendance & site visits*, permission Live Location → Read). Needs `LYSTLOC_API_KEY`.
+- Each engineer for a day: 🟢 **Present** after the day check-in, 🔴 **Checked out** after check-out, ⚪ **Absent** with neither (an old day left open shows "No check-out").
+- Every **site visit**: check-in time + place → working time → check-out time + place (map link), Lystloc customer, meeting notes, and the HelpDesk visit it matched (with Verified / Flagged and distance). An open visit keeps counting ("Working").
+- Read from `v1.1/checkins/day` every 5 min (today) and on *Refresh from Lystloc* (any past day).
+- **Live tracking:** `v1.0/get/lt_record` every 2 min (setting *Lystloc live position every*, 0 = off) → Live Map position + address and the GPS trail. The dot next to each name is the attendance status.
+- **Lystloc customers** (`v1.1/get/customer_details`, daily + *Refresh*): name, code, address, pin, who added it. Contacts (`v1.1/get/customer_contact_details`) are read when opened. Link a Lystloc customer to a HelpDesk site; optionally copy its pin to a site that has none.
+- **Staff link:** Lystloc staff seen by the API, the engineer each is linked to (Lystloc ID or ERPNext Employee ID), a name suggestion and a Link button.
 
 Check-ins are kept 400 days (setting); visits keep their check status after that. Permission: Role Permissions → **Engineer Performance** (read; write = review; own = the engineer linked to the user). Settings: Admin only.
 
@@ -616,6 +624,10 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | GET | `/api/performance/visits`, `/api/performance/export.csv`, `/api/performance/engineers/:id?month=` | drill-down, CSV, engineer 6-month trends |
 | GET/PUT | `/api/performance/settings` | settings (PUT: Admin) |
 | GET / PUT | `/api/performance/review`, `/api/performance/verifications/:callId/:engineerId`, `/api/performance/events/:id/link` | review queue, set check, link check-in |
+| GET / POST | `/api/lystloc/attendance?date=`, `/api/lystloc/attendance/refresh` | Lystloc day attendance + site visits |
+| POST | `/api/lystloc/live/refresh` | read live positions now |
+| GET / PUT | `/api/lystloc/staff`, `/api/lystloc/staff/:empId` | Lystloc staff ↔ engineer link |
+| GET / POST / PUT | `/api/lystloc/customers`, `/api/lystloc/customers/refresh`, `/api/lystloc/customers/:id/contacts`, `/api/lystloc/customers/:id/site` | Lystloc customers, contacts, link to site |
 | POST | `/api/performance/sync-erpnext`, `/api/performance/sync-lystloc`, `/api/performance/rematch` | read ERPNext / Lystloc check-ins now (`{from, to}`), match again |
 | POST | `/api/integrations/lystloc/events` | Lystloc check-ins pushed in (X-Api-Key) |
 | GET/POST | `/api/tickets/:id/assign?date=` | Assign Engineer screen / send to engineers |

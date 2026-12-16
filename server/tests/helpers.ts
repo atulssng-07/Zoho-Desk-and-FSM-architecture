@@ -21,7 +21,7 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate visit_verifications, lystloc_events, email_templates, communications, ticket_engineer_ratings, record_activity, record_comments, record_assignments, call_reschedules, call_visit_days, travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
+  await pool.query('truncate lystloc_customer_contacts, lystloc_customers, lystloc_employees, lystloc_attendance, visit_verifications, lystloc_events, email_templates, communications, ticket_engineer_ratings, record_activity, record_comments, record_assignments, call_reschedules, call_visit_days, travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
   await pool.query('insert into roles select * from seed.roles; insert into doc_permissions select * from seed.doc_permissions; insert into select_options select * from seed.select_options; delete from app_settings; insert into app_settings select * from seed.app_settings; insert into email_templates (name, subject, body, is_shared) select name, subject, body, is_shared from seed.email_templates order by id;');
   await pool.query("select setval('roles_id_seq', (select max(id) from roles)), setval('doc_permissions_id_seq', (select max(id) from doc_permissions)), setval('select_options_id_seq', (select max(id) from select_options))");
   await pool.query('alter sequence site_code_seq restart with 1');
@@ -114,17 +114,33 @@ export function fakeRouting() {
   return { state, fetch };
 }
 
-/** Fake Lystloc API (POST /v1.1/checkins/day). Accepts only form data with "Asia/kolkata", like a fussy server. */
+/** Fake Lystloc API (all POST). Accepts only form data with "Asia/kolkata", like a fussy server. */
 export function fakeLystloc() {
-  const state = { days: {} as Record<string, unknown[]>, calls: [] as { type: string; body: string }[], key: 'LY-KEY-123' };
-  const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+  const state = {
+    days: {} as Record<string, unknown[]>,
+    live: [] as Record<string, unknown>[],
+    customerPages: [] as Record<string, unknown>[][],
+    contacts: {} as Record<string, Record<string, unknown>[]>,
+    calls: [] as { url: string; type: string; body: string }[],
+    key: 'LY-KEY-123',
+  };
+  const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
     const type = String((init?.headers as Record<string, string>)?.['Content-Type'] ?? '');
     const body = String(init?.body ?? '');
-    state.calls.push({ type, body });
+    state.calls.push({ url: u, type, body });
     const p = type.includes('json') ? (JSON.parse(body) as Record<string, string>) : Object.fromEntries(new URLSearchParams(body));
     if (p.api_key !== state.key) return Response.json({ responseCode: 0, responseMessage: 'Invalid API key' });
     if (type.includes('json') || p.timezone !== 'Asia/kolkata') return Response.json({ responseCode: 0, responseMessage: 'Invalid request' });
-    return Response.json({ responseCode: 1, responseMessage: 'Success', response: state.days[p.date] ?? [] });
+    const ok = (response: unknown, meta?: unknown) => Response.json({ responseCode: 1, responseMessage: 'Success', response, ...(meta ? { meta } : {}) });
+    if (u.endsWith('/v1.1/checkins/day')) return ok(state.days[p.date!] ?? []);
+    if (u.endsWith('/v1.0/get/lt_record')) return ok(state.live);
+    if (u.endsWith('/v1.1/get/customer_details')) {
+      const n = Number(p.page) || 1;
+      return ok(state.customerPages[n - 1] ?? [], { total_pages: state.customerPages.length, total_customers: 0 });
+    }
+    if (u.endsWith('/v1.1/get/customer_contact_details')) return ok(state.contacts[p.customer_id!] ?? [], { total_pages: 1 });
+    return new Response('Not found', { status: 404 });
   }) as typeof fetch;
   return { state, fetch };
 }

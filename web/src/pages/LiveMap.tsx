@@ -1,8 +1,9 @@
 /** Live map for coordinators: where every engineer is, today's job sites, a day's GPS trail. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, NavLink } from 'react-router';
 import { api, ApiError, getZones, todayIST, type LiveBoard, type LiveEngineer, type Trail, type Zone } from '../api';
 import { ago, escapeHtml, MapView, type MapLine, type MapMarker } from '../components/maps';
+import { AttendanceDot } from './lystloc/Lystloc';
 
 const STATE_TEXT: Record<LiveEngineer['state'], string> = { 'on the way': 'On the way', 'at site': 'At site', live: 'Live', recent: 'Seen recently', 'no signal': 'No signal' };
 const STATE_KIND: Record<LiveEngineer['state'], MapMarker['kind']> = { 'on the way': 'moving', 'at site': 'atsite', live: 'live', recent: 'stale', 'no signal': 'stale' };
@@ -17,6 +18,21 @@ export function LiveMap() {
   const [trail, setTrail] = useState<Trail | null>(null);
   const [error, setError] = useState('');
   const [updated, setUpdated] = useState<Date | null>(null);
+  const [lyBusy, setLyBusy] = useState(false);
+  const [lyMsg, setLyMsg] = useState('');
+  const readLystloc = async () => {
+    setLyBusy(true);
+    setLyMsg('');
+    try {
+      const r = await api<{ employees: number; moved: number; unknownEmployeeIds: string[] }>('POST', '/lystloc/live/refresh', {});
+      setLyMsg(`Lystloc: ${r.employees} staff, ${r.moved} new positions${r.unknownEmployeeIds.length ? ` · not linked: ${r.unknownEmployeeIds.join(', ')} (Attendance → Staff link)` : ''}.`);
+      load();
+    } catch (err) {
+      setLyMsg(err instanceof ApiError ? err.message : 'Could not read Lystloc.');
+    } finally {
+      setLyBusy(false);
+    }
+  };
   // Engineer list: a slide panel (open on a big screen, closed on a phone)
   const [panel, setPanel] = useState(() => window.innerWidth > 900);
 
@@ -58,7 +74,7 @@ export function LiveMap() {
         kind: STATE_KIND[e.state],
         label: e.name.split(' ')[0],
         accuracyM: e.id === chosen ? e.accuracyM : null,
-        popup: `<b>${escapeHtml(e.name)}</b><br>${STATE_TEXT[e.state]} · ${e.seenAt ? ago(e.seenAt) : ''}${e.source ? ` (${e.source})` : ''}${e.current ? `<br>${escapeHtml(e.current.callNo)}: ${escapeHtml(e.current.siteName)}` : ''}`,
+        popup: `<b>${escapeHtml(e.name)}</b>${e.attendance ? ` · ${escapeHtml(e.attendance.status)}${e.attendance.firstIn ? ` (in ${hhmm(e.attendance.firstIn)}${e.attendance.lastOut ? `, out ${hhmm(e.attendance.lastOut)}` : ''})` : ''}` : ''}<br>${STATE_TEXT[e.state]} · ${e.seenAt ? ago(e.seenAt) : ''}${e.source ? ` (${e.source})` : ''}${e.address ? `<br>${escapeHtml(e.address)}` : ''}${e.current ? `<br>${escapeHtml(e.current.callNo)}: ${escapeHtml(e.current.siteName)}` : ''}`,
       });
     }
     return m;
@@ -77,6 +93,9 @@ export function LiveMap() {
           </p>
         </div>
         <div className="head-actions">
+          <button type="button" className="btn btn-secondary btn-small" disabled={lyBusy} onClick={() => void readLystloc()} title="Read engineers' latest positions from Lystloc now">
+            {lyBusy ? 'Reading…' : 'Refresh from Lystloc'}
+          </button>
           <select value={zoneId} onChange={(e) => setZoneId(e.target.value)} aria-label="Zone">
             <option value="">All zones</option>
             {zones.map((z) => (
@@ -87,7 +106,14 @@ export function LiveMap() {
           </select>
         </div>
       </div>
+      <nav className="tabs record-tabs" aria-label="Field">
+        <NavLink to="/live">Live Map</NavLink>
+        <NavLink to="/lystloc" end>
+          Attendance & site visits
+        </NavLink>
+      </nav>
       {error && <div className="alert alert-error">{error}</div>}
+      {lyMsg && <div className="alert alert-success">{lyMsg}</div>}
       {board && board.noLocationJobs.length > 0 && (
         <div className="alert alert-warn">Today&apos;s jobs at sites with no location: {board.noLocationJobs.join(', ')}. Ask those customers for the location.</div>
       )}
@@ -104,6 +130,9 @@ export function LiveMap() {
             <span className="lg live">Live (≤ 5 min)</span>
             <span className="lg stale">Older</span>
             <span className="lg site">Job site</span>
+            <span>
+              <AttendanceDot status="Present" /> Present · <AttendanceDot status="Checked out" /> Checked out (Lystloc)
+            </span>
           </div>
         </div>
 
@@ -130,7 +159,9 @@ export function LiveMap() {
             >
               <span className={`dot st-${e.state.replace(/\s/g, '-')}`} />
               <span className="live-main">
-                <strong>{e.name}</strong>
+                <strong>
+                  {e.name} {e.attendance && <AttendanceDot status={e.attendance.status} title={`Lystloc: ${e.attendance.status}${e.attendance.firstIn ? ` · in ${hhmm(e.attendance.firstIn)}` : ''}${e.attendance.lastOut ? ` · out ${hhmm(e.attendance.lastOut)}` : ''}`} />}
+                </strong>
                 <span className="muted small">
                   {STATE_TEXT[e.state]}
                   {e.seenAt ? ` · ${ago(e.seenAt)}` : ''}
@@ -142,6 +173,7 @@ export function LiveMap() {
                     {e.current.straightKmToSite !== null && e.state === 'on the way' ? ` · ${e.current.straightKmToSite} km left (straight)` : ''}
                   </span>
                 )}
+                {e.address && <span className="muted small">📍 {e.address}</span>}
                 {!e.current && e.jobsToday.length > 0 && <span className="muted small">{e.jobsToday.length} job{e.jobsToday.length === 1 ? '' : 's'} today</span>}
               </span>
             </button>

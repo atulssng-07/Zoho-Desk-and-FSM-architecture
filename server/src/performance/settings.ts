@@ -18,6 +18,7 @@ export type PerfSettings = {
   categoryLevel: 'category' | 'subcategory';
   minSample: number;
   defaultPeriod: 'this-month' | 'last-30-days' | 'last-month';
+  livePollMin: number; // Lystloc live tracking: every N minutes (0 = off)
   keepDays: number; // Lystloc events older than this are deleted (the visit's verification stays)
 };
 
@@ -35,6 +36,7 @@ const DEFAULTS: PerfSettings = {
   minSample: 5,
   defaultPeriod: 'this-month',
   keepDays: 400,
+  livePollMin: 2,
 };
 
 const KEY: Record<keyof PerfSettings, string> = {
@@ -51,6 +53,7 @@ const KEY: Record<keyof PerfSettings, string> = {
   minSample: 'perf_min_sample',
   defaultPeriod: 'perf_default_period',
   keepDays: 'perf_keep_days',
+  livePollMin: 'perf_live_poll_min',
 };
 
 export async function getPerfSettings(db: Db): Promise<PerfSettings> {
@@ -76,6 +79,7 @@ export async function getPerfSettings(db: Db): Promise<PerfSettings> {
     minSample: num('minSample', 5, 1, 100),
     defaultPeriod: (['this-month', 'last-30-days', 'last-month'] as const).find((x) => x === get('defaultPeriod')) ?? 'this-month',
     keepDays: num('keepDays', 400, 30, 3650),
+    livePollMin: num('livePollMin', 2, 0, 60),
   };
 }
 
@@ -93,6 +97,7 @@ const schema = z.object({
   minSample: z.number().int(),
   defaultPeriod: z.enum(['this-month', 'last-30-days', 'last-month']),
   keepDays: z.number().int(),
+  livePollMin: z.number().int().optional().default(2),
 });
 
 export async function savePerfSettings(db: Db, raw: unknown) {
@@ -103,6 +108,7 @@ export async function savePerfSettings(db: Db, raw: unknown) {
   if (i.geofenceM < 50 || i.geofenceM > 2000) f.geofenceM = 'Between 50 and 2000 m.';
   if (i.matchWindowH < 0 || i.matchWindowH > 12) f.matchWindowH = 'Between 0 and 12 hours.';
   if (i.minSample < 1 || i.minSample > 100) f.minSample = 'Between 1 and 100 visits.';
+  if (i.livePollMin < 0 || i.livePollMin > 60) f.livePollMin = 'Between 0 (off) and 60 minutes.';
   if (i.keepDays < 30 || i.keepDays > 3650) f.keepDays = 'Between 30 and 3650 days.';
   const statuses = i.assignedStatuses.filter((s) => (CALL_STATUSES as readonly string[]).includes(s) && s !== 'Cancelled');
   if (!statuses.length) f.assignedStatuses = 'Choose at least one status.';
@@ -122,6 +128,7 @@ export async function savePerfSettings(db: Db, raw: unknown) {
     [KEY.minSample]: String(i.minSample),
     [KEY.defaultPeriod]: i.defaultPeriod,
     [KEY.keepDays]: String(i.keepDays),
+    [KEY.livePollMin]: String(i.livePollMin),
   };
   await db.transaction(async (tx) => {
     for (const [key, value] of Object.entries(values)) {
