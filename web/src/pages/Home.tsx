@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, CALL_STATUS_BADGE, todayIST } from '../api';
 import { ago } from '../components/maps';
+import { useCan } from '../App';
+import { PerformanceView } from './performance/Performance';
 
 type Dash = { key: string; label: string };
 type Row = Record<string, unknown>;
@@ -53,7 +55,7 @@ export function Home() {
     next.set('month', m);
     setParams(next);
   };
-  const showsMonth = current && ['home', 'tickets', 'engineers'].includes(current.key);
+  const showsMonth = current && ['home', 'tickets', 'engineers'].includes(current.key) && params.get('sub') !== 'performance';
 
   return (
     <>
@@ -634,6 +636,33 @@ function AmcView() {
 type EngRow = { id: number; name: string; designation: string; zone: string; maxJobs: number; lastSeenAt: string | null; lastSource: string | null; today: number; completed: number; open: number; leftPending: number; km: number; allowance: number; rating: number | null };
 
 function EngineersView({ month }: { month: string }) {
+  const [params, setParams] = useSearchParams();
+  const canPerf = useCan('Engineer Performance', 'read');
+  const sub = canPerf && params.get('sub') === 'performance' ? 'performance' : 'month';
+  const pick = (v: string) => {
+    const next = new URLSearchParams(params);
+    if (v === 'performance') next.set('sub', v);
+    else next.delete('sub');
+    setParams(next, { replace: true });
+  };
+  return (
+    <>
+      {canPerf && (
+        <div className="tabs perf-tabs" role="tablist" aria-label="Engineers dashboard">
+          <button type="button" role="tab" aria-selected={sub === 'month'} className={sub === 'month' ? 'on' : ''} onClick={() => pick('month')}>
+            This month
+          </button>
+          <button type="button" role="tab" aria-selected={sub === 'performance'} className={sub === 'performance' ? 'on' : ''} onClick={() => pick('performance')}>
+            Engineer Performance
+          </button>
+        </div>
+      )}
+      {sub === 'performance' ? <PerformanceView /> : <EngineersMonth month={month} />}
+    </>
+  );
+}
+
+function EngineersMonth({ month }: { month: string }) {
   const { data, error } = useDash<{ month: string; engineers: EngRow[] }>('engineers', month);
   if (!data) return <Loading error={error} />;
   const list = data.engineers;

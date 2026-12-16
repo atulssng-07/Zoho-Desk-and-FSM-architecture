@@ -162,6 +162,38 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Engineer Performance & Lystloc visit checks
+
+**Where:** Home → Engineers dashboard → **Engineer Performance** tab; each engineer → **Performance Analytics** tab (engineers see their own from My Jobs → *My performance*); Setup → **Performance & Lystloc** (settings, Admin).
+
+**Figures** (worked out on the server; medians, never averages; each shows its sample size; under the minimum → *Insufficient data*):
+
+| Figure | How |
+|---|---|
+| Travel time | Reached − On the way (engineer's latest trip on the visit); valid 1 min–12 h |
+| Response time | Reached − first assigned to the visit (kept across reschedules); valid 1 min–30 days |
+| Time on site | Each left-pending day (Reached → Left) + last day (start → Completed). Last day starts at the team's Reached after the last left-pending day, or "Started" when there were none. A session without times → the visit is left out |
+| First-time fix | Completed with no left-pending day, no engineer-asked reschedule, no follow-up visit (made from it, or a later visit on the same ticket). Customer/office reschedules don't count against the engineer |
+| Km | Travel-allowance claims (one per engineer per visit day) — never raw GPS points |
+| Jobs per working day | Completed ÷ working days: Business Hours working days minus holidays up to today (or, by setting, the days the engineer worked a visit). Leave is not known to HelpDesk Pro |
+
+Filters: period (this/last month, month + year, date range), engineer, category, job type, visit status, verification. Cards compare with the previous period of the same length. Table by engineer × category (never mixes categories), sort, search, pages, **Export CSV**, click a row for the visits behind it (with why a visit was left out of a figure). Informational only — no ranking or targets built in.
+
+**Visit check (Lystloc):** each engineer on each visit is **VERIFIED** (check-in within the site's geofence, default 200 m), **FLAGGED** (outside), **UNVERIFIED** (no check-in, no GPS on it, or no site pin) or **NEEDS REVIEW** (several visits that day and the location can't tell which). Matching: engineer (Lystloc ID or ERPNext Employee ID) → that day's visits (planned date, left-pending day, or in progress) → within the slot ± window (3 h) → distance. A check-out follows its check-in. One check-in → at most one visit.
+- A verified check-in can fill a missing **Reached** (shown as "arrival from Lystloc"; stored separately with the reason; the engineer's own times are never changed). Check-ins never count as work started or completed.
+- **Review visits** tab (Engineer Performance → Write): mark Verified / Flagged with a reason, or back to automatic; link unmatched check-ins to a visit or mark "not a visit". Every decision is written on the visit's timeline. An admin's decision is kept when matching runs again.
+
+**Getting check-ins in** (Setup → Performance & Lystloc → source):
+1. **Push** (default): `POST /api/integrations/lystloc/events`, header `X-Api-Key: <LOCATION_API_KEY>`:
+   ```json
+   { "events": [ { "id": "lystloc-event-id", "employeeId": "LY-17", "type": "check_in", "time": "2026-12-16T10:02:00+05:30", "latitude": 30.3165, "longitude": 78.0322, "accuracyM": 12 } ] }
+   ```
+   `type`: check_in / check_out (IN/OUT also accepted). Same `id` again is ignored (no duplicates).
+2. **ERPNext Employee Checkin** (where Lystloc is already synced): read every 15 min; IN/OUT, time (ERPNext local time), latitude/longitude if your HRMS has them. Optional *Device ID contains* filter to leave out biometric punches. Rows without IN/OUT are skipped, never guessed.
+3. **Lystloc's own API:** not connected — needs from Lystloc: base URL + sign-in method, check-in list endpoint with paging, a sample response, rate limits / webhooks. Credentials will go only in server `.env`.
+
+Check-ins are kept 400 days (setting); visits keep their check status after that. Permission: Role Permissions → **Engineer Performance** (read; write = review; own = the engineer linked to the user). Settings: Admin only.
+
 ## Map not loading ("Access blocked" tiles)
 
 OpenStreetMap's free tile servers need the site address (Referer) with every map picture. The app now sends it (`Referrer-Policy: strict-origin-when-cross-origin`). If a map still shows "Access blocked":
@@ -578,6 +610,12 @@ web/src/                 React screens (Vite); web/src/pages/customer/ = the cus
 | POST | `/api/customers/:id/contact-log` | note a WhatsApp or call |
 | GET/POST/PUT/DELETE | `/api/email-templates[/:id]` | email templates |
 | GET/PUT | `/api/my/signature` | my email signature |
+| GET | `/api/performance?from&to&engineerId&categoryId&callType&status&verification` | performance cards + table |
+| GET | `/api/performance/visits`, `/api/performance/export.csv`, `/api/performance/engineers/:id?month=` | drill-down, CSV, engineer 6-month trends |
+| GET/PUT | `/api/performance/settings` | settings (PUT: Admin) |
+| GET / PUT | `/api/performance/review`, `/api/performance/verifications/:callId/:engineerId`, `/api/performance/events/:id/link` | review queue, set check, link check-in |
+| POST | `/api/performance/sync-erpnext`, `/api/performance/rematch` | read ERPNext check-ins now, match again |
+| POST | `/api/integrations/lystloc/events` | Lystloc check-ins pushed in (X-Api-Key) |
 | GET/POST | `/api/tickets/:id/assign?date=` | Assign Engineer screen / send to engineers |
 | GET/POST | `/api/tickets/:id/whatsapp` | numbers + ready messages / note a send on the timeline |
 | GET/POST | `/api/public/feedback/:token` | customer feedback form (no login) |

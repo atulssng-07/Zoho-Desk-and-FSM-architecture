@@ -1,6 +1,7 @@
 /** 1.6 Engineer: add or edit, with the skills child table. */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
+import { EngineerTabs } from './performance/Performance';
 import { LocationEditor } from '../components/LocationEditor';
 import { ZoneSelect } from '../components/ZoneSelect';
 import { api, ApiError, getMeta, getSkills, getZones, type Engineer, type Meta, type Skill, type UserOption, type Zone } from '../api';
@@ -161,6 +162,7 @@ function EngineerFormInner() {
           <h1>{editing ? `Edit ${current?.engineerName ?? 'engineer'}` : 'Add engineer'}</h1>
         </div>
       </div>
+      {editing && engineerId && <EngineerTabs id={engineerId} />}
 
       {error && (
         <div className="alert alert-error" role="alert">

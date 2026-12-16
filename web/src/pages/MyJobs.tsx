@@ -33,6 +33,11 @@ export function MyJobs() {
           <h1>My Jobs</h1>
           <p className="muted">Your open site visits. New jobs and changes also pop up as notifications.</p>
         </div>
+        {user?.engineerId && user.perms['Engineer Performance']?.read && (
+          <Link to={`/engineers/${user.engineerId}/performance`} className="btn btn-secondary btn-small">
+            My performance
+          </Link>
+        )}
       </div>
       {trip?.callId && (
         <Link to={`/calls/${trip.callId}`} className="trip-banner block">
