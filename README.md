@@ -162,6 +162,13 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 
 Coming next in Phase 2/3: notifications to engineers (Telegram/WhatsApp), Map view, saved filters, ERPNext Maintenance Visit and Sales Invoice sync.
 
+## Map not loading ("Access blocked" tiles)
+
+OpenStreetMap's free tile servers need the site address (Referer) with every map picture. The app now sends it (`Referrer-Policy: strict-origin-when-cross-origin`). If a map still shows "Access blocked":
+- Turn off ad/tracker blockers or "privacy" extensions for the site (they strip the Referer), or try another browser.
+- OpenStreetMap's servers are for light use; temporary dev addresses (Codespaces) can be blocked. On the hosted address it usually works.
+- Reliable option: a tile provider with your own key in `.env` — `MAP_TILE_URL=https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=YOUR_KEY` and `MAP_TILE_ATTRIBUTION=&copy; MapTiler &copy; OpenStreetMap contributors` — then restart. (MapTiler's free plan is non-commercial; Flex allows commercial use.)
+
 ## Assign Engineer (step after a ticket is logged)
 
 Log ticket → **Assign engineer** → tell the customer on WhatsApp.

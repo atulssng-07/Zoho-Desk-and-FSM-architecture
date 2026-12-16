@@ -33,11 +33,43 @@ function iconFor(kind: MarkerKind, label = '') {
 
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+type TileConfig = { url: string; attribution: string; maxZoom: number };
+const OSM: TileConfig = {
+  url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+  maxZoom: 19,
+};
+// Tile source comes from the server (.env MAP_TILE_URL), loaded once
+let tileConfig: Promise<TileConfig> | null = null;
+let loaded: TileConfig | null = null;
+const loadTileConfig = () =>
+  (tileConfig ??= fetch('/api/public/map-config', { credentials: 'same-origin' })
+    .then((r) => (r.ok ? (r.json() as Promise<TileConfig>) : OSM))
+    .then((c) => (loaded = c?.url ? c : OSM))
+    .catch(() => (loaded = OSM)));
+void loadTileConfig(); // start early, before the first map opens
+
 function baseLayer() {
-  return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
+  const start = loaded ?? OSM;
+  const layer = L.tileLayer(start.url, {
+    maxZoom: start.maxZoom,
+    attribution: start.attribution,
+    // OpenStreetMap needs the site address (Referer) or it shows "Access blocked"
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    crossOrigin: false,
+  } as L.TileLayerOptions);
+  void loadTileConfig().then((c) => {
+    if (c.url === start.url && c.attribution === start.attribution) return;
+    layer.options.maxZoom = c.maxZoom;
+    const map = (layer as unknown as { _map?: L.Map })._map;
+    if (map?.attributionControl) {
+      map.attributionControl.removeAttribution(start.attribution);
+      map.attributionControl.addAttribution(c.attribution);
+    }
+    layer.options.attribution = c.attribution;
+    layer.setUrl(c.url);
   });
+  return layer;
 }
 
 /**

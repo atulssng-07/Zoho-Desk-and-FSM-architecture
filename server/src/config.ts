@@ -47,6 +47,11 @@ const schema = z.object({
   // Maps: road distance from an OSRM server (free). The public demo server is for light use;
   // for heavy use run your own OSRM or set another OSRM-compatible URL.
   ROUTING_URL: z.string().default('https://router.project-osrm.org'),
+  // Map pictures (tiles). Default: OpenStreetMap's free servers (light use only). For heavy or commercial
+  // use set a provider's URL with your key, e.g. https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=YOUR_KEY
+  MAP_TILE_URL: z.string().default('https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
+  MAP_TILE_ATTRIBUTION: z.string().default('&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'),
+  MAP_TILE_MAX_ZOOM: int(19),
   ROUTING_TIMEOUT_SECONDS: int(8),
   ROAD_FACTOR: z.string().default('1.3'), // straight line × this when the road service is down
   PUBLIC_URL: z.string().default(''), // e.g. https://service.dreamzcraft.com (links sent to customers)
@@ -93,6 +98,7 @@ export type Config = {
   timezone: string;
   erpnext: ErpnextSettings;
   mail: { host: string; port: number; secure: boolean; user: string; pass: string; from: string[]; graph: { tenantId: string; clientId: string; clientSecret: string } | null };
+  tiles: { url: string; attribution: string; maxZoom: number };
   maps: { routingUrl: string; timeoutSeconds: number; roadFactor: number; publicUrl: string; locationApiKey: string; keepDays: number };
 };
 
@@ -132,6 +138,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       graph: e.MS_TENANT_ID.trim() && e.MS_CLIENT_ID.trim() && e.MS_CLIENT_SECRET ? { tenantId: e.MS_TENANT_ID.trim(), clientId: e.MS_CLIENT_ID.trim(), clientSecret: e.MS_CLIENT_SECRET } : null,
       from: [e.MAIL_FROM.trim() || e.SMTP_USER.trim(), ...e.MAIL_FROM_EXTRA.split(',').map((x) => x.trim())].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i),
     },
+    tiles: { url: e.MAP_TILE_URL.trim(), attribution: e.MAP_TILE_ATTRIBUTION, maxZoom: e.MAP_TILE_MAX_ZOOM },
     maps: {
       routingUrl: e.ROUTING_URL.replace(/\/+$/, ''),
       timeoutSeconds: Math.max(2, e.ROUTING_TIMEOUT_SECONDS),

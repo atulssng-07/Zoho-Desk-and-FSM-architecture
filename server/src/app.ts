@@ -33,6 +33,11 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
   const app = express();
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
+  // Map tiles (OpenStreetMap) need the site address in the Referer header, else they show "Access blocked"
+  app.use((_req, res, next) => {
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
 
   // Email bodies (rich text) may be larger than other forms
   const smallJson = express.json({ limit: '100kb' });

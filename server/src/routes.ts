@@ -180,6 +180,11 @@ export function apiRoutes(
   api.post('/public/feedback/:token', rateLimit(10, 60 * 60_000), async (req, res) => {
     res.json(await submitPublicFeedback(db, String(req.params.token), req.body));
   });
+  // Map tile settings (also for the customer pages, so no login)
+  api.get('/public/map-config', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(config.tiles);
+  });
   api.get('/public/track/:token', publicLimit, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(await publicTrack(mapsDeps, String(req.params.token)));
