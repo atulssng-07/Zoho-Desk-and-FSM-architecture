@@ -194,7 +194,7 @@ export function LystlocAttendance() {
                             <AttendanceDot status={p.status} /> {p.status}
                           </span>
                           {p.missedCheckout && <div className="small tone-warn">No check-out</div>}
-                          {p.lystlocStatus && <div className="small muted">Lystloc: {p.lystlocStatus}</div>}
+                          {p.lystlocStatus && <div className="small muted">Lystloc: {({ A: 'A (Absent)', P: 'P (Present)', HD: 'HD (Half day)' } as Record<string, string>)[p.lystlocStatus.toUpperCase()] ?? p.lystlocStatus}</div>}
                         </td>
                         <td>{p.sessions[0] ? <PlaceCell p={p.sessions[0].in} /> : '—'}</td>
                         <td>{last && !last.open ? <PlaceCell p={last.out} /> : p.status === 'Present' ? <span className="muted">working…</span> : '—'}</td>

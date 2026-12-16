@@ -90,7 +90,8 @@ export function buildDay(emp: LystlocRaw, day: string, tz: string, customerNames
   // Present only today; an old day left open is a missed check-out, shown as such
   // Lystloc's own word for the day ("Present", "Absent", "Half Day"…) when no login time could be read
   const lystlocStatus = str(emp.attendance, 60);
-  const saysPresent = /present|half|late|on ?duty|working|logged ?in/i.test(lystlocStatus) && !/absent/i.test(lystlocStatus);
+  // Lystloc may send a word ("Present") or a code: P = present, HD = half day, A = absent
+  const saysPresent = (/present|half|late|on ?duty|working|logged ?in/i.test(lystlocStatus) || /^(p|hd|h|pr)$/i.test(lystlocStatus)) && !/absent/i.test(lystlocStatus);
   const status: 'Present' | 'Checked out' | 'Absent' = !sessions.length ? (saysPresent || visits.length ? (isToday ? 'Present' : 'Checked out') : 'Absent') : open && isToday ? 'Present' : 'Checked out';
   const outs = sessions.map((s) => s.out.at).filter((x): x is string => !!x);
   return {
