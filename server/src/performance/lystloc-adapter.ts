@@ -20,6 +20,7 @@ type Fetch = LystlocFetch;
 type Body = { responseCode?: unknown; responseMessage?: unknown; response?: unknown; meta?: unknown };
 
 export type LystlocRaw = {
+  attendance?: unknown;
   emp_id?: unknown;
   name?: unknown;
   logins?: (Record<string, unknown> & { checkins?: Record<string, unknown>[] })[];
@@ -215,7 +216,6 @@ export async function fetchCustomerContacts(s: LystlocSettings, customerId: stri
   return out;
 }
 
-const TIME_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)/;
 const coord = (v: unknown) => {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
@@ -223,31 +223,79 @@ const coord = (v: unknown) => {
 };
 
 /** Site visits only (logins[].checkins[]), one row per in and per out. */
+/**
+ * A Lystloc time as local day + HH:MM:SS. Documented as "YYYY-MM-DD HH:MM:SS"; also accepts
+ * "DD-MM-YYYY HH:MM", "DD/MM/YYYY", AM/PM, a time alone (= that day) and epoch seconds/ms.
+ */
+export function lyLocal(v: unknown, day: string): { day: string; time: string } | null {
+  if (v === null || v === undefined) return null;
+  const t = String(v).trim();
+  if (!t || t === '0' || /^0000-00-00/.test(t) || /^(null|none|-|na)$/i.test(t)) return null;
+  const hms = (h: string, m: string, sec: string | undefined, ap: string | undefined) => {
+    let hh = Number(h);
+    if (ap) {
+      const pm = /p/i.test(ap);
+      if (hh === 12) hh = pm ? 12 : 0;
+      else if (pm) hh += 12;
+    }
+    if (hh > 23 || Number(m) > 59 || Number(sec ?? 0) > 59) return null;
+    return `${String(hh).padStart(2, '0')}:${m}:${(sec ?? '00').padStart(2, '0')}`;
+  };
+  const T = String.raw`(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*([AaPp][Mm])?`;
+  let m = t.match(new RegExp(String.raw`^(\d{4})-(\d{2})-(\d{2})(?:[ T]${T})?`));
+  if (m) {
+    const time = m[4] ? hms(m[4], m[5]!, m[6], m[7]) : null;
+    return time ? { day: `${m[1]}-${m[2]}-${m[3]}`, time } : null;
+  }
+  m = t.match(new RegExp(String.raw`^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})[ T,]+${T}`));
+  if (m) {
+    const time = hms(m[4]!, m[5]!, m[6], m[7]);
+    return time ? { day: `${m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`, time } : null;
+  }
+  m = t.match(new RegExp(String.raw`^${T}$`));
+  if (m) {
+    const time = hms(m[1]!, m[2]!, m[3], m[4]);
+    return time ? { day, time } : null;
+  }
+  return null;
+}
+
+/** Site visits of one employee: nested in each login (documented example) or at the employee level. */
+export function visitsOf(emp: LystlocRaw): Record<string, unknown>[] {
+  const nested = (emp.logins ?? []).flatMap((l) => (Array.isArray(l.checkins) ? l.checkins : []));
+  const top = Array.isArray((emp as Record<string, unknown>).checkins) ? ((emp as Record<string, unknown>).checkins as Record<string, unknown>[]) : [];
+  const seen = new Set<string>();
+  return [...nested, ...top].filter((c) => {
+    const k = `${String(c.in_time ?? '')}|${String(c.out_time ?? '')}|${String(c.in_latitude ?? '')}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** Site visits only (logins[].checkins[] or checkins[]), one row per in and per out. */
 export function parse(list: LystlocRaw[], day: string): LystlocCheckin[] {
   const out: LystlocCheckin[] = [];
   for (const emp of list) {
     const employeeId = String(emp.emp_id ?? '').trim();
     if (!employeeId) continue;
-    for (const login of emp.logins ?? []) {
-      for (const v of login.checkins ?? []) {
-        for (const side of ['in', 'out'] as const) {
-          const m = String(v[`${side}_time`] ?? '').match(TIME_RE);
-          if (!m) continue; // not checked out yet, or no time
-          const lat = coord(v[`${side}_latitude`]);
-          const lng = coord(v[`${side}_longitude`]);
-          const gps = lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-          const time = m[2]!.length === 5 ? `${m[2]}:00` : m[2]!;
-          out.push({
-            externalId: `site|${employeeId}|${side}|${m[1]} ${time}`.slice(0, 140),
-            employeeId,
-            type: side === 'in' ? 'check_in' : 'check_out',
-            day: m[1] ?? day,
-            time,
-            latitude: gps ? lat : null,
-            longitude: gps ? lng : null,
-            raw: { emp_id: employeeId, name: emp.name ?? '', ...v },
-          });
-        }
+    for (const v of visitsOf(emp)) {
+      for (const side of ['in', 'out'] as const) {
+        const lt = lyLocal(v[`${side}_time`], day);
+        if (!lt) continue; // not checked out yet, or no time
+        const lat = coord(v[`${side}_latitude`]);
+        const lng = coord(v[`${side}_longitude`]);
+        const gps = lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+        out.push({
+          externalId: `site|${employeeId}|${side}|${lt.day} ${lt.time}`.slice(0, 140),
+          employeeId,
+          type: side === 'in' ? 'check_in' : 'check_out',
+          day: lt.day,
+          time: lt.time,
+          latitude: gps ? lat : null,
+          longitude: gps ? lng : null,
+          raw: { emp_id: employeeId, name: emp.name ?? '', ...v },
+        });
       }
     }
   }

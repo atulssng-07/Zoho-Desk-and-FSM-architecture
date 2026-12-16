@@ -987,7 +987,7 @@ export function apiRoutes(
   const lyLimit = rateLimit(60, 60 * 60_000);
   api.get('/lystloc/attendance', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ...(await attendanceBoard(db, typeof req.query.date === 'string' && req.query.date ? req.query.date : todayIn(config.timezone), config.timezone)), configured: !!config.lystloc.apiKey });
+    res.json({ ...(await attendanceBoard(db, typeof req.query.date === 'string' && req.query.date ? req.query.date : todayIn(config.timezone), config.timezone, req.access!.isAdmin)), configured: !!config.lystloc.apiKey });
   });
   api.post('/lystloc/attendance/refresh', lyLimit, async (req, res) => {
     res.json(await refreshAttendance(db, config.lystloc, lystlocFetch, config.timezone, typeof req.body?.date === 'string' ? req.body.date : undefined));

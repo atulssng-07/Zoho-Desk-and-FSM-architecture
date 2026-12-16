@@ -389,4 +389,27 @@ describe('Engineer Performance figures', () => {
     expect(bad).toMatch(/Invalid API key/);
     expect(bad).not.toContain('LY-KEY-123');
   });
+
+  it('Lystloc times in other formats, visits at employee level, Lystloc attendance word', async () => {
+    const { lyLocal } = await import('../src/performance/lystloc-adapter.js');
+    expect(lyLocal('2026-12-16 09:05:07', D)).toEqual({ day: '2026-12-16', time: '09:05:07' });
+    expect(lyLocal('16-12-2026 09:05 PM', D)).toEqual({ day: '2026-12-16', time: '21:05:00' });
+    expect(lyLocal('16/12/2026 12:10 am', D)).toEqual({ day: '2026-12-16', time: '00:10:00' });
+    expect(lyLocal('9:30', '2026-12-01')).toEqual({ day: '2026-12-01', time: '09:30:00' });
+    expect(lyLocal('0000-00-00 00:00:00', D)).toBeNull();
+    expect(lyLocal('', D)).toBeNull();
+    const t = await setup({ LYSTLOC_API_KEY: 'LY-KEY-123' });
+    const { coord, rahul, amit } = t;
+    t.lystloc.state.days[D] = [
+      { emp_id: 'LY-R', name: 'Rahul', attendance: 'Present', logins: [{ in_time: `16-12-2026 09:00 AM`.replace('16-12-2026', D.split('-').reverse().join('-')) }], checkins: [{ in_time: `${D} 10:00:00`, out_time: `${D} 10:45:00`, in_latitude: '30.3', in_longitude: '78.0' }] },
+      { emp_id: 'LY-A', name: 'Amit', attendance: 'Present', logins: [] },
+    ];
+    await coord.post('/api/lystloc/attendance/refresh', { date: D }).expect(200);
+    const b = (await coord.get(`/api/lystloc/attendance?date=${D}`).expect(200)).body;
+    const r = b.people.find((p: { engineerId: number }) => p.engineerId === rahul.id);
+    expect(r).toMatchObject({ visitMin: 45, lystlocStatus: 'Present' });
+    expect(r.sessions).toHaveLength(1);
+    expect(r.raw).toMatchObject({ emp_id: 'LY-R' }); // Admin sees what Lystloc sent
+    expect(b.people.find((p: { engineerId: number }) => p.engineerId === amit.id).status).toBe('Checked out'); // past day, Lystloc says Present
+  });
 });

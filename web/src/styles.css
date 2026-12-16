@@ -880,3 +880,4 @@ tr.selected td { background: #eaf2fc; }
 .ly-site-hits { display: grid; gap: 4px; max-height: 240px; overflow: auto; margin-bottom: 10px; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1c2433; color: #fff; padding: 10px 16px; border-radius: 8px; z-index: 2000; font-size: 14px; }
 .att-pill.att-done { background: #e7f0fd; color: #1d5fbf; }
+.ly-raw pre { max-height: 320px; overflow: auto; background: #f1f3f5; padding: 8px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }

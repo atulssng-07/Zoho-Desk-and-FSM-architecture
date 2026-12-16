@@ -22,6 +22,8 @@ type Person = {
   visitMin: number;
   sessions: Session[];
   visits: Visit[];
+  lystlocStatus: string;
+  raw?: unknown;
 };
 type Board = { day: string; isToday: boolean; lastSync: string | null; configured: boolean; counts: { present: number; checkedOut: number; absent: number; visits: number; visitMin: number }; people: Person[] };
 
@@ -178,7 +180,7 @@ export function LystlocAttendance() {
                   const last = p.sessions.at(-1);
                   return (
                     <Fragment key={k}>
-                      <tr className={p.visits.length || p.sessions.length ? 'clickable' : ''} onClick={() => (p.visits.length || p.sessions.length) && toggle(k)}>
+                      <tr className={p.visits.length || p.sessions.length || p.raw ? 'clickable' : ''} onClick={() => (p.visits.length || p.sessions.length || p.raw) && toggle(k)}>
                         <td>
                           {p.visits.length > 0 && <span className="caret">{isOpen ? '▾' : '▸'} </span>}
                           <strong>{p.engineerName}</strong>
@@ -192,6 +194,7 @@ export function LystlocAttendance() {
                             <AttendanceDot status={p.status} /> {p.status}
                           </span>
                           {p.missedCheckout && <div className="small tone-warn">No check-out</div>}
+                          {p.lystlocStatus && <div className="small muted">Lystloc: {p.lystlocStatus}</div>}
                         </td>
                         <td>{p.sessions[0] ? <PlaceCell p={p.sessions[0].in} /> : '—'}</td>
                         <td>{last && !last.open ? <PlaceCell p={last.out} /> : p.status === 'Present' ? <span className="muted">working…</span> : '—'}</td>
@@ -232,6 +235,12 @@ export function LystlocAttendance() {
                                   </li>
                                 ))}
                               </ol>
+                            )}
+                            {p.raw !== undefined && p.raw !== null && (
+                              <details className="small ly-raw">
+                                <summary>What Lystloc sent (Admin)</summary>
+                                <pre>{JSON.stringify(p.raw, null, 2)}</pre>
+                              </details>
                             )}
                           </td>
                         </tr>

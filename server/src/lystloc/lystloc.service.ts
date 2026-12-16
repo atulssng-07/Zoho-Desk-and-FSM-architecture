@@ -14,10 +14,9 @@ import { engineerLocations, engineers, lystlocAttendance, lystlocCustomerContact
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { savePoints } from '../maps/tracking.service.js';
 import { dayIn, engineerMap, syncLystlocCheckins, zoned } from '../performance/checkins.service.js';
-import { fetchCustomerContacts, fetchCustomers, fetchLiveTracking, fetchLystlocDayRaw, LystlocError, type LystlocFetch, type LystlocRaw, type LystlocSettings } from '../performance/lystloc-adapter.js';
+import { fetchCustomerContacts, fetchCustomers, fetchLiveTracking, fetchLystlocDayRaw, lyLocal, LystlocError, visitsOf, type LystlocFetch, type LystlocRaw, type LystlocSettings } from '../performance/lystloc-adapter.js';
 import { getPerfSettings } from '../performance/settings.js';
 
-const TIME_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)/;
 const coord = (v: unknown) => {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
@@ -37,12 +36,12 @@ export type Place = { at: string | null; lat: number | null; lng: number | null;
 export type Session = { in: Place; out: Place; minutes: number; open: boolean };
 export type Visit = Session & { externalId: string; customerId: string; customerName: string; notes: { field: string; value: string }[] };
 
-function place(tz: string, o: Record<string, unknown>, side: 'in' | 'out'): Place {
-  const m = str(o[`${side}_time`], 40).match(TIME_RE);
+function place(tz: string, day: string, o: Record<string, unknown>, side: 'in' | 'out'): Place {
+  const lt = lyLocal(o[`${side}_time`], day);
   const lat = coord(o[`${side}_latitude`]);
   const lng = coord(o[`${side}_longitude`]);
   const gps = lat !== null && lng !== null && Math.abs(lat) <= 90;
-  return { at: m ? zoned(tz, m[1]!, m[2]!).toISOString() : null, lat: gps ? lat : null, lng: gps ? lng : null, address: str(o[`${side}_location`] ?? o[`${side}_address`]) };
+  return { at: lt ? zoned(tz, lt.day, lt.time).toISOString() : null, lat: gps ? lat : null, lng: gps ? lng : null, address: str(o[`${side}_location`] ?? o[`${side}_location_area`] ?? o[`${side}_address`]) };
 }
 
 /** Minutes between in and out; an open one runs until now (today) and is never negative. */
@@ -68,29 +67,31 @@ export function buildDay(emp: LystlocRaw, day: string, tz: string, customerNames
   const sessions: Session[] = [];
   const visits: Visit[] = [];
   for (const login of emp.logins ?? []) {
-    const s = { in: place(tz, login, 'in'), out: place(tz, login, 'out') };
+    const s = { in: place(tz, day, login, 'in'), out: place(tz, day, login, 'out') };
     if (s.in.at) sessions.push({ ...s, ...span(s, now, isToday) });
-    for (const c of login.checkins ?? []) {
-      const v = { in: place(tz, c, 'in'), out: place(tz, c, 'out') };
-      if (!v.in.at) continue;
-      const inTime = str(c.in_time, 40).match(TIME_RE);
-      const time = inTime ? (inTime[2]!.length === 5 ? `${inTime[2]}:00` : inTime[2]!) : '';
-      const customerId = c.customer_id === null || c.customer_id === undefined || c.customer_id === 0 || c.customer_id === '0' ? '' : str(c.customer_id, 60);
-      visits.push({
-        ...v,
-        ...span(v, now, isToday),
-        externalId: `site|${empId}|in|${inTime ? `${inTime[1]} ${time}` : ''}`.slice(0, 140),
-        customerId,
-        customerName: customerId ? (customerNames.get(customerId) ?? '') : '',
-        notes: [...notesOf(c.in_meeting_notes), ...notesOf(c.out_meeting_notes)],
-      });
-    }
+  }
+  for (const c of visitsOf(emp)) {
+    const v = { in: place(tz, day, c, 'in'), out: place(tz, day, c, 'out') };
+    if (!v.in.at) continue;
+    const lt = lyLocal(c.in_time, day)!;
+    const customerId = c.customer_id === null || c.customer_id === undefined || c.customer_id === 0 || c.customer_id === '0' ? '' : str(c.customer_id, 60);
+    visits.push({
+      ...v,
+      ...span(v, now, isToday),
+      externalId: `site|${empId}|in|${lt.day} ${lt.time}`.slice(0, 140),
+      customerId,
+      customerName: customerId ? (customerNames.get(customerId) ?? '') : '',
+      notes: [...notesOf(c.in_meeting_notes), ...notesOf(c.out_meeting_notes)],
+    });
   }
   sessions.sort((a, b) => Date.parse(a.in.at!) - Date.parse(b.in.at!));
   visits.sort((a, b) => Date.parse(a.in.at!) - Date.parse(b.in.at!));
   const open = sessions.some((s) => s.open);
   // Present only today; an old day left open is a missed check-out, shown as such
-  const status: 'Present' | 'Checked out' | 'Absent' = !sessions.length ? 'Absent' : open && isToday ? 'Present' : 'Checked out';
+  // Lystloc's own word for the day ("Present", "Absent", "Half Day"…) when no login time could be read
+  const lystlocStatus = str(emp.attendance, 60);
+  const saysPresent = /present|half|late|on ?duty|working|logged ?in/i.test(lystlocStatus) && !/absent/i.test(lystlocStatus);
+  const status: 'Present' | 'Checked out' | 'Absent' = !sessions.length ? (saysPresent || visits.length ? (isToday ? 'Present' : 'Checked out') : 'Absent') : open && isToday ? 'Present' : 'Checked out';
   const outs = sessions.map((s) => s.out.at).filter((x): x is string => !!x);
   return {
     empId,
@@ -104,6 +105,8 @@ export function buildDay(emp: LystlocRaw, day: string, tz: string, customerNames
     visitMin: visits.reduce((n, v) => n + v.minutes, 0),
     sessions,
     visits,
+    lystlocStatus,
+    raw: emp as unknown as Record<string, unknown>,
   };
 }
 
@@ -145,7 +148,7 @@ export async function refreshAttendance(db: Db, ls: LystlocSettings, fetchFn: Ly
 }
 
 /** Attendance board for a day: every active engineer (Absent if nothing came) + unlinked Lystloc staff. */
-export async function attendanceBoard(db: Db, day: string, tz: string) {
+export async function attendanceBoard(db: Db, day: string, tz: string, showRaw = false) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw invalid({ date: 'Choose a date.' });
   const rows = await db.select().from(lystlocAttendance).where(eq(lystlocAttendance.day, day));
   const engs = await db
@@ -184,13 +187,15 @@ export async function attendanceBoard(db: Db, day: string, tz: string) {
       visitMin: visits.reduce((n, v) => n + v.minutes, 0),
       sessions,
       visits,
+      lystlocStatus: r.lystlocStatus,
+      raw: showRaw ? r.raw : undefined,
       syncedAt: r.syncedAt,
     };
   };
   const byEng = new Map(rows.filter((r) => r.engineerId).map((r) => [r.engineerId!, r]));
   const list = engs.map((e) => {
     const r = byEng.get(e.id);
-    return { engineerId: e.id, engineerName: e.name, mobile: e.mobile, linked: !!(e.lystloc || e.erp), ...(r ? shape(r) : { empId: e.lystloc || '', empName: '', status: 'Absent' as const, firstIn: null, lastOut: null, missedCheckout: false, workedMin: 0, visitMin: 0, sessions: [], visits: [], syncedAt: null }) };
+    return { engineerId: e.id, engineerName: e.name, mobile: e.mobile, linked: !!(e.lystloc || e.erp), ...(r ? shape(r) : { empId: e.lystloc || '', empName: '', status: 'Absent' as const, firstIn: null, lastOut: null, missedCheckout: false, workedMin: 0, visitMin: 0, sessions: [], visits: [], lystlocStatus: '', raw: undefined, syncedAt: null }) };
   });
   const unlinked = rows.filter((r) => !r.engineerId).map((r) => ({ engineerId: null, engineerName: r.empName || r.empId, mobile: '', linked: false, ...shape(r) }));
   const all = [...list, ...unlinked];

@@ -1338,6 +1338,8 @@ export const lystlocAttendance = pgTable(
     visitMin: integer('visit_min').notNull().default(0),
     sessions: jsonb('sessions').notNull().default([]),
     visits: jsonb('visits').notNull().default([]),
+    lystlocStatus: varchar('lystloc_status', { length: 60 }).notNull().default(''), // Lystloc's own "attendance" text
+    raw: jsonb('raw'), // what Lystloc sent for this employee and day (to check problems)
     syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
