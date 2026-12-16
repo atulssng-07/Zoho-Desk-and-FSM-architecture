@@ -374,11 +374,25 @@ export function TicketForm() {
                   .filter((s) => s.status === 'Active' || String(s.id) === String(current?.siteId))
                   .map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.siteName} ({s.city})
+                      {s.siteName} ({s.city}){s.hasLocation ? ' · 📍' : ' · no location'}
                     </option>
                   ))}
               </select>
               {err('siteId')}
+              {(() => {
+                const s = customer?.sites.find((x) => String(x.id) === form.siteId);
+                if (!s) return null;
+                return (
+                  <p className="hint small">
+                    {s.address ? `${s.address}, ` : ''}
+                    {s.city}
+                    {s.addressType ? ` · ${s.addressType}` : ''}
+                    {s.erpnextAddressId ? ' · from ERPNext' : ''}
+                    <br />
+                    {s.hasLocation ? <span className="tone-good">📍 GPS set · visits checked within {s.geofenceM ?? 200} m</span> : <span className="tone-warn">No GPS location — Lystloc can&apos;t verify the visit. Add it on the site page.</span>}
+                  </p>
+                );
+              })()}
             </div>
             <div className="field">
               <label htmlFor="contactId">

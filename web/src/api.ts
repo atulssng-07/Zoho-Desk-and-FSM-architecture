@@ -93,6 +93,10 @@ export type SiteRow = {
   state?: string;
   hasLocation?: boolean;
   locationSource?: string;
+  address?: string;
+  geofenceM?: number;
+  erpnextAddressId?: string | null;
+  addressType?: string;
 };
 
 export type Site = {
@@ -114,6 +118,7 @@ export type Site = {
   contactId: number | null;
   accessNotes: string;
   status: SiteStatus;
+  erpnextAddressId?: string | null;
 };
 
 export type SiteList = { items: SiteRow[]; page: number; pageSize: number; total: number; pages: number };
@@ -488,7 +493,17 @@ export const STATUS_BADGE: Record<string, string> = {
 
 // ---- Phase 2: Call Planner ----------------------------------------------------
 
-export type CallEngineer = { id: number; name: string; isLead: boolean; onTheWayAt?: string | null; reachedAt?: string | null; reachedDistanceM?: number | null; isMe?: boolean };
+export type CallEngineer = {
+  id: number;
+  name: string;
+  isLead: boolean;
+  onTheWayAt?: string | null;
+  reachedAt?: string | null;
+  reachedDistanceM?: number | null;
+  isMe?: boolean;
+  lystlocId?: string;
+  verification?: { status: 'VERIFIED' | 'FLAGGED' | 'UNVERIFIED' | 'NEEDS_REVIEW'; distanceM: number | null; geofenceM: number | null; reviewed: boolean } | null;
+};
 export type CallRow = {
   id: number;
   callNo: string;
@@ -593,6 +608,7 @@ export type CallDetail = {
 export type Suggestion = {
   id: number; name: string; status: string; zone: string; designation: string; maxJobsPerDay: number; canLead: boolean;
   skillLevel: number; sameZone: boolean; jobs: number; full: boolean; available: boolean; slots: { callNo: string; start: string | null; end: string | null }[];
+  lystlocId?: string; erpnextEmployeeId?: string;
 };
 export type Rate = { id: number; lineType: string; name: string; unit: string; rate: number; isActive: boolean };
 

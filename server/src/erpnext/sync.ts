@@ -2,17 +2,17 @@
  * ERPNext -> HelpDesk Pro sync for Customer (1.1) and Contact (1.2).
  * Each run writes one sync_logs row, success or failure.
  */
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { ErpnextSettings } from '../config.js';
 import { writeContact } from '../customers/contacts.service.js';
 import type { Db } from '../db/client.js';
-import { contacts, customers, syncLogs, type SyncLog } from '../db/schema.js';
+import { contacts, customers, selectOptions, sites, syncLogs, zones, type SyncLog } from '../db/schema.js';
 import { isValidMobile } from '../lib/phone.js';
-import { ErpnextClient, type FetchFn } from './client.js';
+import { ErpnextClient, ErpnextError, type FetchFn } from './client.js';
 import { withSyncLog, type Counts, type RunMeta } from './sync-log.js';
 
 type Row = Record<string, unknown>;
-type Entity = 'customers' | 'contacts';
+type Entity = 'customers' | 'contacts' | 'sites';
 
 const CUSTOMER_FIELDS = ['name', 'customer_name', 'customer_group', 'gstin', 'primary_address', 'disabled', 'modified'];
 const CONTACT_FIELDS = [
@@ -219,7 +219,7 @@ export function syncContacts(db: Db, client: ErpnextClient, settings: ErpnextSet
 
 export type SyncResult = { configured: boolean; logs: SyncLog[]; ok: boolean };
 
-/** Customers first, then contacts (unless contact sync is off). */
+/** Customers first, then contacts and sites (each can be switched off). */
 export async function runErpnextSync(
   db: Db,
   settings: ErpnextSettings,
@@ -235,5 +235,120 @@ export async function runErpnextSync(
   if (options.only === 'contacts' || (!options.only && settings.syncContacts)) {
     logs.push(await syncContacts(db, client, settings, options.full, options));
   }
+  if (options.only === 'sites' || (!options.only && settings.syncSites)) {
+    logs.push(await syncSites(db, client, settings, options.full, options));
+  }
   return { configured: true, logs, ok: logs.every((l) => l.status === 'success') };
+}
+
+// ---- ERPNext Address -> sites ----------------------------------------------------------------
+
+const ADDRESS_FIELDS = [
+  'name', 'address_title', 'address_type', 'address_line1', 'address_line2', 'city', 'state', 'pincode',
+  'disabled', 'modified', '`tabDynamic Link`.link_name',
+];
+// Many ERPNext setups add GPS fields to Address: read them when present
+const ADDRESS_GPS = ['latitude', 'longitude'];
+
+/** Zone for a site: one whose places include the city (same state first), else the state's only zone. */
+async function zoneFor(db: Db, state: string, city: string) {
+  const list = await db.select({ id: zones.id, state: zones.state, locations: zones.locations }).from(zones).where(and(isNull(zones.deletedAt), eq(zones.isActive, true)));
+  const c = city.trim().toLowerCase();
+  const st = state.trim().toLowerCase();
+  const has = (z: (typeof list)[number]) => !!c && z.locations.some((l) => l.trim().toLowerCase() === c);
+  const byCity = list.find((z) => has(z) && z.state.toLowerCase() === st) ?? list.find((z) => has(z) && !z.state);
+  if (byCity) return byCity.id;
+  const ofState = list.filter((z) => st && z.state.toLowerCase() === st);
+  return ofState.length === 1 ? ofState[0]!.id : null;
+}
+
+/**
+ * ERPNext Address (linked to a Customer) -> sites. One site per customer + address.
+ *  - Address fields (address, city, state, PIN, active) follow ERPNext.
+ *  - Location pin, geo-fence, contact, zone and access notes stay as set in HelpDesk Pro;
+ *    an ERPNext latitude/longitude fills a site only when it has none. Nothing is written to ERPNext.
+ *  - A site with the same name added here earlier is linked, not duplicated.
+ */
+export function syncSites(db: Db, client: ErpnextClient, settings: ErpnextSettings, full = false, meta: RunMeta = {}) {
+  return runEntity(db, settings, 'sites', full, meta, async (since, counts) => {
+    const filters = [['Dynamic Link', 'link_doctype', '=', 'Customer'], ...modifiedFilter('Address', since, settings.timezone)];
+    const states = await db.select({ value: selectOptions.value }).from(selectOptions).where(eq(selectOptions.listKey, 'states'));
+    const stateOf = (v: string) => states.find((x) => x.value.toLowerCase() === v.toLowerCase())?.value ?? v;
+    let gps = true;
+    const rows: Row[] = [];
+    try {
+      for await (const row of client.list('Address', [...ADDRESS_FIELDS, ...ADDRESS_GPS], filters, '`tabAddress`.modified asc')) rows.push(row);
+    } catch (err) {
+      if (!(err instanceof ErpnextError) || !/latitude|longitude|field not permitted|unknown column/i.test(err.message)) throw err;
+      gps = false;
+      rows.length = 0;
+      for await (const row of client.list('Address', ADDRESS_FIELDS, filters, '`tabAddress`.modified asc')) rows.push(row);
+    }
+    if (!gps) note(counts, 'ERPNext Address has no latitude/longitude fields: site locations stay as set in HelpDesk Pro.');
+    for (const row of rows) {
+      const erpnextId = str(row.name).slice(0, 255);
+      const customerErp = str(row.link_name);
+      if (!erpnextId || !customerErp) {
+        counts.skipped++;
+        continue;
+      }
+      const [customer] = await db.select({ id: customers.id, name: customers.customerName }).from(customers).where(and(eq(customers.erpnextId, customerErp), isNull(customers.deletedAt))).limit(1);
+      if (!customer) {
+        counts.skipped++;
+        note(counts, `Address ${erpnextId}: customer ${customerErp} not found in HelpDesk Pro.`);
+        continue;
+      }
+      const address = [str(row.address_line1), str(row.address_line2)].filter(Boolean).join(', ');
+      const city = str(row.city).slice(0, 80);
+      const state = stateOf(str(row.state)).slice(0, 60);
+      const pincode = str(row.pincode).replace(/\s+/g, '');
+      const type = str(row.address_type).slice(0, 40);
+      const title = str(row.address_title);
+      // Address title is often just the customer name: then name the site by type + city
+      const siteName = (title && title.toLowerCase() !== customer.name.toLowerCase() ? title : [type || 'Address', city].filter(Boolean).join(' – ')).slice(0, 140);
+      const lat = Number(row.latitude);
+      const lng = Number(row.longitude);
+      const pin = gps && Number.isFinite(lat) && Number.isFinite(lng) && lat >= 6 && lat <= 38 && lng >= 68 && lng <= 98 ? { latitude: lat, longitude: lng } : null;
+
+      const [existing] = await db.select().from(sites).where(and(eq(sites.customerId, customer.id), eq(sites.erpnextAddressId, erpnextId))).limit(1);
+      if (!/^[1-9][0-9]{5}$/.test(pincode)) {
+        counts.skipped++;
+        note(counts, `Address ${erpnextId} (${customer.name}): PIN code "${pincode}" is not 6 digits — fix it in ERPNext.`);
+        continue;
+      }
+      if (!address) {
+        counts.skipped++;
+        note(counts, `Address ${erpnextId} (${customer.name}): no address line.`);
+        continue;
+      }
+      const common = { address, city, state, pincode, addressType: type, status: row.disabled ? ('Inactive' as const) : ('Active' as const), lastSyncedAt: new Date(), updatedAt: new Date() };
+      const pinSet = (hasPin: boolean) => (pin && !hasPin ? { ...pin, locationSource: 'ERPNext', locationSetAt: new Date(), locationAccuracyM: null } : {});
+      if (existing) {
+        await db.update(sites).set({ ...common, deletedAt: null, ...pinSet(existing.latitude !== null) }).where(eq(sites.id, existing.id));
+        counts.updated++;
+        continue;
+      }
+      // Same name added by hand earlier: link it instead of making a second site
+      const [same] = await db
+        .select()
+        .from(sites)
+        .where(and(eq(sites.customerId, customer.id), isNull(sites.deletedAt), sql`lower(${sites.siteName}) = lower(${siteName})`))
+        .limit(1);
+      if (same && !same.erpnextAddressId) {
+        await db.update(sites).set({ ...common, erpnextAddressId: erpnextId, ...pinSet(same.latitude !== null) }).where(eq(sites.id, same.id));
+        counts.updated++;
+        note(counts, `Address ${erpnextId}: linked to existing site "${same.siteName}" (${customer.name}).`);
+        continue;
+      }
+      const zoneId = await zoneFor(db, state, city);
+      if (!zoneId) {
+        counts.skipped++;
+        note(counts, `Address ${erpnextId} (${customer.name}, ${city || 'no city'}, ${state || 'no state'}): no zone covers this city — add the city to a zone (Setup → Zones) and sync again.`);
+        continue;
+      }
+      const name = same ? `${siteName} (${erpnextId})`.slice(0, 140) : siteName;
+      await db.insert(sites).values({ ...common, siteName: name, customerId: customer.id, zoneId, erpnextAddressId: erpnextId, ...(pin ? { ...pin, locationSource: 'ERPNext', locationSetAt: new Date() } : {}) });
+      counts.created++;
+    }
+  });
 }

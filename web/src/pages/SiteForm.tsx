@@ -43,6 +43,7 @@ function SiteFormInner() {
   const [newZone, setNewZone] = useState('');
   const [zoneError, setZoneError] = useState('');
   const [siteCode, setSiteCode] = useState('');
+  const [erpAddress, setErpAddress] = useState<string | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
@@ -65,6 +66,7 @@ function SiteFormInner() {
         setZones(zs);
         if (site) {
           setSiteCode(site.siteCode);
+          setErpAddress(site.erpnextAddressId ?? null);
           setLocInfo({ source: site.locationSource, setAt: site.locationSetAt, accuracyM: site.locationAccuracyM, has: site.latitude !== null });
           setCurrentZoneId(site.zoneId);
           setForm({
@@ -164,6 +166,11 @@ function SiteFormInner() {
   return (
     <>
       <h2 className="section-title">{editing ? `Edit site ${siteCode}` : 'Add site'}</h2>
+      {erpAddress && (
+        <p className="hint small">
+          From ERPNext Address <b>{erpAddress}</b>: address, city, state, PIN and Active/Inactive are updated from ERPNext on every sync — change them in ERPNext. Location, geo-fence, zone, contact and access notes are kept as set here.
+        </p>
+      )}
 
       {error && (
         <div className="alert alert-error" role="alert" style={{ marginTop: 16 }}>

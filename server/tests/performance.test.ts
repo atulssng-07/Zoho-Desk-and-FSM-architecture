@@ -182,6 +182,9 @@ describe('Lystloc check-ins → visit verification', () => {
     expect(t.lystloc.state.calls[0]!.type).toMatch(/json/); // tried JSON first
     const x = (await admin.get(`/api/performance/visits?from=${D}&to=${D}`).expect(200)).body.items.find((i: { callId: number }) => i.callId === v.id);
     expect(x).toMatchObject({ verification: 'VERIFIED', distanceM: 25 });
+    // The visit page shows it per engineer, with the Lystloc ID
+    const cd = (await admin.get(`/api/calls/${v.id}`).expect(200)).body;
+    expect(cd.engineers.find((e: { id: number }) => e.id === rahul.id)).toMatchObject({ lystlocId: 'LY-R', verification: { status: 'VERIFIED', distanceM: 25, reviewed: false } });
     expect((await admin.post('/api/performance/sync-lystloc', { from: D, to: D }).expect(200)).body).toMatchObject({ added: 0, duplicates: 4 });
     // Wrong key: clear message, key not echoed
     t.lystloc.state.key = 'OTHER';

@@ -13,7 +13,7 @@ export async function runSync(deps: Deps, raw: unknown, meta: RunMeta) {
   const body = (raw ?? {}) as { entity?: unknown; full?: unknown };
   const entity = String(body.entity ?? '');
   if (!(SYNC_ENTITIES as readonly string[]).includes(entity)) {
-    throw new HttpError(422, 'Choose what to sync.', { entity: 'Choose Customers, Contacts or Holidays.' });
+    throw new HttpError(422, 'Choose what to sync.', { entity: 'Choose Customers, Contacts, Sites or Holidays.' });
   }
   return runOne(deps, entity as SyncEntity, body.full === true, meta);
 }

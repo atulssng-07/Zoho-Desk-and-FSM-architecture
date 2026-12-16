@@ -184,10 +184,15 @@ export const sites = pgTable(
     }),
     accessNotes: text('access_notes').notNull().default(''),
     status: varchar('status', { length: 20 }).$type<SiteStatus>().notNull().default('Active'),
+    // ERPNext Address this site comes from (blank = added in HelpDesk Pro). Address fields follow ERPNext; location stays ours.
+    erpnextAddressId: varchar('erpnext_address_id', { length: 255 }),
+    addressType: varchar('address_type', { length: 40 }).notNull().default(''),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
     ...audit,
   },
   (t) => [
     index('sites_customer_idx').on(t.customerId),
+    uniqueIndex('sites_erpnext_address_per_customer').on(t.customerId, t.erpnextAddressId).where(sql`${t.erpnextAddressId} is not null`),
     index('sites_zone_idx').on(t.zoneId),
     index('sites_name_idx').on(t.siteName),
     // One customer cannot have two sites with the same name (any letter case)

@@ -33,7 +33,7 @@ const contactRow = (o: Record<string, unknown> = {}) => ({
 function setup(env: Record<string, string> = {}) {
   const erp = fakeErpnext();
   const settings = testConfig(env).erpnext;
-  const sync = (options: { full?: boolean; only?: 'customers' | 'contacts' } = {}) =>
+  const sync = (options: { full?: boolean; only?: 'customers' | 'contacts' | 'sites' } = {}) =>
     runErpnextSync(db, settings, options, erp.fetch, noWait);
   const filtersOf = (call: { url: URL }) => JSON.parse(call.url.searchParams.get('filters') ?? 'null');
   return { erp, settings, sync, filtersOf };
@@ -255,7 +255,7 @@ describe('Sync now button (API)', () => {
 
     const res = await api.post('/api/sync/erpnext').expect(200);
     expect(res.body.ok).toBe(true);
-    expect(res.body.logs.map((l: { entity: string }) => l.entity)).toEqual(['customers', 'contacts']);
+    expect(res.body.logs.map((l: { entity: string }) => l.entity)).toEqual(['customers', 'contacts', 'sites']);
 
     const latest = await api.get('/api/sync/erpnext/latest').expect(200);
     expect(latest.body.customers.status).toBe('success');
@@ -274,5 +274,77 @@ describe('address cleaning', () => {
     expect(cleanAddress('Main Campus<br>Roorkee<br />\nUttarakhand<br>')).toBe('Main Campus\nRoorkee\nUttarakhand');
     expect(cleanAddress('A &amp; B<br>')).toBe('A & B');
     expect(cleanAddress(null)).toBe('');
+  });
+});
+
+describe('site sync (ERPNext Address -> sites)', () => {
+  const addr = (o: Record<string, unknown> = {}) => ({
+    name: 'IIT Roorkee-Shipping',
+    address_title: 'IIT Roorkee',
+    address_type: 'Shipping',
+    address_line1: 'Main Building',
+    address_line2: 'Near Gate 2',
+    city: 'Dehradun',
+    state: 'uttarakhand',
+    pincode: '248001',
+    disabled: 0,
+    modified: '2026-12-01 10:00:00',
+    link_name: 'CUST-0001',
+    ...o,
+  });
+  it('creates one site per customer + address, keeps HelpDesk location, never duplicates', async () => {
+    const { erp, sync } = setup();
+    const { zones, sites } = await import('../src/db/schema.js');
+    await db.update(zones).set({ state: 'Uttarakhand', locations: ['Dehradun'] }).where(eq(zones.name, 'Dehradun'));
+    erp.state.customers = [customerRow()];
+    erp.state.addresses = [
+      addr({ latitude: 30.3165, longitude: 78.0322 }),
+      addr({ name: 'IIT Roorkee-Lab', address_title: 'Physics Lab', address_type: 'Office', city: 'Pune', state: 'Maharashtra', pincode: '411001' }), // no zone for Pune or Maharashtra
+      addr({ name: 'Bad-PIN', pincode: '24800', address_title: 'Annex' }),
+      addr({ name: 'Other-Cust', link_name: 'CUST-404' }),
+    ];
+    await sync({ only: 'customers' });
+    const r = await sync({ only: 'sites' });
+    expect(r.ok).toBe(true);
+    let list = await db.select().from(sites);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ siteName: 'Shipping – Dehradun', address: 'Main Building, Near Gate 2', state: 'Uttarakhand', erpnextAddressId: 'IIT Roorkee-Shipping', latitude: 30.3165, locationSource: 'ERPNext', status: 'Active' });
+    const [log] = await logsFor('sites');
+    expect(log!.message).toMatch(/no zone covers this city/);
+    expect(log!.message).toMatch(/PIN code "24800"/);
+    expect(log!.message).toMatch(/CUST-404 not found/);
+
+    // Coordinator moves the pin; ERPNext changes the address and disables it: pin stays, address follows
+    await db.update(sites).set({ latitude: 30.32, longitude: 78.04, locationSource: 'Map pin' }).where(eq(sites.id, list[0]!.id));
+    erp.state.addresses = [addr({ address_line1: 'New Block', disabled: 1, latitude: 30.1, longitude: 78.1 })];
+    await sync({ only: 'sites', full: true });
+    list = await db.select().from(sites);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ address: 'New Block, Near Gate 2', status: 'Inactive', latitude: 30.32, locationSource: 'Map pin' });
+
+    // A site typed by hand with the same name is linked, not duplicated
+    const cust = (await db.select().from(customers))[0]!;
+    const zoneId = list[0]!.zoneId;
+    await db.insert(sites).values({ siteName: 'Office – Dehradun', customerId: cust.id, address: 'x', city: 'Dehradun', state: 'Uttarakhand', pincode: '248001', zoneId });
+    erp.state.addresses = [addr({ name: 'IIT Roorkee-Office', address_type: 'Office' })];
+    await sync({ only: 'sites', full: true });
+    list = await db.select().from(sites);
+    expect(list).toHaveLength(2);
+    expect(list.find((s) => s.siteName === 'Office – Dehradun')).toMatchObject({ erpnextAddressId: 'IIT Roorkee-Office', address: 'Main Building, Near Gate 2' });
+  });
+
+  it('works with a standard ERPNext Address that has no GPS fields', async () => {
+    const { erp, sync } = setup();
+    const { zones, sites } = await import('../src/db/schema.js');
+    await db.update(zones).set({ state: 'Uttarakhand', locations: [] }).where(eq(zones.name, 'Dehradun')); // the state's only zone
+    erp.state.customers = [customerRow()];
+    erp.state.addressNoGps = true;
+    erp.state.addresses = [addr()];
+    const r = await sync();
+    expect(r.ok).toBe(true);
+    expect(r.logs.map((l) => l.entity)).toEqual(['customers', 'contacts', 'sites']);
+    const [s] = await db.select().from(sites);
+    expect(s).toMatchObject({ latitude: null, erpnextAddressId: 'IIT Roorkee-Shipping' });
+    expect((await logsFor('sites'))[0]!.message).toMatch(/no latitude\/longitude fields/);
   });
 });

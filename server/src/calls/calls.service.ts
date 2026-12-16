@@ -60,7 +60,7 @@ import { ACTION_LABELS, level, type Access, type Action } from '../auth/permissi
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { loadCalendar } from '../sla/sla.service.js';
 import { coverageFor, slaStatusOf } from '../tickets/tickets.service.js';
-import { slaPolicyRules } from '../db/schema.js';
+import { slaPolicyRules, visitVerifications } from '../db/schema.js';
 import { newTrackToken } from '../maps/tracking.service.js';
 import { notify } from '../notifications/notifications.service.js';
 import { isOption, optionChecker } from '../options/options.service.js';
@@ -393,9 +393,12 @@ export async function getCallDetail(db: Db, id: number, ctx: CallCtx) {
     parentCall: parent,
     followUps,
     engineers: await (async () => {
-      const trips = await db.select({ engineerId: callEngineers.engineerId, onTheWayAt: callEngineers.onTheWayAt, reachedAt: callEngineers.reachedAt, reachedDistanceM: callEngineers.reachedDistanceM, userId: engineers.userId }).from(callEngineers).innerJoin(engineers, eq(engineers.id, callEngineers.engineerId)).where(eq(callEngineers.callId, c.id));
+      const trips = await db.select({ engineerId: callEngineers.engineerId, onTheWayAt: callEngineers.onTheWayAt, reachedAt: callEngineers.reachedAt, reachedDistanceM: callEngineers.reachedDistanceM, userId: engineers.userId, lystlocId: engineers.lystlocEmployeeId }).from(callEngineers).innerJoin(engineers, eq(engineers.id, callEngineers.engineerId)).where(eq(callEngineers.callId, c.id));
       const by = new Map(trips.map((t) => [t.engineerId, t]));
-      return team.map((e) => ({ id: e.engineerId, name: e.name, isLead: e.isLead, onTheWayAt: by.get(e.engineerId)?.onTheWayAt ?? null, reachedAt: by.get(e.engineerId)?.reachedAt ?? null, reachedDistanceM: by.get(e.engineerId)?.reachedDistanceM ?? null, isMe: by.get(e.engineerId)?.userId === ctx.userId }));
+      // Lystloc check of this visit (VERIFIED / FLAGGED / UNVERIFIED / NEEDS_REVIEW), once check-ins came in
+      const ver = await db.select({ engineerId: visitVerifications.engineerId, status: visitVerifications.status, distanceM: visitVerifications.distanceM, geofenceM: visitVerifications.geofenceM, reviewed: sql<boolean>`${visitVerifications.reviewedAt} is not null` }).from(visitVerifications).where(eq(visitVerifications.callId, c.id));
+      const vBy = new Map(ver.map((v) => [v.engineerId, v]));
+      return team.map((e) => ({ id: e.engineerId, name: e.name, isLead: e.isLead, onTheWayAt: by.get(e.engineerId)?.onTheWayAt ?? null, reachedAt: by.get(e.engineerId)?.reachedAt ?? null, reachedDistanceM: by.get(e.engineerId)?.reachedDistanceM ?? null, isMe: by.get(e.engineerId)?.userId === ctx.userId, lystlocId: by.get(e.engineerId)?.lystlocId ?? '', verification: vBy.get(e.engineerId) ?? null }));
     })(),
     lines,
     totals: totalsOf(lines, c.taxRate),
@@ -878,7 +881,7 @@ export async function suggestFor(db: Db, p: { siteId: number; categoryId: number
   const [site] = await db.select({ zoneId: sites.zoneId }).from(sites).where(eq(sites.id, p.siteId)).limit(1);
   const [cat] = await db.select({ skillId: ticketCategories.skillId }).from(ticketCategories).where(eq(ticketCategories.id, p.categoryId)).limit(1);
   const list = await db
-    .select({ id: engineers.id, name: engineers.engineerName, status: engineers.status, zoneId: engineers.baseZoneId, zone: zones.name, maxJobsPerDay: engineers.maxJobsPerDay, canLead: engineers.canLead, designation: engineers.designation })
+    .select({ id: engineers.id, name: engineers.engineerName, status: engineers.status, zoneId: engineers.baseZoneId, zone: zones.name, maxJobsPerDay: engineers.maxJobsPerDay, canLead: engineers.canLead, designation: engineers.designation, lystlocId: engineers.lystlocEmployeeId, erpnextEmployeeId: engineers.erpnextEmployeeId })
     .from(engineers)
     .innerJoin(zones, eq(zones.id, engineers.baseZoneId))
     .where(and(isNull(engineers.deletedAt), ne(engineers.status, 'Left')));

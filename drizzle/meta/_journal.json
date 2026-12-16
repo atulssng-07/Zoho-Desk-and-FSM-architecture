@@ -218,6 +218,13 @@
       "when": 1797418015776,
       "tag": "0030_lystloc_raw",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797422682073,
+      "tag": "0031_erpnext_sites",
+      "breakpoints": true
     }
   ]
 }

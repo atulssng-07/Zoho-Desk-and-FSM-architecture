@@ -54,6 +54,8 @@ export function fakeErpnext() {
     contacts: [] as Record<string, unknown>[],
     holidayLists: {} as Record<string, Record<string, unknown>[]>,
     checkins: [] as Record<string, unknown>[],
+    addresses: [] as Record<string, unknown>[],
+    addressNoGps: false, // a standard ERPNext Address (no latitude/longitude fields)
     checkinNoGps: false, // an older HRMS without latitude/longitude on Employee Checkin
     status: 200,
     calls: [] as { url: URL; headers: Record<string, string> }[],
@@ -74,6 +76,12 @@ export function fakeErpnext() {
       const start = Number(u.searchParams.get('limit_start'));
       const size = Number(u.searchParams.get('limit_page_length'));
       return Response.json({ data: state.checkins.slice(start, start + size) });
+    }
+    if (u.pathname.endsWith('/Address')) {
+      if (state.addressNoGps && (u.searchParams.get('fields') ?? '').includes('latitude')) return new Response('{"exc_type":"DataError","exception":"Field not permitted in query: latitude"}', { status: 417 });
+      const start = Number(u.searchParams.get('limit_start'));
+      const size = Number(u.searchParams.get('limit_page_length'));
+      return Response.json({ data: state.addresses.slice(start, start + size) });
     }
     const all = u.pathname.endsWith('/Customer') ? state.customers : u.pathname.endsWith('/Contact') ? state.contacts : null;
     if (!all) return new Response('{}', { status: 404 });

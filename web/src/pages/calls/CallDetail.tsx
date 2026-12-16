@@ -1,4 +1,5 @@
 /** One service call: overview, schedule and engineers, charges and approval, billing, files, timeline. */
+import { VerifyBadge } from '../performance/Performance';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import {
@@ -442,6 +443,17 @@ function Tracking({ c }: { c: Call }) {
                 : e.onTheWayAt
                   ? `on the way since ${tt(e.onTheWayAt)}`
                   : 'not started'}
+              {' · '}
+              {e.verification ? (
+                <>
+                  <VerifyBadge v={e.verification.status} reviewed={e.verification.reviewed} />
+                  {e.verification.distanceM != null && <span className="small muted"> {e.verification.distanceM} m from site</span>}
+                </>
+              ) : e.lystlocId ? (
+                <span className="small muted">Lystloc {e.lystlocId}: waiting for check-in</span>
+              ) : (
+                <span className="small tone-warn">no Lystloc ID</span>
+              )}
             </li>
           ))}
         </ul>

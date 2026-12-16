@@ -48,7 +48,7 @@ export async function assignView(db: Db, ticketId: number, date: string, ctx: Ca
   if (!mayAssign(ctx.access)) throw refuse(ctx.access);
   const t = await loadTicket(db, ticketId, ctx.access);
   const [site] = await db
-    .select({ siteName: sites.siteName, city: sites.city, address: sites.address, zoneName: zones.name, latitude: sites.latitude, longitude: sites.longitude })
+    .select({ siteId: sites.id, customerId: sites.customerId, siteName: sites.siteName, city: sites.city, address: sites.address, zoneName: zones.name, latitude: sites.latitude, longitude: sites.longitude, geofenceM: sites.geofenceM, erpnextAddressId: sites.erpnextAddressId })
     .from(sites)
     .leftJoin(zones, eq(zones.id, sites.zoneId))
     .where(eq(sites.id, t.siteId))
@@ -80,6 +80,11 @@ export async function assignView(db: Db, ticketId: number, date: string, ctx: Ca
       city: site?.city ?? '',
       address: site?.address ?? '',
       zoneName: site?.zoneName ?? '',
+      siteId: site?.siteId ?? null,
+      siteCustomerId: site?.customerId ?? null,
+      hasLocation: site?.latitude != null,
+      geofenceM: site?.geofenceM ?? 200,
+      fromErpnext: !!site?.erpnextAddressId,
       category: [cat?.name, sub?.name].filter(Boolean).join(' › '),
     },
     closed: CLOSED_TICKET.includes(t.status),

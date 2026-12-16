@@ -9,7 +9,26 @@ import { addDays, api, ApiError, CALL_STATUS_BADGE, getMeta, PRIORITY_BADGE, sho
 import { useGoWithFlash } from '../../App';
 
 type View = {
-  ticket: { id: number; ticketNo: string; subject: string; description: string; priority: string; status: string; coverage: string; customerName: string; siteName: string; city: string; address: string; zoneName: string; category: string };
+  ticket: {
+    id: number;
+    ticketNo: string;
+    subject: string;
+    description: string;
+    priority: string;
+    status: string;
+    coverage: string;
+    customerName: string;
+    siteName: string;
+    city: string;
+    address: string;
+    zoneName: string;
+    category: string;
+    siteId: number | null;
+    siteCustomerId: number | null;
+    hasLocation: boolean;
+    geofenceM: number;
+    fromErpnext: boolean;
+  };
   closed: boolean;
   call: { id: number; callNo: string; status: string; callType: string; scheduledDate: string | null; slotStart: string | null; slotEnd: string | null; engineers: { id: number; name: string; isLead: boolean }[] } | null;
   date: string;
@@ -161,7 +180,17 @@ export function AssignEngineer() {
             <dt>Site</dt>
             <dd>
               {t.siteName}
-              <div className="muted small">{[t.address, t.city].filter(Boolean).join(', ')}</div>
+              <div className="muted small">{[t.address, t.city].filter(Boolean).join(', ')}{t.fromErpnext ? ' · from ERPNext' : ''}</div>
+              <div className="small">
+                {t.hasLocation ? (
+                  <span className="tone-good">📍 GPS set · visit checked within {t.geofenceM} m</span>
+                ) : (
+                  <span className="tone-warn">
+                    No GPS location — the visit can&apos;t be verified.{' '}
+                    {t.siteId && t.siteCustomerId && <Link to={`/customers/${t.siteCustomerId}/sites/${t.siteId}/edit`}>Add location</Link>}
+                  </span>
+                )}
+              </div>
             </dd>
             <dt>Zone</dt>
             <dd>{t.zoneName || '—'}</dd>
@@ -313,6 +342,8 @@ export function AssignEngineer() {
                         {e.slots.length > 0 && ` (${e.slots.map((s) => (s.start ? `${s.start}–${s.end}` : 'all day')).join(', ')})`}
                         {!e.available && ` · ${e.status}`}
                         {!e.canLead && ' · helper only'}
+                        {' · '}
+                        {e.lystlocId ? <span className="tone-good" title="Lystloc ID on the engineer">Lystloc ✓ {e.lystlocId}</span> : <span className="tone-warn" title="Set the Lystloc ID (Live Map → Attendance → Staff link) so check-ins verify this visit">no Lystloc ID</span>}
                       </div>
                     </div>
                     <button type="button" className="btn btn-small btn-secondary" disabled={!e.available} onClick={() => add(e.id)}>
