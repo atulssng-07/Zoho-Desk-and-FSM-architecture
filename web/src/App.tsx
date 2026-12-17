@@ -54,6 +54,9 @@ const SettingsHub = lazy(() => import('./pages/settings/Settings').then((m) => (
 const CompanySettings = lazy(() => import('./pages/settings/Settings').then((m) => ({ default: m.CompanySettings })));
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
 const SiteForm = lazy(() => import('./pages/SiteForm').then((m) => ({ default: m.SiteForm })));
+const ServiceReportWizard = lazy(() => import('./pages/reports/ServiceReportWizard').then((m) => ({ default: m.ServiceReportWizard })));
+const ServiceReportList = lazy(() => import('./pages/reports/ServiceReports').then((m) => ({ default: m.ServiceReportList })));
+const ServiceReportView = lazy(() => import('./pages/reports/ServiceReports').then((m) => ({ default: m.ServiceReportView })));
 const SiteList = lazy(() => import('./pages/SiteList').then((m) => ({ default: m.SiteList })));
 
 // ---- Logged-in user ------------------------------------------------------
@@ -188,6 +191,9 @@ export function App() {
           <Route path="/notifications" element={page(<Notifications />)} />
           <Route path="/calls/new" element={page(<CallForm />)} />
           <Route path="/calls/:callId" element={page(<CallDetail />)} />
+          <Route path="/calls/:callId/report" element={page(<ServiceReportWizard />)} />
+          <Route path="/service-reports" element={page(<ServiceReportList />)} />
+          <Route path="/service-reports/:reportId" element={page(<ServiceReportView />)} />
           <Route path="/rate-card" element={page(<RateCard />)} />
           <Route path="/sync-log" element={page(<SyncLog />)} />
           <Route path="/options" element={page(<DropdownOptions />)} />

@@ -26,6 +26,7 @@ import {
   UserCheck,
   X,
   type LucideIcon,
+  FileCheck2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
@@ -46,6 +47,7 @@ const GROUPS: Group[] = [
       { to: '/home', label: 'Dashboard', icon: LayoutDashboard, show: (u) => !u.engineerId && homeFor(u) === '/home' },
       { to: '/my-jobs', label: 'My Jobs', icon: Briefcase, show: (u) => !!u.engineerId },
       { to: '/tickets', label: 'Work Orders', icon: ClipboardList, show: (u) => read(u, 'Ticket') },
+      { to: '/service-reports', label: 'Service Reports', icon: FileCheck2, show: (u) => read(u, 'Service Report') },
       { to: '/planner', label: 'Call Planner', icon: CalendarDays, show: (u) => read(u, 'Service Call') && (u.perms['Service Call']!.read === 'all' || !u.engineerId) },
     ],
   },
@@ -79,6 +81,7 @@ const SECTIONS: Record<string, { label: string; to?: string; parent?: { label: s
   'my-jobs': { label: 'My Jobs' },
   tickets: { label: 'Work Orders', to: '/tickets' },
   planner: { label: 'Call Planner', to: '/planner' },
+  'service-reports': { label: 'Service Reports', to: '/service-reports' },
   calls: { label: 'Service visits', to: '/planner' },
   customers: { label: 'Customers', to: '/customers' },
   sites: { label: 'Sites', to: '/sites' },

@@ -58,6 +58,7 @@ import { loadCalendar } from '../sla/sla.service.js';
 import { notify } from '../notifications/notifications.service.js';
 import { isOption, optionChecker } from '../options/options.service.js';
 import { engineerRatings, ticketEngineers } from './feedback.service.js';
+import { closeCheck } from '../service-reports/reports.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Ctx = { userId: number; access?: Access; timezone: string; today: string; now?: Date };
@@ -389,6 +390,9 @@ export async function getTicketDetail(db: Db, id: number, timezone: string, view
       slotStart: serviceCalls.slotStart,
       callType: serviceCalls.callType,
       rescheduleCount: sql<number>`(select count(*)::int from call_reschedules r where r.call_id = "service_calls"."id")`,
+      reportId: sql<number | null>`(select sr.id from service_reports sr where sr.call_id = "service_calls"."id" and sr.deleted_at is null)`,
+      reportNo: sql<string | null>`(select sr.report_no from service_reports sr where sr.call_id = "service_calls"."id" and sr.deleted_at is null)`,
+      reportStatus: sql<string | null>`(select sr.status from service_reports sr where sr.call_id = "service_calls"."id" and sr.deleted_at is null)`,
       lastReason: sql<string | null>`(select r.requested_by || ': ' || r.reason from call_reschedules r where r.call_id = "service_calls"."id" order by r.id desc limit 1)`,
     })
     .from(serviceCalls)
@@ -856,6 +860,7 @@ const statusSchema = z.object({
   note: z.string().default(''),
   resolutionType: z.string().nullable().optional(),
   resolutionNotes: z.string().default(''),
+  exceptionNote: z.string().max(1000).default(''), // closing without verified service reports
 });
 
 export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: Ctx) {
@@ -891,6 +896,15 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
   }
   if (to === 'Closed') {
     if (!t.feedbackAt) throw new HttpError(409, 'Record the customer feedback before closing. A work order never closes without feedback.');
+    // Every completed visit needs a verified service report, or a recorded exception
+    const { waiting, unverified } = await closeCheck(db, t.id);
+    if (waiting.length) throw new HttpError(409, `Service report${waiting.length > 1 ? 's' : ''} for ${waiting.map((w) => w.no).join(', ')} must be verified (or corrected) before closing.`);
+    if (unverified.length) {
+      if (i.exceptionNote.trim().length < 10) {
+        throw new HttpError(409, `Visit${unverified.length > 1 ? 's' : ''} ${unverified.map((w) => w.no).join(', ')} ha${unverified.length > 1 ? 've' : 's'} no verified service report. Write an exception note (why it can close without one) to close anyway.`, { exceptionNote: 'Why it can close without a verified service report.' });
+      }
+      message += ` Closed without verified service report (${unverified.map((w) => w.no).join(', ')}): ${i.exceptionNote.trim()}`;
+    }
     set.closedAt = now;
   }
   if ((t.status === 'Resolved' || t.status === 'Closed') && to === 'In Progress') {

@@ -26,6 +26,7 @@ import { useValidDefault, withSaved } from '../../options';
 import { RecordShell } from '../../components/RecordShell';
 import { ADD, AddOptionDialog } from '../../components/QuickAdd';
 import { useCan } from '../../App';
+import { ReportCard } from '../reports/ReportCard';
 
 const TABS = [
   ['overview', 'Overview'],
@@ -121,6 +122,8 @@ function CallDetailInner() {
           {error}
         </div>
       )}
+
+      <ReportCard callId={c.id} status={c.status} />
 
       {c.allowedMoves.length > 0 && (
         <div className="card move-bar">

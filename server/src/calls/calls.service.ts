@@ -99,7 +99,7 @@ function actionForCallMove(from: CallStatus, to: CallStatus): Action {
 
 // ---- Permissions on a call -------------------------------------------------------
 
-async function engineerUserIds(db: Db | Tx, callId: number) {
+export async function engineerUserIds(db: Db | Tx, callId: number) {
   const rows = await db.select({ userId: engineers.userId }).from(callEngineers).innerJoin(engineers, eq(engineers.id, callEngineers.engineerId)).where(eq(callEngineers.callId, callId));
   return rows.map((r) => r.userId).filter((x): x is number => !!x);
 }
@@ -134,7 +134,7 @@ export async function getCall(db: Db | Tx, id: number): Promise<ServiceCall> {
   return c;
 }
 
-async function log(tx: Db | Tx, call: Pick<ServiceCall, 'id' | 'ticketId' | 'callNo'>, activityType: string, message: string, userId: number | null, alsoTicket = false) {
+export async function log(tx: Db | Tx, call: Pick<ServiceCall, 'id' | 'ticketId' | 'callNo'>, activityType: string, message: string, userId: number | null, alsoTicket = false) {
   await tx.insert(callActivities).values({ callId: call.id, activityType, message, userId });
   if (alsoTicket && call.ticketId) {
     await tx.insert(ticketActivities).values({ ticketId: call.ticketId, activityType: 'System', message: `${call.callNo}: ${message}`, userId });

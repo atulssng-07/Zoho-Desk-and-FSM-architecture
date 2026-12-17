@@ -32,6 +32,7 @@ export const ACTION_LABELS = {
   approve: 'Record customer approval',
   billing: 'Invoice & payment',
   complete: 'Start / complete work',
+  submit: 'Submit',
   whatsapp: 'WhatsApp',
   email: 'Send email',
   call: 'Call (dial)',
@@ -54,6 +55,11 @@ export const DOCTYPES = {
     note: 'Road km base → site per visit. Own = the engineer\'s own claims. Write = correct km (with a reason). Approve here = approve / reject / mark paid. Travel settings: Admin.',
   },
   'Live Location': { actions: ['read'], owner: false, note: 'Live map of engineers and their GPS trail.' },
+  'Service Report': {
+    actions: ['read', 'write', 'submit', 'approve'],
+    owner: true,
+    note: 'Engineer completion reports (one per visit). Own = reports of visits the user works on. Write = edit a draft. Submit = final submission (completes the visit). Approve here = verify or reject a submitted report.',
+  },
   'Engineer Performance': {
     actions: ['read', 'write'],
     owner: true,

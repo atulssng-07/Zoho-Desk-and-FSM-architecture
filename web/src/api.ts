@@ -34,8 +34,8 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 
 export type Doctype =
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
-  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location' | 'Communication' | 'Engineer Performance';
-export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call';
+  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location' | 'Communication' | 'Engineer Performance' | 'Service Report';
+export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call' | 'submit';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
 /** On screen the Ticket module is called Work Orders (permission keys stay the same). */
 export const docLabel = (d: string) => ({ Ticket: 'Work Order', 'Ticket Category': 'Work Order Category' } as Record<string, string>)[d] ?? d;
@@ -479,7 +479,7 @@ export type Ticket = {
   assetIds: number[];
   assets: { id: number; assetCode: string; category: string; brand: string; modelNo: string; locationDetail: string; warrantyEnd: string | null }[];
   timeline: TimelineEntry[];
-  visits: { id: number; callNo: string; status: string; scheduledDate: string | null; slotStart: string | null; callType: string; rescheduleCount?: number; lastReason?: string | null }[];
+  visits: { id: number; callNo: string; status: string; scheduledDate: string | null; slotStart: string | null; callType: string; rescheduleCount?: number; lastReason?: string | null; reportId?: number | null; reportNo?: string | null; reportStatus?: string | null }[];
   team: { id: number; name: string; designation: string }[];
   engineerRatings: { engineerId: number; name: string; rating: number }[];
   allowedMoves: string[];

@@ -1407,3 +1407,174 @@ export const lystlocCustomerContacts = pgTable(
   },
   (t) => [index('lystloc_customer_contacts_customer_idx').on(t.lystlocCustomerId)],
 );
+
+// ---- Service reports (engineer's completion report for one visit) -------------------------------
+
+export const SR_STATUSES = ['Draft', 'Submitted', 'Verified', 'Rejected'] as const;
+export type SrStatus = (typeof SR_STATUSES)[number];
+export const EQUIPMENT_STATUSES = ['Fully Operational', 'Partially Operational', 'Temporarily Restored', 'Not Resolved', 'Further Visit Required', 'Awaiting Material', 'Awaiting Customer Approval'] as const;
+export const SR_PHOTO_CATEGORIES = ['Before', 'During', 'After', 'Equipment', 'Additional'] as const;
+export const SR_SIGNERS = ['Customer', 'Engineer'] as const;
+
+/** One report per visit; a work order with repeat visits has one report per visit. */
+export const serviceReports = pgTable(
+  'service_reports',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    reportNo: varchar('report_no', { length: 30 }).notNull().unique(),
+    callId: bigint('call_id', { mode: 'number' }).notNull().references(() => serviceCalls.id, { onDelete: 'restrict' }),
+    ticketId: bigint('ticket_id', { mode: 'number' }).references(() => tickets.id, { onDelete: 'set null' }),
+    customerId: bigint('customer_id', { mode: 'number' }).notNull().references(() => customers.id, { onDelete: 'restrict' }),
+    siteId: bigint('site_id', { mode: 'number' }).notNull().references(() => sites.id, { onDelete: 'restrict' }),
+    engineerId: bigint('engineer_id', { mode: 'number' }).references(() => engineers.id, { onDelete: 'set null' }),
+    status: varchar('status', { length: 20 }).$type<SrStatus>().notNull().default('Draft'),
+    revision: integer('revision').notNull().default(0),
+    // Section A: alternate site contact (masters are never changed from here)
+    altContactName: varchar('alt_contact_name', { length: 140 }).notNull().default(''),
+    altContactMobile: varchar('alt_contact_mobile', { length: 20 }).notNull().default(''),
+    altContactDesignation: varchar('alt_contact_designation', { length: 100 }).notNull().default(''),
+    technicalNotes: text('technical_notes').notNull().default(''),
+    // Section C: work performed
+    problemObserved: text('problem_observed').notNull().default(''),
+    initialInspection: text('initial_inspection').notNull().default(''),
+    diagnosis: text('diagnosis').notNull().default(''),
+    workPerformed: text('work_performed').notNull().default(''),
+    rectification: text('rectification').notNull().default(''),
+    testing: text('testing').notNull().default(''),
+    equipmentStatus: varchar('equipment_status', { length: 40 }).notNull().default(''),
+    statusReason: text('status_reason').notNull().default(''),
+    pendingIssues: text('pending_issues').notNull().default(''),
+    recommendations: text('recommendations').notNull().default(''),
+    followUpRequired: boolean('follow_up_required').notNull().default(false),
+    followUpNote: text('follow_up_note').notNull().default(''),
+    remarks: text('remarks').notNull().default(''),
+    photoException: text('photo_exception').notNull().default(''),
+    // Section F: labour and visit
+    arrivalAt: timestamp('arrival_at', { withTimezone: true }),
+    workStartAt: timestamp('work_start_at', { withTimezone: true }),
+    workEndAt: timestamp('work_end_at', { withTimezone: true }),
+    checkoutAt: timestamp('checkout_at', { withTimezone: true }),
+    labourHours: numeric('labour_hours', { precision: 6, scale: 2, mode: 'number' }),
+    travelMinutes: integer('travel_minutes'),
+    technicians: integer('technicians').notNull().default(1),
+    // Section 4: extra work needing a revised estimate (engineer cannot change charges)
+    additionalWorkNote: text('additional_work_note').notNull().default(''),
+    // Section G: customer feedback
+    rating: integer('rating'),
+    feedback: text('feedback').notNull().default(''),
+    customerRemarks: text('customer_remarks').notNull().default(''),
+    issueResolved: boolean('issue_resolved'),
+    equipmentWorking: boolean('equipment_working'),
+    anotherVisit: boolean('another_visit'),
+    wouldRecommend: boolean('would_recommend'),
+    feedbackName: varchar('feedback_name', { length: 140 }).notNull().default(''),
+    feedbackDesignation: varchar('feedback_designation', { length: 100 }).notNull().default(''),
+    feedbackAt: timestamp('feedback_at', { withTimezone: true }),
+    customerNotAvailable: boolean('customer_not_available').notNull().default(false),
+    notAvailableReason: text('not_available_reason').notNull().default(''),
+    // Section H: acknowledgement
+    ackConfirmed: boolean('ack_confirmed').notNull().default(false),
+    ackAt: timestamp('ack_at', { withTimezone: true }),
+    ackDevice: varchar('ack_device', { length: 300 }).notNull().default(''),
+    signatureRefused: boolean('signature_refused').notNull().default(false),
+    refusalReason: text('refusal_reason').notNull().default(''),
+    // Workflow
+    submitToken: varchar('submit_token', { length: 64 }),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    submittedBy: integer('submitted_by').references(() => users.id, { onDelete: 'set null' }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    verifiedBy: integer('verified_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewRemarks: text('review_remarks').notNull().default(''),
+    pdfAttachmentId: bigint('pdf_attachment_id', { mode: 'number' }).references(() => attachments.id, { onDelete: 'set null' }),
+    pdfError: text('pdf_error').notNull().default(''),
+    ...audit,
+  },
+  (t) => [
+    uniqueIndex('service_reports_call_unique').on(t.callId),
+    index('service_reports_ticket_idx').on(t.ticketId),
+    index('service_reports_status_idx').on(t.status, t.submittedAt),
+    index('service_reports_engineer_idx').on(t.engineerId),
+    check('service_reports_status_check', inList(t.status, SR_STATUSES)),
+    check('service_reports_rating_check', sql`${t.rating} is null or ${t.rating} between 1 and 5`),
+  ],
+);
+
+export const serviceReportPhotos = pgTable(
+  'service_report_photos',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    reportId: bigint('report_id', { mode: 'number' }).notNull().references(() => serviceReports.id, { onDelete: 'cascade' }),
+    category: varchar('category', { length: 20 }).notNull(),
+    filePath: varchar('file_path', { length: 300 }).notNull(),
+    mimeType: varchar('mime_type', { length: 40 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    caption: varchar('caption', { length: 300 }).notNull().default(''),
+    uploadedBy: integer('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('service_report_photos_report_idx').on(t.reportId), check('service_report_photos_category_check', inList(t.category, SR_PHOTO_CATEGORIES))],
+);
+
+export const serviceReportMaterials = pgTable(
+  'service_report_materials',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    reportId: bigint('report_id', { mode: 'number' }).notNull().references(() => serviceReports.id, { onDelete: 'cascade' }),
+    itemCode: varchar('item_code', { length: 140 }).notNull().default(''),
+    itemName: varchar('item_name', { length: 200 }).notNull(),
+    description: text('description').notNull().default(''),
+    qty: numeric('qty', { precision: 12, scale: 3, mode: 'number' }).notNull(),
+    uom: varchar('uom', { length: 20 }).notNull().default('Nos'),
+    serialNo: varchar('serial_no', { length: 140 }).notNull().default(''),
+    remarks: text('remarks').notNull().default(''),
+    estCost: numeric('est_cost', { precision: 12, scale: 2, mode: 'number' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [index('service_report_materials_report_idx').on(t.reportId), check('service_report_materials_qty_check', sql`${t.qty} > 0`)],
+);
+
+export const serviceReportSignatures = pgTable(
+  'service_report_signatures',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    reportId: bigint('report_id', { mode: 'number' }).notNull().references(() => serviceReports.id, { onDelete: 'cascade' }),
+    signerType: varchar('signer_type', { length: 10 }).notNull(),
+    signerName: varchar('signer_name', { length: 140 }).notNull(),
+    designation: varchar('designation', { length: 100 }).notNull().default(''),
+    filePath: varchar('file_path', { length: 300 }).notNull(),
+    signedAt: timestamp('signed_at', { withTimezone: true }).notNull().defaultNow(),
+    device: varchar('device', { length: 300 }).notNull().default(''),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [uniqueIndex('service_report_signatures_unique').on(t.reportId, t.signerType), check('service_report_signatures_type_check', inList(t.signerType, SR_SIGNERS))],
+);
+
+export const serviceReportRevisions = pgTable(
+  'service_report_revisions',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    reportId: bigint('report_id', { mode: 'number' }).notNull().references(() => serviceReports.id, { onDelete: 'cascade' }),
+    revisionNo: integer('revision_no').notNull(),
+    previousData: jsonb('previous_data'),
+    updatedData: jsonb('updated_data').notNull(),
+    reason: text('reason').notNull().default(''),
+    revisedBy: integer('revised_by').references(() => users.id, { onDelete: 'set null' }),
+    revisedAt: timestamp('revised_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('service_report_revisions_unique').on(t.reportId, t.revisionNo)],
+);
+
+export const serviceReportApprovals = pgTable(
+  'service_report_approvals',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    reportId: bigint('report_id', { mode: 'number' }).notNull().references(() => serviceReports.id, { onDelete: 'cascade' }),
+    action: varchar('action', { length: 20 }).notNull(), // Submitted | Approved | Rejected
+    actionBy: integer('action_by').references(() => users.id, { onDelete: 'set null' }),
+    remarks: text('remarks').notNull().default(''),
+    actionAt: timestamp('action_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('service_report_approvals_report_idx').on(t.reportId, t.actionAt)],
+);

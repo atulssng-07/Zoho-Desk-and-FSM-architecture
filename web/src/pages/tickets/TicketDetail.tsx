@@ -458,6 +458,13 @@ function TicketDetailInner() {
                   {v.callType} · {v.scheduledDate ? `${shortDay(v.scheduledDate)}${v.slotStart ? ` ${v.slotStart}` : ''}` : 'not scheduled'}
                   {v.rescheduleCount ? ` · rescheduled ${v.rescheduleCount}× (last: ${v.lastReason})` : ''}
                 </span>{' '}
+                {v.reportId ? (
+                  <Link to={`/service-reports/${v.reportId}`} className={`chip ${v.reportStatus === 'Verified' ? 'st-verified' : v.reportStatus === 'Submitted' ? 'st-submitted' : v.reportStatus === 'Rejected' ? 'st-rejected' : 'st-draft'}`} title="Service report">
+                    📄 {v.reportNo} · {v.reportStatus === 'Submitted' ? 'to verify' : v.reportStatus?.toLowerCase()}
+                  </Link>
+                ) : v.status === 'Completed' ? (
+                  <span className="chip chip-warn" title="Completed without a service report">No report</span>
+                ) : null}{' '}
                 {['Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval'].includes(v.status) && (
                   <Can doc="Service Call" action="assign">
                     <Link to={`/calls/${v.id}?tab=schedule`} className={`btn btn-small${v.status === 'Reschedule Required' ? '' : ' btn-secondary'}`}>

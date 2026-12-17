@@ -1,3 +1,5 @@
+import { addPhoto, approveReport, listReports, photoFile, rejectReport, removePhoto, reportDetail, reportForCall, saveReport, saveSignature as saveReportSignature, signatureFile, startReport, submitReport, type SrCtx } from './service-reports/reports.service.js';
+import { makeReportPdf } from './service-reports/pdf.js';
 import { ticketsWorkbook } from './tickets/export.js';
 import { commandCentre } from './dashboard/command.service.js';
 import { getBranding, getCompany, logoImage, saveCompany, saveLogo } from './settings/company.service.js';
@@ -24,8 +26,8 @@ import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
-import { and, eq, isNull } from 'drizzle-orm';
-import { appSettings, engineers, users } from './db/schema.js';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { appSettings, engineers, selectOptions, users } from './db/schema.js';
 import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, PRIORITIES, SITE_STATUSES } from './db/schema.js';
 import { syncHolidays } from './sla/holiday-sync.js';
 import {
@@ -1017,6 +1019,90 @@ export function apiRoutes(
   api.get('/calls/:callId', async (req, res) => {
     res.json(await getCallDetail(db, callIdOf(req), ctx(req)));
   });
+  // Service reports (engineer completion report per visit)
+  const srCtx = (req: Request): SrCtx => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, today: today(), uploadDir: config.uploadDir, userAgent: req.get('User-Agent') ?? '' });
+  const srId = (req: Request) => id(req, 'reportId', 'Service report');
+  const pdfFor = (reportId: number) => makeReportPdf(db, reportId, config.uploadDir, config.timezone).then(() => undefined);
+  api.get('/calls/:callId/service-report', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await reportForCall(db, callIdOf(req), srCtx(req)));
+  });
+  api.post('/calls/:callId/service-report', async (req, res) => {
+    res.status(201).json(await startReport(db, callIdOf(req), srCtx(req)));
+  });
+  api.get('/service-reports', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await listReports(db, req.query, srCtx(req)));
+  });
+  api.get('/service-reports/:reportId', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await reportDetail(db, srId(req), srCtx(req)));
+  });
+  api.put('/service-reports/:reportId', async (req, res) => {
+    res.json(await saveReport(db, srId(req), req.body, srCtx(req)));
+  });
+  api.post('/service-reports/:reportId/photos', express.raw({ type: () => true, limit: 7 * 1024 * 1024 }), async (req, res) => {
+    const dec = (v: string | undefined) => {
+      try {
+        return decodeURIComponent(v ?? '');
+      } catch {
+        return '';
+      }
+    };
+    res.status(201).json(await addPhoto(db, srId(req), { body: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), category: dec(req.get('X-Category')), caption: dec(req.get('X-Caption')) }, srCtx(req)));
+  });
+  api.get('/service-reports/:reportId/photos/:photoId', async (req, res) => {
+    const p = await photoFile(db, srId(req), id(req, 'photoId', 'Photo'), srCtx(req));
+    res.setHeader('Content-Type', p.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(storedPath(config.uploadDir, p.filePath));
+  });
+  api.delete('/service-reports/:reportId/photos/:photoId', async (req, res) => {
+    res.json(await removePhoto(db, srId(req), id(req, 'photoId', 'Photo'), srCtx(req)));
+  });
+  api.put('/service-reports/:reportId/signatures/:signer', async (req, res) => {
+    res.json(await saveReportSignature(db, srId(req), String(req.params.signer), req.body, srCtx(req)));
+  });
+  api.get('/service-reports/:reportId/signatures/:signer', async (req, res) => {
+    const s = await signatureFile(db, srId(req), String(req.params.signer), srCtx(req));
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.sendFile(storedPath(config.uploadDir, s.filePath));
+  });
+  api.post('/service-reports/:reportId/submit', async (req, res) => {
+    res.json(await submitReport(db, srId(req), req.body, srCtx(req), pdfFor));
+  });
+  api.post('/service-reports/:reportId/approve', async (req, res) => {
+    const ctxT = ctx(req);
+    const resolve = async (ticketId: number, notes: string, type: string) => {
+      const types = await db.select({ value: selectOptions.value }).from(selectOptions).where(eq(selectOptions.listKey, 'resolutionTypes')).orderBy(asc(selectOptions.sortOrder));
+      const pick = types.find((t) => t.value === type)?.value ?? types[0]?.value ?? type;
+      await changeStatus(db, ticketId, { status: 'Resolved', resolutionType: pick, resolutionNotes: notes }, ctxT);
+    };
+    const out = await approveReport(db, srId(req), req.body, srCtx(req), resolve);
+    await pdfFor(out.id).catch(() => undefined); // the PDF now shows "Verified"
+    res.json(out);
+  });
+  api.post('/service-reports/:reportId/reject', async (req, res) => {
+    res.json(await rejectReport(db, srId(req), req.body, srCtx(req)));
+  });
+  api.post('/service-reports/:reportId/pdf', async (req, res) => {
+    const d = await reportDetail(db, srId(req), srCtx(req));
+    if (d.report.status === 'Draft') throw new HttpError(409, 'Submit the report first; the PDF is made on submission.');
+    await pdfFor(d.report.id);
+    res.json((await reportDetail(db, srId(req), srCtx(req))).report);
+  });
+  api.get('/service-reports/:reportId/pdf', async (req, res) => {
+    const d = await reportDetail(db, srId(req), srCtx(req));
+    if (!d.report.pdf) throw notFound('PDF');
+    const a = await getAttachment(db, d.report.pdf.id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${a.fileName}"`);
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.sendFile(storedPath(config.uploadDir, a.filePath));
+  });
+
   // Engineer Performance (permission: Engineer Performance; settings Admin only)
   const pq = (req: Request) => req.query as Record<string, unknown>;
   api.get('/performance', async (req, res) => {
