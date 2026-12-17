@@ -82,6 +82,9 @@ export function TicketList({ customerId }: { customerId?: number }) {
   const sla = params.get('sla') ?? '';
   const agentId = params.get('agentId') ?? '';
   const page = Number(params.get('page') ?? '1') || 1;
+  // Filters opened from the dashboard cards
+  const extra = (['from', 'to', 'coverage', 'overdue', ...(customerId ? [] : ['customerId'])] as const).filter((k) => params.get(k)).map((k) => [k, params.get(k)!] as const);
+  const extraKey = extra.map(([k, v]) => `${k}=${v}`).join('&');
 
   const [data, setData] = useState<ListData | null>(null);
   const [users, setUsers] = useState<UserOption[]>([]);
@@ -101,12 +104,13 @@ export function TicketList({ customerId }: { customerId?: number }) {
     if (sla) query.set('sla', sla);
     if (agentId) query.set('agentId', agentId);
     if (customerId) query.set('customerId', String(customerId));
+    for (const [k, v] of extra) query.set(k, v);
     if (page > 1) query.set('page', String(page));
     setData(null);
     api<ListData>('GET', `/tickets?${query}`)
       .then(setData)
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load work orders.'));
-  }, [q, status, priority, sla, agentId, customerId, page]);
+  }, [q, status, priority, sla, agentId, customerId, page, extraKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -150,6 +154,19 @@ export function TicketList({ customerId }: { customerId?: number }) {
         </div>
       )}
 
+      {extra.length > 0 && (
+        <p className="filter-chips small">
+          Filtered:{' '}
+          {extra.map(([k, v]) => (
+            <span key={k} className="chip">
+              {({ from: 'Logged from', to: 'Logged to', coverage: 'Coverage', overdue: 'Overdue', customerId: 'Customer #' } as Record<string, string>)[k]} {k === 'overdue' ? '' : v}
+              <button type="button" onClick={() => update({ [k]: '' })} aria-label={`Remove ${k} filter`}>
+                ×
+              </button>
+            </span>
+          ))}
+        </p>
+      )}
       {error && (
         <div className="alert alert-error" role="alert">
           {error}

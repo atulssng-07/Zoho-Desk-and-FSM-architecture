@@ -145,6 +145,15 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - **Work Orders:** tickets are called Work Orders on every screen, message, notification and customer text. Numbers (TKT-…), web addresses, data and API names are unchanged.
 - Inter font, one set of colours, cards and tables; pages load on first open (code-split).
 
+### Home command centre (phase 2)
+`/home` → *Command centre* (the other dashboards stay in the picker). `GET /api/dashboard-command?from&to&customerId&engineerId&priority&status&callType`.
+- Welcome + quick actions; date presets (today, week, month, 30/90 days) or a range; customer, engineer, priority, status and service-type filters.
+- 12 cards, each opens the list behind it with the same filters: total / new / open / overdue / SLA breached / chargeable work orders; scheduled, in progress, completed today, overdue visits, awaiting approval, completed-not-invoiced.
+- Logged vs resolved (daily 14 days, weekly 8, monthly 6), open work orders by status and priority, engineers now (available, on site, travelling, on leave, jobs today, finished today).
+- Service charges in ₹ for the range: estimated, approved, invoiced, **collected = visits marked Paid only** (part-paid counted separately, never as collected), completed not invoiced.
+- Upcoming visits, overdue visits, recent work orders, pending approvals, recently updated records, my notifications. Refreshes every minute.
+- New list filters behind the cards: work orders `from`, `to`, `coverage`, `overdue=1`; visits `invoice`, `completedOn`, `overdue=1`.
+
 ## Phase 2: Call Planner
 
 **Service calls** (top menu → Call Planner). A service call is one planned site visit. A ticket can have several (first visit, follow-ups); AMC visits, installations, inspections and PM visits can be made without a ticket.

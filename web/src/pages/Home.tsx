@@ -8,6 +8,7 @@ import { api, ApiError, CALL_STATUS_BADGE, todayIST } from '../api';
 import { ago } from '../components/maps';
 import { useCan } from '../App';
 import { PerformanceView } from './performance/Performance';
+import { CommandCentre } from './home/CommandCentre';
 
 type Dash = { key: string; label: string };
 type Row = Record<string, unknown>;
@@ -57,6 +58,24 @@ export function Home() {
   };
   const showsMonth = current && ['home', 'tickets', 'engineers'].includes(current.key) && params.get('sub') !== 'performance';
 
+  const picker =
+    dashboards && dashboards.length > 1 ? (
+      <select className="dash-select" value={current?.key} onChange={(e) => choose(e.target.value)} aria-label="Dashboard">
+        {dashboards.map((d) => (
+          <option key={d.key} value={d.key}>
+            {d.label === 'Home' ? 'Command centre' : `${d.label} dashboard`}
+          </option>
+        ))}
+      </select>
+    ) : null;
+  if (current?.key === 'home')
+    return (
+      <>
+        {picker && <div className="dash-switch">{picker}</div>}
+        <CommandCentre />
+      </>
+    );
+
   return (
     <>
       <div className="page-head dash-head">
@@ -70,20 +89,11 @@ export function Home() {
               Month <input type="month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} />
             </label>
           )}
-          {dashboards && dashboards.length > 1 && (
-            <select className="dash-select" value={current?.key} onChange={(e) => choose(e.target.value)} aria-label="Dashboard">
-              {dashboards.map((d) => (
-                <option key={d.key} value={d.key}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-          )}
+          {picker}
         </div>
       </div>
       {error && <div className="alert alert-error">{error}</div>}
       {dashboards && dashboards.length === 0 && <p className="muted">No dashboards for your role.</p>}
-      {current?.key === 'home' && <HomeView month={month} />}
       {current?.key === 'calls' && <CallsView />}
       {current?.key === 'tickets' && <TicketsView month={month} />}
       {current?.key === 'amc' && <AmcView />}
@@ -113,7 +123,7 @@ function useDash<T>(key: string, month?: string) {
   return { data, error };
 }
 
-function Card({ label, value, hint, to, tone }: { label: string; value: ReactNode; hint?: string; to?: string; tone?: 'warn' | 'bad' | 'good' }) {
+export function Card({ label, value, hint, to, tone }: { label: string; value: ReactNode; hint?: string; to?: string; tone?: 'warn' | 'bad' | 'good' }) {
   const body = (
     <>
       <span className="kpi-label">{label}</span>
@@ -135,7 +145,7 @@ function Loading({ error }: { error: string }) {
 }
 
 /** Simple bar list: one row per item, bar length = share of the largest. */
-function BarList({ items, color = SERIES.logged, empty = 'Nothing yet.' }: { items: { label: string; n: number; to?: string }[]; color?: string; empty?: string }) {
+export function BarList({ items, color = SERIES.logged, empty = 'Nothing yet.' }: { items: { label: string; n: number; to?: string }[]; color?: string; empty?: string }) {
   const max = Math.max(1, ...items.map((i) => i.n));
   if (!items.length) return <p className="muted small">{empty}</p>;
   return (
@@ -150,121 +160,6 @@ function BarList({ items, color = SERIES.logged, empty = 'Nothing yet.' }: { ite
         </li>
       ))}
     </ul>
-  );
-}
-
-// ---- Home ----------------------------------------------------------------------------
-
-type HomeData = {
-  month: string;
-  cards: Record<string, number>;
-  trend: { month: string; logged: number; completed: number }[];
-  openWork: Row[];
-  byEngineer: { id: number; name: string; zone: string; completed: number; asLead: number; open: number; today: number }[];
-  canTickets: boolean;
-  canCalls: boolean;
-};
-
-function HomeView({ month }: { month: string }) {
-  const { data, error } = useDash<HomeData>('home', month);
-  const [filter, setFilter] = useState('All');
-  const [q, setQ] = useState('');
-  const statuses = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of data?.openWork ?? []) m.set(String(r.status), (m.get(String(r.status)) ?? 0) + 1);
-    return [...m.entries()];
-  }, [data]);
-  if (!data) return <Loading error={error} />;
-  const c = data.cards;
-  const rows = data.openWork.filter(
-    (r) =>
-      (filter === 'All' || r.status === filter) &&
-      (!q || [r.no, r.subject, r.customerName, r.siteName, r.city, r.contactName, r.contactMobile].some((v) => String(v ?? '').toLowerCase().includes(q.toLowerCase()))),
-  );
-  const isNow = month === todayIST().slice(0, 7);
-
-  return (
-    <>
-      <div className="kpi-grid">
-        {data.canCalls && <Card label={`Total calls · ${monthLabel(month)}`} value={c.callsInMonth} hint="Service calls logged" to="/planner" />}
-        {data.canCalls && <Card label={`Completed work orders · ${monthLabel(month)}`} value={c.completedInMonth} tone="good" hint={c.callsInMonth ? `${Math.round((c.completedInMonth / Math.max(1, c.callsInMonth)) * 100)}% of logged` : undefined} />}
-        {data.canCalls && <Card label="Open calls (now)" value={c.openCalls} to="/planner" />}
-        {data.canCalls && <Card label="Waiting for a date" value={c.needDate} tone={c.needDate ? 'warn' : undefined} hint="Pending assignment + reschedule" to="/planner?view=board" />}
-        {data.canCalls && <Card label="Visits today" value={c.visitsToday} to="/planner?view=board" />}
-        {data.canTickets && <Card label="New work orders" value={c.ticketsNew} tone={c.ticketsNew ? 'warn' : undefined} hint={`${c.ticketsOpen} open in all`} to="/tickets?status=New" />}
-        {data.canTickets && <Card label={`Work Orders · ${monthLabel(month)}`} value={c.ticketsInMonth} to="/tickets" />}
-        {data.canTickets && <Card label="SLA breached (open)" value={c.slaBreached} tone={c.slaBreached ? 'bad' : 'good'} to="/tickets" />}
-      </div>
-
-      {data.canCalls && (
-        <div className="dash-row">
-          <section className="card dash-trend">
-            <h2 className="section-title">Calls by month</h2>
-            <Trend data={data.trend} />
-          </section>
-          <section className="card">
-            <h2 className="section-title">
-              Calls completed by engineers <span className="muted small">· {monthLabel(month)}</span>
-            </h2>
-            <div className="table-wrap">
-              <table className="compact">
-                <thead>
-                  <tr>
-                    <th>Engineer</th>
-                    <th className="num">Completed</th>
-                    <th className="num">As lead</th>
-                    <th className="num">Open</th>
-                    <th className="num">Today</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.byEngineer.map((e) => (
-                    <tr key={e.id}>
-                      <td>
-                        {e.name}
-                        <div className="muted small">{e.zone}</div>
-                      </td>
-                      <td className="num">
-                        <b>{e.completed}</b>
-                      </td>
-                      <td className="num">{e.asLead}</td>
-                      <td className="num">{e.open}</td>
-                      <td className="num">{e.today}</td>
-                    </tr>
-                  ))}
-                  {data.byEngineer.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="empty">No engineers.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
-      )}
-
-      <section className="card">
-        <div className="section-head">
-          <h2 className="section-title">
-            Open calls &amp; tickets by status <span className="count">{data.openWork.length}</span>
-          </h2>
-          <input type="search" placeholder="Customer, site, contact, number…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search open work" />
-        </div>
-        {!isNow && <p className="hint">This list is always as of now (the month changes only the cards and charts).</p>}
-        <div className="chips status-chips">
-          <button type="button" className={`chip${filter === 'All' ? ' on' : ''}`} onClick={() => setFilter('All')}>
-            All {data.openWork.length}
-          </button>
-          {statuses.map(([s, n]) => (
-            <button type="button" key={s} className={`chip${filter === s ? ' on' : ''}`} onClick={() => setFilter(s)}>
-              {s} {n}
-            </button>
-          ))}
-        </div>
-        <WorkTable rows={rows} />
-      </section>
-    </>
   );
 }
 
@@ -330,37 +225,6 @@ function WorkTable({ rows, showDate = true }: { rows: Row[]; showDate?: boolean 
 }
 
 /** Grouped bars: calls logged vs completed per month (one axis, from zero). */
-function Trend({ data }: { data: { month: string; logged: number; completed: number }[] }) {
-  const max = Math.max(1, ...data.flatMap((d) => [d.logged, d.completed]));
-  const [hover, setHover] = useState<number | null>(null);
-  return (
-    <div className="trend">
-      <div className="legend small">
-        <span className="lg-key" style={{ ['--k' as string]: SERIES.logged }}>Logged</span>
-        <span className="lg-key" style={{ ['--k' as string]: SERIES.completed }}>Completed</span>
-      </div>
-      <div className="trend-plot" role="img" aria-label={`Calls by month: ${data.map((d) => `${monthLabel(d.month)} ${d.logged} logged, ${d.completed} completed`).join('; ')}`}>
-        {data.map((d, n) => (
-          <div key={d.month} className={`trend-col${hover === n ? ' hover' : ''}`} onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(null)}>
-            {hover === n && (
-              <div className="trend-tip">
-                <b>{monthLabel(d.month)}</b>
-                <br />
-                Logged {d.logged} · Completed {d.completed}
-              </div>
-            )}
-            <div className="trend-bars">
-              <span className="tb" style={{ height: `${(d.logged / max) * 100}%`, background: SERIES.logged }} />
-              <span className="tb" style={{ height: `${(d.completed / max) * 100}%`, background: SERIES.completed }} />
-            </div>
-            <span className="trend-x">{new Date(`${d.month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short' })}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // ---- Service Calls --------------------------------------------------------------------
 
 type CallsData = { today: string; byStatus: { status: string; n: number }[]; next7: { day: string; n: number }[]; todayVisits: Row[]; needDate: Row[]; waiting: Row[]; overdue: Row[] };

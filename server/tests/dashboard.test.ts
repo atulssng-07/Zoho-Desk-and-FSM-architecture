@@ -85,3 +85,63 @@ describe('dashboards', () => {
     await acct.get('/api/dashboard/engineers').expect(403);
   });
 });
+
+describe('home command centre', () => {
+  it('cards, trends, engineers, charges, activity; filters; the lists behind the cards agree', async () => {
+    const { coord, customer, contact, site, cat, rahul, call } = await setup();
+    const { tickets } = await import('../src/db/schema.js');
+    const r = (p: string) => ({ priority: p, responseHrs: 2, resolutionHrs: 24, businessHoursOnly: false, includeSaturday: true, escalateL1UserId: coord.user.id, escalateL2UserId: coord.user.id });
+    await coord.post('/api/sla-policies', { policyName: 'Std', rules: ['P1', 'P2', 'P3', 'P4'].map(r) }).expect(201);
+    const sub = (await coord.post('/api/ticket-categories', { categoryName: 'Camera', parentId: cat.id, defaultPriority: 'P3' }).expect(201)).body;
+    // No AMC: every work order is chargeable
+    const wo = async (subject: string, priority: string) =>
+      (await coord.post('/api/tickets', { source: 'Phone', customerId: customer.id, siteId: site.id, contactId: contact.id, categoryId: cat.id, subcategoryId: sub.id, subject, description: 'x', priority, chargeType: 'Visit charge', serviceCharge: 500, confirmDuplicate: true }).expect(201)).body;
+    const t1 = await wo('Camera 4 offline', 'P2');
+    const t2 = await wo('NVR beeping', 'P3');
+    const t3 = await wo('Old fault', 'P1');
+    // t3 is long overdue (resolution time passed)
+    await db.update(tickets).set({ resolutionDueAt: new Date(Date.now() - 3_600_000), responseDueAt: new Date(Date.now() - 7_200_000) }).where(eq(tickets.id, t3.id));
+
+    // Visits: one completed today with charges not invoiced, one overdue, one pending approval
+    const a = await call('Done today');
+    const b = await call('Missed visit');
+    const c2 = await call('Needs approval');
+    await db.execute(sql`insert into call_engineers (call_id, engineer_id, is_lead) values (${a.id}, ${rahul.id}, true)`);
+    await db.update(serviceCalls).set({ status: 'Completed', completedAt: new Date(), scheduledDate: TODAY, estimatedTotal: 1500, approvedAmount: 1500, approvalStatus: 'Approved', invoiceStatus: 'Not invoiced' }).where(eq(serviceCalls.id, a.id));
+    await db.update(serviceCalls).set({ status: 'Scheduled', scheduledDate: '2020-01-01', approvalStatus: 'Not needed' }).where(eq(serviceCalls.id, b.id));
+    await db.update(serviceCalls).set({ approvalStatus: 'Pending', estimatedTotal: 900, scheduledDate: TODAY }).where(eq(serviceCalls.id, c2.id));
+
+    const d = (await coord.get('/api/dashboard-command').expect(200)).body;
+    expect(d.cards).toMatchObject({ total: 3, new: 3, open: 3, overdue: 1, slaBreached: 1, chargeable: 3, completedToday: 1, overdueVisits: 1, pendingApproval: 1, pendingCharges: 1 });
+    expect(d.trend.daily).toHaveLength(14);
+    expect(d.trend.weekly).toHaveLength(8);
+    expect(d.trend.monthly).toHaveLength(6);
+    expect(d.trend.daily.at(-1)).toMatchObject({ start: TODAY, logged: 3, resolved: 0 });
+    expect(d.byPriority).toEqual([{ priority: 'P1', n: 1 }, { priority: 'P2', n: 1 }, { priority: 'P3', n: 1 }]);
+    expect(d.engineers).toMatchObject({ completedToday: 1, onLeave: 0 });
+    expect(d.money).toMatchObject({ estimated: 2400, approved: 1500, invoiced: 0, collected: 0, pendingInvoice: 1500 });
+    expect(d.overdue.map((x: { no: string }) => x.no)).toEqual([b.callNo]);
+    expect(d.recent).toHaveLength(3);
+
+    // Payment recorded: only then is it "collected"
+    await db.update(serviceCalls).set({ invoiceStatus: 'Invoiced', paymentStatus: 'Paid', actualCharge: 1770 }).where(eq(serviceCalls.id, a.id));
+    expect((await coord.get('/api/dashboard-command').expect(200)).body.money).toMatchObject({ invoiced: 1770, collected: 1770, pendingInvoice: 0 });
+
+    // Filters
+    expect((await coord.get('/api/dashboard-command?priority=P1').expect(200)).body.cards).toMatchObject({ total: 1, overdue: 1, chargeable: 1 });
+    expect((await coord.get(`/api/dashboard-command?engineerId=${rahul.id}`).expect(200)).body.cards).toMatchObject({ completedToday: 1, overdueVisits: 0 });
+    expect((await coord.get('/api/dashboard-command?from=2020-01-01&to=2020-01-31').expect(200)).body.cards.total).toBe(0);
+    await coord.get('/api/dashboard-command?from=2026-12-10&to=2026-12-01').expect(422);
+
+    // The lists behind the cards give the same numbers
+    expect((await coord.get('/api/tickets?overdue=1').expect(200)).body.total).toBe(1);
+    expect((await coord.get('/api/tickets?status=open&coverage=Chargeable').expect(200)).body.total).toBe(3);
+    expect((await coord.get('/api/tickets?status=open&coverage=AMC').expect(200)).body.total).toBe(0);
+    expect((await coord.get(`/api/tickets?from=${TODAY}&to=${TODAY}`).expect(200)).body.total).toBe(3);
+    expect((await coord.get(`/api/calls?status=Completed&completedOn=${TODAY}`).expect(200)).body.total).toBe(1);
+    expect((await coord.get('/api/calls?overdue=1').expect(200)).body.items.map((x: { id: number }) => x.id)).toEqual([b.id]);
+    expect((await coord.get('/api/calls?status=Completed&invoice=Not%20invoiced').expect(200)).body.total).toBe(0);
+    void t1;
+    void t2;
+  });
+});

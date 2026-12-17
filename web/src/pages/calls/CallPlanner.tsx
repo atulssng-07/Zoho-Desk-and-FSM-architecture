@@ -118,7 +118,7 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
   const [data, setData] = useState<CallList | null>(null);
   const [search, setSearch] = useState(get('q'));
   const [error, setError] = useState('');
-  const keys = ['q', 'status', 'callType', 'priority', 'coverage', 'engineerId', 'zoneId', 'material', 'approval', 'from', 'to', 'unscheduled', 'page'];
+  const keys = ['q', 'status', 'callType', 'priority', 'coverage', 'engineerId', 'zoneId', 'material', 'approval', 'from', 'to', 'unscheduled', 'invoice', 'completedOn', 'overdue', 'customerId', 'page'];
   const query = keys.map((k) => `${k}=${encodeURIComponent(get(k))}`).join('&');
 
   useEffect(() => {
@@ -186,6 +186,21 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
           Clear
         </Link>
       </form>
+      {(['invoice', 'completedOn', 'overdue', 'customerId'] as const).some((k) => get(k)) && (
+        <p className="filter-chips small">
+          Filtered:{' '}
+          {(['invoice', 'completedOn', 'overdue', 'customerId'] as const)
+            .filter((k) => get(k))
+            .map((k) => (
+              <span key={k} className="chip">
+                {{ invoice: `Invoice: ${get(k)}`, completedOn: `Completed on ${get(k)}`, overdue: 'Overdue (visit date passed)', customerId: `Customer #${get(k)}` }[k]}
+                <button type="button" onClick={() => update({ [k]: '' })} aria-label={`Remove ${k} filter`}>
+                  ×
+                </button>
+              </span>
+            ))}
+        </p>
+      )}
 
       <div className="table-wrap">
         <table className="planner-table">

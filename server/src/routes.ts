@@ -1,3 +1,4 @@
+import { commandCentre } from './dashboard/command.service.js';
 import { getBranding, getCompany, logoImage, saveCompany, saveLogo } from './settings/company.service.js';
 import { globalSearch } from './search/search.service.js';
 import { attendanceBoard, linkLystlocCustomerSite, linkStaff, listLystlocCustomers, lystlocCustomerContactList, lystlocStaff, refreshAttendance, saveAttendance, syncLiveTracking, syncLystlocCustomers } from './lystloc/lystloc.service.js';
@@ -356,6 +357,12 @@ export function apiRoutes(
   const dashCtx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone });
   api.get('/dashboard', async (req, res) => {
     res.json({ dashboards: dashboardsFor(req.access!) });
+  });
+  // Home command centre (filters: from, to, customerId, engineerId, priority, status, callType)
+  api.get('/dashboard-command', async (req, res) => {
+    if (!dashboardsFor(req.access!).some((d) => d.key === 'home')) throw new HttpError(403, 'No access.');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await commandCentre(db, dashCtx(req), req.query as Record<string, unknown>));
   });
   api.get('/dashboard/:key', async (req, res) => {
     const key = String(req.params.key);
@@ -789,6 +796,10 @@ export function apiRoutes(
     customerId: optionalId,
     siteId: optionalId,
     agentId: optionalId,
+    coverage: z.enum(['Warranty', 'AMC', 'Chargeable']).optional().or(z.literal('').transform(() => undefined)),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+    overdue: z.enum(['1', 'true']).optional().transform((v) => !!v),
     page: z.coerce.number().int().min(1).max(100_000).default(1),
   });
   const ctx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, today: today() });
@@ -941,6 +952,9 @@ export function apiRoutes(
     unscheduled: z.enum(['1', 'true']).optional().transform((v) => !!v),
     material: z.enum(MATERIAL_STATUSES).optional().or(z.literal('').transform(() => undefined)),
     approval: z.enum(['Not needed', 'Pending', 'Approved', 'Rejected']).optional().or(z.literal('').transform(() => undefined)),
+    invoice: z.enum(INVOICE_STATUSES).optional().or(z.literal('').transform(() => undefined)),
+    completedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+    overdue: z.enum(['1', 'true']).optional().transform((v) => !!v),
     sort: z.enum(['scheduled', 'created']).optional(),
     page: z.coerce.number().int().min(1).max(100_000).default(1),
     pageSize: z.coerce.number().int().min(10).max(500).default(25),
@@ -950,7 +964,7 @@ export function apiRoutes(
   api.get('/calls', async (req, res) => {
     const parsed = callListSchema.safeParse(req.query);
     if (!parsed.success) throw badQuery(parsed.error);
-    res.json(await listCalls(db, parsed.data, config.timezone, viewer(req)));
+    res.json(await listCalls(db, { ...parsed.data, today: today(), tz: config.timezone }, config.timezone, viewer(req)));
   });
   api.get('/calls/board', async (req, res) => {
     const zoneId = req.query.zoneId ? Number(req.query.zoneId) : undefined;

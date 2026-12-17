@@ -200,6 +200,11 @@ export type CallListQuery = {
   unscheduled?: boolean;
   material?: string;
   approval?: string;
+  invoice?: string;
+  completedOn?: string; // completed on this date
+  overdue?: boolean; // open, visit date passed
+  today?: string;
+  tz?: string;
   sort?: 'scheduled' | 'created';
   page: number;
   pageSize: number;
@@ -241,6 +246,9 @@ function listConditions(query: CallListQuery, viewer?: { userId: number; access:
   if (query.unscheduled) conds.push(or(isNull(serviceCalls.scheduledDate), eq(serviceCalls.status, 'Reschedule Required'))!);
   if (query.material) conds.push(eq(serviceCalls.materialStatus, query.material));
   if (query.approval) conds.push(eq(serviceCalls.approvalStatus, query.approval));
+  if (query.invoice) conds.push(eq(serviceCalls.invoiceStatus, query.invoice as (typeof serviceCalls.$inferSelect)['invoiceStatus']));
+  if (query.completedOn) conds.push(sql`(${serviceCalls.completedAt} at time zone ${query.tz ?? 'UTC'})::date = ${query.completedOn}::date`);
+  if (query.overdue && query.today) conds.push(inArray(serviceCalls.status, OPEN), sql`${serviceCalls.scheduledDate} < ${query.today}::date`);
   return and(...conds);
 }
 

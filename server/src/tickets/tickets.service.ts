@@ -123,6 +123,10 @@ export type TicketListQuery = {
   customerId?: number;
   siteId?: number;
   agentId?: number;
+  coverage?: string;
+  from?: string; // logged on or after (date)
+  to?: string;
+  overdue?: boolean; // open and past the resolution time
   page: number;
   pageSize: number;
 };
@@ -145,6 +149,10 @@ export async function listTickets(db: Db, query: TicketListQuery, timezone: stri
   if (query.customerId) conditions.push(eq(tickets.customerId, query.customerId));
   if (query.siteId) conditions.push(eq(tickets.siteId, query.siteId));
   if (query.agentId) conditions.push(eq(tickets.agentId, query.agentId));
+  if (query.coverage) conditions.push(eq(tickets.coverage, query.coverage as Ticket['coverage']));
+  if (query.from) conditions.push(sql`(${tickets.createdAt} at time zone ${timezone})::date >= ${query.from}::date`);
+  if (query.to) conditions.push(sql`(${tickets.createdAt} at time zone ${timezone})::date <= ${query.to}::date`);
+  if (query.overdue) conditions.push(inArray(tickets.status, OPEN_STATUSES), sql`${tickets.resolutionDueAt} < now()`);
 
   const rows = await db
     .select({ t: tickets, customerName: customers.customerName, siteName: sites.siteName, agentName: users.fullName, categoryName: ticketCategories.categoryName })
