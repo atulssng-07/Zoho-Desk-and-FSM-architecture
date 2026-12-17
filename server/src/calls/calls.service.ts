@@ -270,6 +270,8 @@ export async function listCalls(db: Db, query: CallListQuery, timezone: string, 
       customerName: customers.customerName,
       siteName: sites.siteName,
       city: sites.city,
+      siteLat: sites.latitude,
+      siteLng: sites.longitude,
       zone: zones.name,
       categoryName: ticketCategories.categoryName,
       contactName: contacts.contactName,
@@ -316,6 +318,10 @@ export async function listCalls(db: Db, query: CallListQuery, timezone: string, 
       customerName: r.customerName,
       siteName: r.siteName,
       city: r.city,
+      siteId: r.c.siteId,
+      siteLat: r.siteLat,
+      siteLng: r.siteLng,
+      estHours: r.c.estHours,
       zone: r.zone,
       contactName: r.contactName,
       contactMobile: r.contactMobile,
@@ -340,6 +346,54 @@ export async function listCalls(db: Db, query: CallListQuery, timezone: string, 
     };
   });
   return { items, page: query.page, pageSize: query.pageSize, total, pages: Math.max(1, Math.ceil(total / query.pageSize)) };
+}
+
+/** Reschedule history: every date change with who asked and why (newest first). */
+export async function rescheduleHistory(db: Db, q: { from?: string; to?: string; requestedBy?: string; page: number }, timezone: string, viewer?: { userId: number; access: Access }) {
+  const where = and(
+    listConditions({ page: 1, pageSize: 1 }, viewer),
+    q.from ? sql`(${callReschedules.createdAt} at time zone ${timezone})::date >= ${q.from}::date` : sql`true`,
+    q.to ? sql`(${callReschedules.createdAt} at time zone ${timezone})::date <= ${q.to}::date` : sql`true`,
+    q.requestedBy ? eq(callReschedules.requestedBy, q.requestedBy) : sql`true`,
+  );
+  const size = 50;
+  const [{ total } = { total: 0 }] = await db.select({ total: count() }).from(callReschedules).innerJoin(serviceCalls, eq(serviceCalls.id, callReschedules.callId)).innerJoin(customers, eq(customers.id, serviceCalls.customerId)).innerJoin(sites, eq(sites.id, serviceCalls.siteId)).where(where);
+  const items = await db
+    .select({
+      id: callReschedules.id,
+      callId: serviceCalls.id,
+      callNo: serviceCalls.callNo,
+      subject: serviceCalls.subject,
+      status: serviceCalls.status,
+      customerName: customers.customerName,
+      siteName: sites.siteName,
+      fromDate: callReschedules.fromDate,
+      fromSlot: callReschedules.fromSlot,
+      toDate: callReschedules.toDate,
+      toSlot: callReschedules.toSlot,
+      requestedBy: callReschedules.requestedBy,
+      reason: callReschedules.reason,
+      byName: users.fullName,
+      createdAt: callReschedules.createdAt,
+    })
+    .from(callReschedules)
+    .innerJoin(serviceCalls, eq(serviceCalls.id, callReschedules.callId))
+    .innerJoin(customers, eq(customers.id, serviceCalls.customerId))
+    .innerJoin(sites, eq(sites.id, serviceCalls.siteId))
+    .leftJoin(users, eq(users.id, callReschedules.userId))
+    .where(where)
+    .orderBy(desc(callReschedules.createdAt), desc(callReschedules.id))
+    .limit(size)
+    .offset((q.page - 1) * size);
+  const byWho = await db
+    .select({ requestedBy: callReschedules.requestedBy, n: count() })
+    .from(callReschedules)
+    .innerJoin(serviceCalls, eq(serviceCalls.id, callReschedules.callId))
+    .innerJoin(customers, eq(customers.id, serviceCalls.customerId))
+    .innerJoin(sites, eq(sites.id, serviceCalls.siteId))
+    .where(where)
+    .groupBy(callReschedules.requestedBy);
+  return { items, total, page: q.page, pages: Math.max(1, Math.ceil(total / size)), byWho };
 }
 
 /** Dispatch board: engineers x days, with their calls; plus the calls waiting for a date. */

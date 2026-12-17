@@ -162,6 +162,15 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - **Export:** Excel `.xlsx` (all matching rows, up to 10,000, company name and filters on top, ₹ format) via `GET /api/tickets/export.xlsx` (same filters, or `ids=`); **PDF** = print view with logo (browser "Save as PDF", up to 200 rows).
 - Phones get cards instead of the wide table. API: `GET /api/tickets?sort&dir&pageSize&withCounts&categoryId&engineerId…`, `POST /api/tickets/bulk-assign {ids, agentId|null}`.
 
+### Call Planner views (phase 4)
+Tabs: **List · Day · Week by engineer · Month · Kanban · Map · Reschedules**.
+- **Day:** engineers × hours (08:00–20:00). Drag a waiting or planned visit onto an engineer at a time (to the half hour; length = the visit's estimate, old slot, or 2 h) or onto *All day*. Same checks as the week board: skill/zone/leave warnings, overbook (with permission and reason), reschedule needs who asked + why. Overlapping visits for one engineer get a red outline; a line shows the current time; per-engineer load bar (jobs and hours).
+- **Week by engineer** (dispatch board): load bar per engineer for the week and per day, jobs-per-day totals vs engineer capacity.
+- **Map:** one day's visits on the map (site pins) plus, for today, engineers' live positions; list beside it; sites without a location are flagged.
+- **Reschedules:** every date change with from → to, who asked (Customer / Engineer / Office), reason, who did it; counts by who asked. `GET /api/calls/reschedules?from&to&requestedBy&page`.
+- Overdue alert above the views (visits past their date and not done → list).
+- Visit rows now include `siteLat`, `siteLng`, `estHours`; `status=all` is accepted by the lists.
+
 ## Phase 2: Call Planner
 
 **Service calls** (top menu → Call Planner). A service call is one planned site visit. A ticket can have several (first visit, follow-ups); AMC visits, installations, inspections and PM visits can be made without a ticket.

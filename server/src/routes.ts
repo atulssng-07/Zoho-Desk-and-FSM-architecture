@@ -88,8 +88,7 @@ import {
   updateCall,
   canOnCall,
   getCall,
-  leaveCall,
-} from './calls/calls.service.js';
+  leaveCall, rescheduleHistory } from './calls/calls.service.js';
 import { listMine, markRead, myDevices, pushPublicKey, subscribe, unsubscribe, notify } from './notifications/notifications.service.js';
 import { createCategory, getCategory, listCategories, updateCategory } from './ticket-categories/ticket-categories.service.js';
 import { createEngineer, getEngineerDetail, listEngineers, removeEngineer, updateEngineer, userOptions } from './engineers/engineers.service.js';
@@ -793,7 +792,7 @@ export function apiRoutes(
   // 1.9 Ticket (+ 1.11 timeline)
   const ticketListSchema = z.object({
     q: z.string().max(100).optional(),
-    status: z.union([z.enum(TICKET_STATUSES), z.literal('open'), z.literal('closed')]).optional().or(z.literal('').transform(() => undefined)),
+    status: z.union([z.enum(TICKET_STATUSES), z.literal('open'), z.literal('closed')]).optional().or(z.literal('').transform(() => undefined)).or(z.literal('all').transform(() => undefined)),
     priority: z.enum(PRIORITIES).optional().or(z.literal('').transform(() => undefined)),
     sla: z.enum(SLA_STATUSES).optional().or(z.literal('').transform(() => undefined)),
     customerId: optionalId,
@@ -971,7 +970,7 @@ export function apiRoutes(
   // Phase 2: Call Planner
   const callListSchema = z.object({
     q: z.string().max(100).optional(),
-    status: z.union([z.enum(CALL_STATUSES), z.literal('open'), z.literal('closed')]).optional().or(z.literal('').transform(() => undefined)),
+    status: z.union([z.enum(CALL_STATUSES), z.literal('open'), z.literal('closed')]).optional().or(z.literal('').transform(() => undefined)).or(z.literal('all').transform(() => undefined)),
     callType: z.string().max(60).optional().or(z.literal('').transform(() => undefined)),
     priority: z.enum(PRIORITIES).optional().or(z.literal('').transform(() => undefined)),
     coverage: z.enum(['Warranty', 'AMC', 'Chargeable']).optional().or(z.literal('').transform(() => undefined)),
@@ -998,6 +997,18 @@ export function apiRoutes(
     const parsed = callListSchema.safeParse(req.query);
     if (!parsed.success) throw badQuery(parsed.error);
     res.json(await listCalls(db, { ...parsed.data, today: today(), tz: config.timezone }, config.timezone, viewer(req)));
+  });
+  api.get('/calls/reschedules', async (req, res) => {
+    const p = z
+      .object({
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+        requestedBy: z.enum(['Customer', 'Engineer', 'Office']).optional().or(z.literal('').transform(() => undefined)),
+        page: z.coerce.number().int().min(1).max(10_000).default(1),
+      })
+      .safeParse(req.query);
+    if (!p.success) throw badQuery(p.error);
+    res.json(await rescheduleHistory(db, p.data, config.timezone, viewer(req)));
   });
   api.get('/calls/board', async (req, res) => {
     const zoneId = req.query.zoneId ? Number(req.query.zoneId) : undefined;

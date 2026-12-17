@@ -527,6 +527,10 @@ export type CallRow = {
   customerName: string;
   siteName: string;
   city: string;
+  siteId?: number;
+  siteLat?: number | null;
+  siteLng?: number | null;
+  estHours?: number | null;
   zone: string;
   contactName: string | null;
   contactMobile: string | null;

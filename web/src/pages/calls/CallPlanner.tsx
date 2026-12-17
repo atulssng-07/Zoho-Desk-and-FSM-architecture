@@ -1,4 +1,4 @@
-/** Phase 2: Call Planner. Every service call in one place: List, Dispatch Board, Calendar, Kanban. */
+/** Call Planner: List, Day timeline, Week by engineer (dispatch), Month, Kanban, Map, Reschedules. */
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -21,13 +21,16 @@ import {
   type Zone,
 } from '../../api';
 import { Can, useCan } from '../../App';
-import { sendSchedule } from './ScheduleForm';
+import { DayView, HistoryView, MapDayView, useScheduler } from './PlannerViews';
 
 const VIEWS = [
   ['list', 'List'],
-  ['board', 'Dispatch Board'],
-  ['calendar', 'Calendar'],
+  ['day', 'Day'],
+  ['board', 'Week · by engineer'],
+  ['calendar', 'Month'],
   ['kanban', 'Kanban'],
+  ['map', 'Map'],
+  ['history', 'Reschedules'],
 ] as const;
 
 export function CallPlanner() {
@@ -36,8 +39,10 @@ export function CallPlanner() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [zones, setZones] = useState<Zone[]>([]);
   const [engineers, setEngineers] = useState<{ id: number; engineerName: string }[]>([]);
+  const [overdue, setOverdue] = useState(0);
 
   useEffect(() => {
+    api<CallList>('GET', '/calls?overdue=1&status=all&pageSize=10').then((r) => setOverdue(r.total)).catch(() => undefined);
     getMeta().then(setMeta).catch(() => undefined);
     getZones().then(setZones).catch(() => undefined);
     api<{ items: { id: number; engineerName: string }[] }>('GET', '/engineers?page=1').then((r) => setEngineers(r.items)).catch(() => undefined);
@@ -69,6 +74,12 @@ export function CallPlanner() {
           </Can>
         </div>
       </div>
+      {overdue > 0 && view !== 'list' && (
+        <div className="alert alert-error overdue-alert">
+          ⚠ {overdue} visit{overdue === 1 ? ' is' : 's are'} past {overdue === 1 ? 'its' : 'their'} date and not done.{' '}
+          <Link to="/planner?view=list&overdue=1&status=all">Show {overdue === 1 ? 'it' : 'them'}</Link>
+        </div>
+      )}
       <nav className="tabs" aria-label="Views">
         {VIEWS.map(([k, label]) => (
           <a key={k} href={`?view=${k}`} className={view === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setView(k); }}>
@@ -80,6 +91,9 @@ export function CallPlanner() {
       {view === 'board' && <BoardView zones={zones} />}
       {view === 'calendar' && <CalendarView />}
       {view === 'kanban' && <KanbanView />}
+      {view === 'day' && <DayView zones={zones} />}
+      {view === 'map' && <MapDayView />}
+      {view === 'history' && <HistoryView />}
     </>
   );
 }
@@ -312,14 +326,9 @@ const mondayOf = (iso: string) => addDays(iso, -((weekday(iso) + 6) % 7));
 
 function BoardView({ zones }: { zones: Zone[] }) {
   const canAssign = useCan('Service Call', 'assign');
-  const canOverbook = useCan('Service Call', 'overbook');
   const [start, setStart] = useState(mondayOf(todayIST()));
   const [zoneId, setZoneId] = useState('');
   const [data, setData] = useState<BoardData | null>(null);
-  const [pending, setPending] = useState<{ call: CallRow; date: string; engineerId: number; warnings?: string[]; overbook?: string; needsReason?: boolean } | null>(null);
-  const [reason, setReason] = useState('');
-  const [resch, setResch] = useState({ requestedBy: '', reason: '' });
-  const [message, setMessage] = useState('');
   const days = useMemo(() => Array.from({ length: 7 }, (_, n) => addDays(start, n)), [start]);
   const today = todayIST();
 
@@ -327,27 +336,9 @@ function BoardView({ zones }: { zones: Zone[] }) {
     api<BoardData>('GET', `/calls/board?from=${start}&to=${addDays(start, 6)}${zoneId ? `&zoneId=${zoneId}` : ''}`)
       .then(setData)
       .catch((e) => setMessage(e instanceof ApiError ? e.message : 'Could not load the board.'));
-  }, [start, zoneId]);
+  }, [start, zoneId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { drop, panel, message, setMessage } = useScheduler(() => load(), (id) => data?.engineers.find((e) => e.id === id)?.name);
   useEffect(() => load(), [load]);
-
-  const drop = async (call: CallRow, date: string, engineerId: number, confirmWarnings = false, overbookReason = '', resch: { requestedBy: string; reason: string } = { requestedBy: '', reason: '' }) => {
-    setMessage('');
-    // Keep the slot and helpers; the dropped-on engineer becomes the lead
-    const helpers = call.engineers.filter((e) => !e.isLead && e.id !== engineerId).map((e) => e.id);
-    const res = await sendSchedule(call.id, { scheduledDate: date, slotStart: call.slotStart, slotEnd: call.slotEnd, leadEngineerId: engineerId, helperIds: helpers, confirmWarnings, overbookReason, ...resch });
-    if (!res) {
-      setPending(null);
-      setReason('');
-      setResch({ requestedBy: '', reason: '' });
-      setMessage(`${call.callNo} scheduled for ${shortDay(date)}.`);
-      load();
-      return;
-    }
-    if (res.warnings) setPending({ call, date, engineerId, warnings: res.warnings.map((w) => w.message), overbook: pending?.overbook });
-    else if (res.overbook) setPending({ call, date, engineerId, overbook: res.overbook, warnings: pending?.warnings });
-    else if (res.fields?.requestedBy || res.fields?.reason) setPending({ call, date, engineerId, warnings: pending?.warnings, overbook: pending?.overbook, needsReason: true });
-    else setMessage(res.error ?? Object.values(res.fields ?? {})[0] ?? 'Could not schedule.');
-  };
 
   const onDrop = (e: DragEvent, date: string, engineerId: number) => {
     e.preventDefault();
@@ -355,7 +346,6 @@ function BoardView({ zones }: { zones: Zone[] }) {
     const id = Number(e.dataTransfer.getData('text/call'));
     const call = [...(data?.calls ?? []), ...(data?.waiting ?? [])].find((c) => c.id === id);
     if (!call) return;
-    if (date < today) return setMessage('That day is in the past.');
     void drop(call, date, engineerId);
   };
   const dragProps = (c: CallRow) => ({
@@ -405,43 +395,7 @@ function BoardView({ zones }: { zones: Zone[] }) {
           </span>
         </div>
 
-        {pending && (
-          <div className="alert alert-warn" role="alert">
-            <b>
-              {pending.call.callNo} → {data?.engineers.find((e) => e.id === pending.engineerId)?.name}, {shortDay(pending.date)}
-            </b>
-            {pending.warnings?.map((w) => <div key={w}>{w}</div>)}
-            {pending.overbook && <div>{pending.overbook}</div>}
-            {pending.needsReason && (
-              <div className="inline-add" style={{ marginTop: 8 }}>
-                <span>Reschedule, asked by</span>
-                <select aria-label="Asked by" value={resch.requestedBy} onChange={(e) => setResch((r) => ({ ...r, requestedBy: e.target.value }))}>
-                  <option value="">Choose…</option>
-                  <option>Customer</option>
-                  <option>Engineer</option>
-                  <option>Office</option>
-                </select>
-                <input type="text" placeholder="Reason" aria-label="Reschedule reason" value={resch.reason} onChange={(e) => setResch((r) => ({ ...r, reason: e.target.value }))} />
-              </div>
-            )}
-            <div className="inline-add" style={{ marginTop: 8 }}>
-              {pending.overbook && canOverbook && <input type="text" placeholder="Reason to overbook" aria-label="Overbook reason" value={reason} onChange={(e) => setReason(e.target.value)} />}
-              {(!pending.overbook || canOverbook) && (
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  disabled={(!!pending.overbook && reason.trim().length < 5) || (!!pending.needsReason && (!resch.requestedBy || resch.reason.trim().length < 5))}
-                  onClick={() => drop(pending.call, pending.date, pending.engineerId, true, reason, resch)}
-                >
-                  {pending.needsReason ? 'Reschedule' : 'Schedule anyway'}
-                </button>
-              )}
-              <button type="button" className="link-btn" onClick={() => setPending(null)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
+        {panel}
 
         <div className="table-scroll">
           <table className="board">
@@ -463,6 +417,18 @@ function BoardView({ zones }: { zones: Zone[] }) {
                     <div className="muted small">
                       {e.zone} · max {e.maxJobsPerDay}/day {e.status !== 'Active' && `· ${e.status}`}
                     </div>
+                    {(() => {
+                      const week = (data?.calls ?? []).filter((c) => c.engineers.some((x) => x.id === e.id)).length;
+                      const cap = e.maxJobsPerDay * 6;
+                      return (
+                        <div className="small" title={`${week} jobs this week of about ${cap} (6 working days × ${e.maxJobsPerDay})`}>
+                          <div className={`load-bar${week >= cap ? ' full' : ''}`}>
+                            <span style={{ width: `${Math.min(100, (week / Math.max(1, cap)) * 100)}%` }} />
+                          </div>
+                          {week} job{week === 1 ? '' : 's'} this week
+                        </div>
+                      );
+                    })()}
                   </th>
                   {days.map((d) => {
                     const calls = (data?.calls ?? []).filter((c) => c.scheduledDate === d && c.engineers.some((x) => x.id === e.id));
@@ -473,8 +439,13 @@ function BoardView({ zones }: { zones: Zone[] }) {
                           <CallCard key={c.id} c={c} {...dragProps(c)} />
                         ))}
                         {calls.length > 0 && (
-                          <div className="muted small">
-                            {calls.length}/{e.maxJobsPerDay}
+                          <div className={`cell-load${full ? ' full' : ''}`} title={`${calls.length} of ${e.maxJobsPerDay} jobs`}>
+                            <i>
+                              <span style={{ width: `${Math.min(100, (calls.length / Math.max(1, e.maxJobsPerDay)) * 100)}%` }} />
+                            </i>
+                            <small>
+                              {calls.length}/{e.maxJobsPerDay}
+                            </small>
                           </div>
                         )}
                       </td>
@@ -483,6 +454,22 @@ function BoardView({ zones }: { zones: Zone[] }) {
                 </tr>
               ))}
             </tbody>
+            {data && (
+              <tfoot>
+                <tr>
+                  <th>Jobs per day</th>
+                  {days.map((d) => {
+                    const n = (data.calls ?? []).filter((c) => c.scheduledDate === d).length;
+                    const cap = data.engineers.filter((e) => e.status === 'Active').reduce((a, e) => a + e.maxJobsPerDay, 0);
+                    return (
+                      <td key={d} className="small" title={`${n} jobs of ${cap} engineer slots`}>
+                        <b>{n}</b> <span className="muted">/ {cap}</span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>

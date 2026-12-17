@@ -78,6 +78,17 @@ describe('dispatch', () => {
     await coord.put(`/api/calls/${c.id}/schedule`, { scheduledDate: d2, slotStart: '14:00', slotEnd: '16:00', leadEngineerId: rahul.id, requestedBy: 'Customer', reason: 'Principal busy on Monday' }).expect(200);
     const detail = (await coord.get(`/api/calls/${c.id}`)).body;
     expect(detail.reschedules).toMatchObject([{ fromDate: d1, fromSlot: '10:00–12:00', toDate: d2, toSlot: '14:00–16:00', requestedBy: 'Customer', reason: 'Principal busy on Monday' }]);
+    // Planner: reschedule history (with counts by who asked) and site location / estimate on each visit
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const h = (await coord.get(`/api/calls/reschedules?from=${today}&to=${today}`).expect(200)).body;
+    expect(h).toMatchObject({ total: 1, byWho: [{ requestedBy: 'Customer', n: 1 }] });
+    expect(h.items[0]).toMatchObject({ callNo: c.callNo, fromDate: d1, toDate: d2, requestedBy: 'Customer', reason: 'Principal busy on Monday', byName: expect.any(String) });
+    expect((await coord.get('/api/calls/reschedules?requestedBy=Engineer').expect(200)).body.total).toBe(0);
+    expect((await coord.get('/api/calls/reschedules?from=2020-01-01&to=2020-01-31').expect(200)).body.total).toBe(0);
+    await coord.get('/api/calls/reschedules?requestedBy=Nobody').expect(422);
+    const row = (await coord.get(`/api/calls?from=${d2}&to=${d2}&status=all`).expect(200)).body.items[0];
+    expect(row).toHaveProperty('siteLat');
+    expect(row).toHaveProperty('estHours');
     expect(detail.engineers).toMatchObject([{ id: rahul.id, name: 'Rahul', isLead: true }]);
     expect(detail.engineers).toHaveLength(1);
     expect(detail.timeline[0].message).toMatch(/Rescheduled from .* to .*14:00–16:00 \(asked by Customer: Principal busy on Monday\)\. Engineers: Rahul\./);
