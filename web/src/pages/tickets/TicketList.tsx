@@ -14,7 +14,7 @@ export function TicketTable({ data, showCustomer = true }: { data: ListData | nu
       <table>
         <thead>
           <tr>
-            <th>Ticket</th>
+            <th>Work Order</th>
             <th>Subject</th>
             {showCustomer && <th>Customer</th>}
             <th>Site</th>
@@ -36,7 +36,7 @@ export function TicketTable({ data, showCustomer = true }: { data: ListData | nu
           {data?.items.length === 0 && (
             <tr>
               <td colSpan={cols} className="empty">
-                No tickets found.
+                No work orders found.
               </td>
             </tr>
           )}
@@ -105,7 +105,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
     setData(null);
     api<ListData>('GET', `/tickets?${query}`)
       .then(setData)
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load tickets.'));
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load work orders.'));
   }, [q, status, priority, sla, agentId, customerId, page]);
 
   const update = (changes: Record<string, string>) => {
@@ -130,21 +130,21 @@ export function TicketList({ customerId }: { customerId?: number }) {
       {!customerId ? (
         <div className="page-head">
           <div>
-            <h1>Tickets</h1>
-            <p className="muted">Service calls from every customer. Open tickets are shown first by default.</p>
+            <h1>Work Orders</h1>
+            <p className="muted">Service calls from every customer. Open work orders are shown first by default.</p>
           </div>
           <Can doc="Ticket" action="create">
           <Link to={newUrl} className="btn">
-            + New ticket
+            + New work order
           </Link>
           </Can>
         </div>
       ) : (
         <div className="section-head">
-          <h2 className="section-title">Tickets</h2>
+          <h2 className="section-title">Work Orders</h2>
           <Can doc="Ticket" action="create">
           <Link to={newUrl} className="btn btn-small">
-            + New ticket
+            + New work order
           </Link>
           </Can>
         </div>
@@ -157,11 +157,11 @@ export function TicketList({ customerId }: { customerId?: number }) {
       )}
 
       <form className="filters" onSubmit={submit}>
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Ticket no., subject, customer, site, mobile" aria-label="Search tickets" />
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Work Order no., subject, customer, site, mobile" aria-label="Search work orders" />
         <select value={status} onChange={(e) => update({ status: e.target.value === 'open' ? '' : e.target.value })} aria-label="Status">
-          <option value="open">Open tickets</option>
+          <option value="open">Open work orders</option>
           <option value="closed">Resolved / closed / cancelled</option>
-          <option value="all">All tickets</option>
+          <option value="all">All work orders</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
               {s}
@@ -182,7 +182,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
         </select>
         <select value={agentId} onChange={(e) => update({ agentId: e.target.value })} aria-label="Agent">
           <option value="">Any agent</option>
-          {user && <option value={user.id}>My tickets</option>}
+          {user && <option value={user.id}>My work orders</option>}
           {users
             .filter((u) => u.isActive && u.id !== user?.id)
             .map((u) => (

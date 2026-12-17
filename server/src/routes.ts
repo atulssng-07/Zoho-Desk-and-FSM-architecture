@@ -1,3 +1,5 @@
+import { getBranding, getCompany, logoImage, saveCompany, saveLogo } from './settings/company.service.js';
+import { globalSearch } from './search/search.service.js';
 import { attendanceBoard, linkLystlocCustomerSite, linkStaff, listLystlocCustomers, lystlocCustomerContactList, lystlocStaff, refreshAttendance, saveAttendance, syncLiveTracking, syncLystlocCustomers } from './lystloc/lystloc.service.js';
 import type { LystlocFetch } from './performance/lystloc-adapter.js';
 import { Router, type Request } from 'express';
@@ -188,6 +190,20 @@ export function apiRoutes(
     res.json(await submitPublicFeedback(db, String(req.params.token), req.body));
   });
   // Map tile settings (also for the customer pages, so no login)
+  // Company name, colour and logo: also for the login page
+  api.get('/public/branding', publicLimit, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(await getBranding(db));
+  });
+  api.get('/public/branding/logo/:kind', async (req, res) => {
+    const img = await logoImage(db, String(req.params.kind));
+    if (!img) throw notFound('Logo');
+    res.setHeader('Content-Type', img.type);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); // the URL changes with the logo
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    res.send(img.bytes);
+  });
   api.get('/public/map-config', (_req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.json(config.tiles);
@@ -481,6 +497,27 @@ export function apiRoutes(
   });
 
   // Lists the screens need for drop-downs
+  // --- Company & branding (Admin), global search ----------------------------------------
+  const adminOnly = (req: Request) => {
+    if (!req.access!.isAdmin) throw new HttpError(403, 'Only an Admin can change company settings.');
+  };
+  api.get('/settings/company', async (req, res) => {
+    adminOnly(req);
+    res.json(await getCompany(db));
+  });
+  api.put('/settings/company', async (req, res) => {
+    adminOnly(req);
+    res.json(await saveCompany(db, req.body));
+  });
+  api.put('/settings/company/logo/:kind', async (req, res) => {
+    adminOnly(req);
+    res.json(await saveLogo(db, String(req.params.kind), req.body));
+  });
+  api.get('/search', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await globalSearch(db, req.access!, typeof req.query.q === 'string' ? req.query.q : ''));
+  });
+
   api.get('/meta', async (_req, res) => {
     const active = await activeOptions(db);
     res.json({
@@ -675,7 +712,7 @@ export function apiRoutes(
   });
 
   api.get('/ticket-categories/:categoryId', async (req, res) => {
-    res.json(await getCategory(db, id(req, 'categoryId', 'Ticket category')));
+    res.json(await getCategory(db, id(req, 'categoryId', 'Work Order category')));
   });
 
   api.post('/ticket-categories', async (req, res) => {
@@ -683,7 +720,7 @@ export function apiRoutes(
   });
 
   api.put('/ticket-categories/:categoryId', async (req, res) => {
-    res.json(await updateCategory(db, id(req, 'categoryId', 'Ticket category'), req.body, req.user!.id));
+    res.json(await updateCategory(db, id(req, 'categoryId', 'Work Order category'), req.body, req.user!.id));
   });
 
   // 1.8 SLA Policy, Business Hours, Holidays

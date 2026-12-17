@@ -37,6 +37,9 @@ export type Doctype =
   | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location' | 'Communication' | 'Engineer Performance';
 export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
+/** On screen the Ticket module is called Work Orders (permission keys stay the same). */
+export const docLabel = (d: string) => ({ Ticket: 'Work Order', 'Ticket Category': 'Work Order Category' } as Record<string, string>)[d] ?? d;
+
 export type User = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms; engineerId?: number | null };
 
 export type CustomerRow = {

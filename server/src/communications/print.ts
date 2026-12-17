@@ -85,7 +85,7 @@ export async function customerSummaryPdf(db: Db, customerId: number): Promise<Bu
     [{ h: 'Contract', w: 0.17 }, { h: 'Type', w: 0.18 }, { h: 'Period', w: 0.27 }, { h: 'Covers', w: 0.26 }, { h: 'Value (Rs)', w: 0.12 }],
     amcs.map((a) => [a.contractNo, a.contractType, `${d(a.startDate)} – ${d(a.endDate)}`, a.categories.join(', '), Number(a.contractValue ?? 0).toLocaleString('en-IN')]),
   );
-  section('Open tickets');
+  section('Open work orders');
   table(
     [{ h: 'Ticket', w: 0.18 }, { h: 'Subject', w: 0.40 }, { h: 'Status', w: 0.18 }, { h: 'Priority', w: 0.12 }, { h: 'Logged', w: 0.12 }],
     open.map((t) => [t.no, t.subject, t.status, t.priority, d(t.createdAt)]),

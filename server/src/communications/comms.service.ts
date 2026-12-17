@@ -94,7 +94,7 @@ async function customerFiles(db: Db, customerId: number) {
     .limit(200);
 }
 
-export const PRINT_FORMATS = [{ key: 'customer-summary', label: 'Customer Summary (contacts, sites, AMC, open tickets)' }] as const;
+export const PRINT_FORMATS = [{ key: 'customer-summary', label: 'Customer Summary (contacts, sites, AMC, open work orders)' }] as const;
 
 /** What the email box needs. */
 export async function emailContext(db: Db, customerId: number, v: Viewer, ticketId?: number) {
@@ -221,7 +221,7 @@ export async function sendEmail(db: Db, uploadDir: string, customerId: number, r
   let ticketId: number | null = null;
   if (i.ticketId) {
     const [t] = await db.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.id, i.ticketId), eq(tickets.customerId, customerId))).limit(1);
-    if (!t) f.ticketId = 'Ticket not found for this customer.';
+    if (!t) f.ticketId = 'Work Order not found for this customer.';
     else ticketId = t.id;
   }
   // Files: only this customer's

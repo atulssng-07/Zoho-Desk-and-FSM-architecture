@@ -44,7 +44,7 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
   // Email bodies (rich text) may be larger than other forms
   const smallJson = express.json({ limit: '100kb' });
   const emailJson = express.json({ limit: '2mb' });
-  app.use((req, res, next) => (/^\/api\/customers\/\d+\/email$/.test(req.path) ? emailJson : smallJson)(req, res, next));
+  app.use((req, res, next) => (/^\/api\/customers\/\d+\/email$|^\/api\/settings\/company\/logo\//.test(req.path) ? emailJson : smallJson)(req, res, next));
 
   const PgStore = connectPgSimple(session);
   app.use(

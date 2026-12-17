@@ -136,6 +136,15 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - A login with no role can't log in. There is always at least one active Admin; you can't switch yourself off or remove your own Admin.
 - Command line: `npm run create-user -- --username nitin --name "Nitin Jain" --admin` or `--role "Support Agent"`.
 
+
+## Look & layout (phase 1 of the redesign)
+
+- **Left sidebar** (collapsible, remembers your choice, icons + tooltips when collapsed, drawer on phones). Modules show only when your role can read them. **Settings** (admin and masters) is one entry: `/settings`.
+- **Top bar:** breadcrumb, **global search** (press `/`; work orders, visits, customers, contacts incl. mobile number, sites, assets, engineers, AMC — only what your role can read in full), **+ New** (work order, service visit, engineer — by permission), notifications, user menu.
+- **Company & Branding** (`/settings/company`, Admin only): company name, short name, app name, GSTIN, CIN, phone, email, website, address, brand colour (live preview), logo for light backgrounds and a logo for the dark menu (PNG/JPG/WebP/SVG, under 400 KB; SVGs with scripts are refused). Used on the sidebar, login page and customer pages. Public: `GET /api/public/branding`, `GET /api/public/branding/logo/:kind`.
+- **Work Orders:** tickets are called Work Orders on every screen, message, notification and customer text. Numbers (TKT-…), web addresses, data and API names are unchanged.
+- Inter font, one set of colours, cards and tables; pages load on first open (code-split).
+
 ## Phase 2: Call Planner
 
 **Service calls** (top menu → Call Planner). A service call is one planned site visit. A ticket can have several (first visit, follow-ups); AMC visits, installations, inspections and PM visits can be made without a ticket.

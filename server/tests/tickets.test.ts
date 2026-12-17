@@ -63,7 +63,7 @@ describe('create ticket', () => {
     expect(second.ticketNo).toBe(`TKT-${yymm}-0002`);
     const detail = (await api.get(`/api/tickets/${t.id}`).expect(200)).body;
     expect(detail.assets.map((a: { assetCode: string }) => a.assetCode)).toEqual(['AST-00001']);
-    expect(detail.timeline[0].message).toMatch(/Ticket logged \(Phone\)/);
+    expect(detail.timeline[0].message).toMatch(/Work Order logged \(Phone\)/);
     expect(detail.slaStatus).toBe('On track');
   });
 
@@ -195,7 +195,7 @@ describe('status workflow', () => {
     await api.post(`/api/tickets/${t.id}/feedback`, { rating: 5 }).expect(200);
     await move('Closed').expect(200);
     await db.update(tickets).set({ closedAt: new Date(Date.now() - 8 * 86_400_000) }).where(eq(tickets.id, t.id));
-    expect((await move('In Progress', { note: 'Again not working' }).expect(409)).body.error).toMatch(/Related Ticket/);
+    expect((await move('In Progress', { note: 'Again not working' }).expect(409)).body.error).toMatch(/Related Work Order/);
     expect((await getTicket(db, t.id)).reopenCount).toBe(1);
   });
 
@@ -205,7 +205,7 @@ describe('status workflow', () => {
     await api.post(`/api/tickets/${t.id}/status`, { status: 'Cancelled' }).expect(422);
     const c = (await api.post(`/api/tickets/${t.id}/status`, { status: 'Cancelled', note: 'Duplicate of an earlier call' }).expect(200)).body;
     expect(c.firstResponseAt).toBeNull();
-    expect((await api.post(`/api/tickets/${t.id}/status`, { status: 'In Progress' }).expect(409)).body.error).toMatch(/Cancelled ticket cannot be changed/);
+    expect((await api.post(`/api/tickets/${t.id}/status`, { status: 'In Progress' }).expect(409)).body.error).toMatch(/Cancelled work order cannot be changed/);
     const detail = (await api.get(`/api/tickets/${t.id}`)).body;
     expect(detail.timeline[0].message).toMatch(/Reason: Duplicate of an earlier call/);
   });

@@ -355,7 +355,7 @@ function AmcFormInner() {
                   </option>
                 ))}
             </select>
-            <p className="hint">Response and resolution times for this customer's tickets under this contract.</p>
+            <p className="hint">Response and resolution times for this customer's work orders under this contract.</p>
             {err('slaPolicyId')}
           </div>
         </div>

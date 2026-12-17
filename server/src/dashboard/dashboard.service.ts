@@ -16,7 +16,7 @@ type Ctx = Viewer & { timezone: string };
 export const DASHBOARDS = [
   { key: 'home', label: 'Home', needs: ['Service Call', 'Ticket'] as const },
   { key: 'calls', label: 'Service Calls', needs: ['Service Call'] as const },
-  { key: 'tickets', label: 'Tickets', needs: ['Ticket'] as const },
+  { key: 'tickets', label: 'Work Orders', needs: ['Ticket'] as const },
   { key: 'amc', label: 'AMC', needs: ['AMC Contract'] as const },
   { key: 'engineers', label: 'Engineers', needs: ['Engineer'] as const },
 ];
@@ -161,7 +161,7 @@ export async function callsDashboard(db: Db, ctx: Ctx) {
 // ---- Tickets (requests) -------------------------------------------------------------------
 
 export async function ticketsDashboard(db: Db, ctx: Ctx, monthRaw?: string) {
-  if (!can(ctx.access, 'Ticket', 'read')) throw new HttpError(403, 'No access to tickets.');
+  if (!can(ctx.access, 'Ticket', 'read')) throw new HttpError(403, 'No access to work orders.');
   const tz = ctx.timezone;
   const r = monthRange(monthRaw, tz);
   const ts = ticketScope(ctx);

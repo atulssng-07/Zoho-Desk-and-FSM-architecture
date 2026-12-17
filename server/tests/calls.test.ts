@@ -57,7 +57,7 @@ describe('create a service call', () => {
 
   it('a complaint needs a ticket; other types can stand alone; closed tickets refused', async () => {
     const { coord, customer, site, cat } = await setup();
-    expect((await coord.post('/api/calls', { callType: 'Complaint', customerId: customer.id, siteId: site.id, categoryId: cat.id, subject: 'x', priority: 'P3' }).expect(422)).body.fields.ticketId).toMatch(/comes from a ticket/);
+    expect((await coord.post('/api/calls', { callType: 'Complaint', customerId: customer.id, siteId: site.id, categoryId: cat.id, subject: 'x', priority: 'P3' }).expect(422)).body.fields.ticketId).toMatch(/comes from a work order/);
     const ins = (await coord.post('/api/calls', { callType: 'Inspection', customerId: customer.id, siteId: site.id, categoryId: cat.id, subject: 'Yearly inspection', priority: 'P4' }).expect(201)).body;
     expect(ins).toMatchObject({ ticketId: null, coverage: 'Chargeable', chargeType: 'Visit charge', estimatedTotal: 0 });
   });

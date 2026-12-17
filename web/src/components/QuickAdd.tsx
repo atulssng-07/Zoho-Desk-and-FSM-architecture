@@ -113,7 +113,7 @@ export function AddCategoryDialog({ parent, onAdded, onCancel }: { parent?: Tick
           ))}
         </select>
         {fields.defaultPriority && <p className="error">{fields.defaultPriority}</p>}
-        <p className="hint">Skill and estimated time can be set later in Setup → Ticket Categories.</p>
+        <p className="hint">Skill and estimated time can be set later in Setup → Work Order Categories.</p>
       </div>
       <div className="actions">
         <button type="button" className="btn" disabled={busy || name.trim().length < 2} onClick={() => void save()}>

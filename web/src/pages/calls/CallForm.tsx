@@ -27,7 +27,7 @@ export function CallForm() {
   useEffect(() => {
     getMeta().then(setMeta).catch(() => undefined);
     api<TicketCategoryRow[]>('GET', '/ticket-categories').then((c) => setCats(c.filter((x) => x.parentId === null && x.isActive))).catch(() => undefined);
-    if (ticketId) api<Ticket>('GET', `/tickets/${ticketId}`).then(setTicket).catch((e) => setError(e instanceof ApiError ? e.message : 'Ticket not found.'));
+    if (ticketId) api<Ticket>('GET', `/tickets/${ticketId}`).then(setTicket).catch((e) => setError(e instanceof ApiError ? e.message : 'Work Order not found.'));
     if (parentCallId)
       api<CallDetail>('GET', `/calls/${parentCallId}`)
         .then((p) => {
@@ -113,7 +113,7 @@ export function CallForm() {
               </li>
             ))}
           </ul>
-          <p className="hint">For a customer complaint, log a ticket first and use "Plan a visit" on it.</p>
+          <p className="hint">For a customer complaint, log a work order first and use "Plan a visit" on it.</p>
         </form>
       )}
 
@@ -122,7 +122,7 @@ export function CallForm() {
           {viaTicket ? (
             <div className="customer-strip">
               <div>
-                <span className="muted small">From ticket</span>
+                <span className="muted small">From work order</span>
                 <div className="strong">
                   {viaTicket.ticketNo} {ticket && `– ${ticket.subject}`}
                 </div>
@@ -243,7 +243,7 @@ export function CallForm() {
           )}
           <div className="field">
             <label htmlFor="description">Job details</label>
-            <textarea id="description" rows={3} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder={viaTicket ? 'Leave blank to use the ticket description' : ''} />
+            <textarea id="description" rows={3} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder={viaTicket ? 'Leave blank to use the work order description' : ''} />
           </div>
           {err('ticketId')}
           {err('parentCallId')}

@@ -1,51 +1,60 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, type Action, type Doctype, type User } from './api';
-import { RolePermissions } from './pages/RolePermissions';
-import { Bell } from './components/Bell';
-import { MyJobs } from './pages/MyJobs';
-import { Notifications } from './pages/Notifications';
-import { CallDetail } from './pages/calls/CallDetail';
-import { CallForm } from './pages/calls/CallForm';
-import { CallPlanner } from './pages/calls/CallPlanner';
-import { RateCard } from './pages/calls/RateCard';
-import { SyncLog } from './pages/SyncLog';
-import { DropdownOptions } from './pages/DropdownOptions';
-import { LiveMap } from './pages/LiveMap';
-import { CustomerComms } from './pages/customer/CustomerComms';
-import { Home } from './pages/Home';
-import { EngineerAnalytics, PerformanceSettings, PerformanceView } from './pages/performance/Performance';
-import { LystlocAttendance, LystlocCustomers, LystlocStaff } from './pages/lystloc/Lystloc';
-import { AssignEngineer } from './pages/tickets/AssignEngineer';
-import { ZoneList } from './pages/ZoneList';
-import { TravelAllowance } from './pages/TravelAllowance';
-import { Account } from './pages/Account';
-import { UserList } from './pages/UserList';
-import { AssetForm } from './pages/AssetForm';
-import { AssetList } from './pages/AssetList';
-import { ContactForm } from './pages/ContactForm';
-import { EngineerForm } from './pages/EngineerForm';
-import { EngineerList } from './pages/EngineerList';
-import { SkillList } from './pages/SkillList';
-import { CustomerTickets } from './pages/customer/CustomerTickets';
-import { TicketDetail } from './pages/tickets/TicketDetail';
-import { TicketForm } from './pages/tickets/TicketForm';
-import { TicketList } from './pages/tickets/TicketList';
-import { SlaCalendar } from './pages/SlaCalendar';
-import { SlaPolicyForm } from './pages/SlaPolicyForm';
-import { SlaPolicyList } from './pages/SlaPolicyList';
-import { TicketCategoryForm } from './pages/TicketCategoryForm';
-import { TicketCategoryList } from './pages/TicketCategoryList';
-import { AmcForm } from './pages/customer/AmcForm';
-import { CustomerAmc } from './pages/customer/CustomerAmc';
-import { CustomerAssets } from './pages/customer/CustomerAssets';
-import { CustomerLayout } from './pages/customer/CustomerLayout';
-import { CustomerOverview } from './pages/customer/CustomerOverview';
-import { CustomerSites } from './pages/customer/CustomerSites';
-import { CustomerList } from './pages/CustomerList';
-import { Login } from './pages/Login';
-import { SiteForm } from './pages/SiteForm';
-import { SiteList } from './pages/SiteList';
+import { BrandingProvider } from './branding';
+import { Shell } from './components/Shell';
+
+// Each page loads when first opened (smaller first load)
+const RolePermissions = lazy(() => import('./pages/RolePermissions').then((m) => ({ default: m.RolePermissions })));
+const MyJobs = lazy(() => import('./pages/MyJobs').then((m) => ({ default: m.MyJobs })));
+const Notifications = lazy(() => import('./pages/Notifications').then((m) => ({ default: m.Notifications })));
+const CallDetail = lazy(() => import('./pages/calls/CallDetail').then((m) => ({ default: m.CallDetail })));
+const CallForm = lazy(() => import('./pages/calls/CallForm').then((m) => ({ default: m.CallForm })));
+const CallPlanner = lazy(() => import('./pages/calls/CallPlanner').then((m) => ({ default: m.CallPlanner })));
+const RateCard = lazy(() => import('./pages/calls/RateCard').then((m) => ({ default: m.RateCard })));
+const SyncLog = lazy(() => import('./pages/SyncLog').then((m) => ({ default: m.SyncLog })));
+const DropdownOptions = lazy(() => import('./pages/DropdownOptions').then((m) => ({ default: m.DropdownOptions })));
+const LiveMap = lazy(() => import('./pages/LiveMap').then((m) => ({ default: m.LiveMap })));
+const CustomerComms = lazy(() => import('./pages/customer/CustomerComms').then((m) => ({ default: m.CustomerComms })));
+const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })));
+const EngineerAnalytics = lazy(() => import('./pages/performance/Performance').then((m) => ({ default: m.EngineerAnalytics })));
+const PerformanceSettings = lazy(() => import('./pages/performance/Performance').then((m) => ({ default: m.PerformanceSettings })));
+const PerformanceView = lazy(() => import('./pages/performance/Performance').then((m) => ({ default: m.PerformanceView })));
+const LystlocAttendance = lazy(() => import('./pages/lystloc/Lystloc').then((m) => ({ default: m.LystlocAttendance })));
+const LystlocCustomers = lazy(() => import('./pages/lystloc/Lystloc').then((m) => ({ default: m.LystlocCustomers })));
+const LystlocStaff = lazy(() => import('./pages/lystloc/Lystloc').then((m) => ({ default: m.LystlocStaff })));
+const AssignEngineer = lazy(() => import('./pages/tickets/AssignEngineer').then((m) => ({ default: m.AssignEngineer })));
+const ZoneList = lazy(() => import('./pages/ZoneList').then((m) => ({ default: m.ZoneList })));
+const TravelAllowance = lazy(() => import('./pages/TravelAllowance').then((m) => ({ default: m.TravelAllowance })));
+const Account = lazy(() => import('./pages/Account').then((m) => ({ default: m.Account })));
+const UserList = lazy(() => import('./pages/UserList').then((m) => ({ default: m.UserList })));
+const AssetForm = lazy(() => import('./pages/AssetForm').then((m) => ({ default: m.AssetForm })));
+const AssetList = lazy(() => import('./pages/AssetList').then((m) => ({ default: m.AssetList })));
+const ContactForm = lazy(() => import('./pages/ContactForm').then((m) => ({ default: m.ContactForm })));
+const EngineerForm = lazy(() => import('./pages/EngineerForm').then((m) => ({ default: m.EngineerForm })));
+const EngineerList = lazy(() => import('./pages/EngineerList').then((m) => ({ default: m.EngineerList })));
+const SkillList = lazy(() => import('./pages/SkillList').then((m) => ({ default: m.SkillList })));
+const CustomerTickets = lazy(() => import('./pages/customer/CustomerTickets').then((m) => ({ default: m.CustomerTickets })));
+const TicketDetail = lazy(() => import('./pages/tickets/TicketDetail').then((m) => ({ default: m.TicketDetail })));
+const TicketForm = lazy(() => import('./pages/tickets/TicketForm').then((m) => ({ default: m.TicketForm })));
+const TicketList = lazy(() => import('./pages/tickets/TicketList').then((m) => ({ default: m.TicketList })));
+const SlaCalendar = lazy(() => import('./pages/SlaCalendar').then((m) => ({ default: m.SlaCalendar })));
+const SlaPolicyForm = lazy(() => import('./pages/SlaPolicyForm').then((m) => ({ default: m.SlaPolicyForm })));
+const SlaPolicyList = lazy(() => import('./pages/SlaPolicyList').then((m) => ({ default: m.SlaPolicyList })));
+const TicketCategoryForm = lazy(() => import('./pages/TicketCategoryForm').then((m) => ({ default: m.TicketCategoryForm })));
+const TicketCategoryList = lazy(() => import('./pages/TicketCategoryList').then((m) => ({ default: m.TicketCategoryList })));
+const AmcForm = lazy(() => import('./pages/customer/AmcForm').then((m) => ({ default: m.AmcForm })));
+const CustomerAmc = lazy(() => import('./pages/customer/CustomerAmc').then((m) => ({ default: m.CustomerAmc })));
+const CustomerAssets = lazy(() => import('./pages/customer/CustomerAssets').then((m) => ({ default: m.CustomerAssets })));
+const CustomerLayout = lazy(() => import('./pages/customer/CustomerLayout').then((m) => ({ default: m.CustomerLayout })));
+const CustomerOverview = lazy(() => import('./pages/customer/CustomerOverview').then((m) => ({ default: m.CustomerOverview })));
+const CustomerSites = lazy(() => import('./pages/customer/CustomerSites').then((m) => ({ default: m.CustomerSites })));
+const CustomerList = lazy(() => import('./pages/CustomerList').then((m) => ({ default: m.CustomerList })));
+const SettingsHub = lazy(() => import('./pages/settings/Settings').then((m) => ({ default: m.SettingsHub })));
+const CompanySettings = lazy(() => import('./pages/settings/Settings').then((m) => ({ default: m.CompanySettings })));
+const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const SiteForm = lazy(() => import('./pages/SiteForm').then((m) => ({ default: m.SiteForm })));
+const SiteList = lazy(() => import('./pages/SiteList').then((m) => ({ default: m.SiteList })));
 
 // ---- Logged-in user ------------------------------------------------------
 
@@ -93,94 +102,22 @@ function FlashMessage() {
   );
 }
 
-/** Setup menu: masters and admin screens, so the top bar stays short. */
-const SETUP_LINKS: { to: string; label: string; doc: Doctype }[] = [
-  { to: '/zones', label: 'Zones', doc: 'Zone' },
-  { to: '/ticket-categories', label: 'Ticket Categories', doc: 'Ticket Category' },
-  { to: '/sla', label: 'SLA Policies', doc: 'SLA Policy' },
-  { to: '/rate-card', label: 'Rate Card', doc: 'Rate Card' },
-  { to: '/options', label: 'Dropdown Options', doc: 'Dropdown Option' },
-  { to: '/sync-log', label: 'ERPNext Sync Log', doc: 'Sync Log' },
-  { to: '/performance-settings', label: 'Performance & Lystloc', doc: 'Engineer Performance' },
-  { to: '/users', label: 'Users', doc: 'User' },
-  { to: '/permissions', label: 'Roles & Permissions', doc: 'Role' },
-];
-
-function SetupMenu({ user }: { user: User }) {
-  const { pathname } = useLocation();
-  const links = SETUP_LINKS.filter((l) => user.perms[l.doc]?.read);
-  if (!links.length) return null;
-  const here = links.some((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));
+function Layout({ children }: { children: ReactNode }) {
   return (
-    <details className={`setup-menu${here ? ' active' : ''}`} key={pathname}>
-      <summary>Setup ▾</summary>
-      <div className="setup-panel">
-        {links.map((l) => (
-          <NavLink key={l.to} to={l.to}>
-            {l.label}
-          </NavLink>
-        ))}
-      </div>
-    </details>
+    <Shell>
+      <FlashMessage />
+      <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+    </Shell>
   );
 }
 
-// ---- Page frame ------------------------------------------------------------
-
-function Layout({ children }: { children: ReactNode }) {
-  const { user, setUser } = useAuth();
-  const navigate = useNavigate();
-
-  const logout = async () => {
-    await api('POST', '/auth/logout').catch(() => undefined);
-    setUser(null);
-    navigate('/login');
-  };
-
+function PageSkeleton() {
   return (
-    <>
-      <header className="topbar">
-        <Link to="/tickets" className="brand">
-          HelpDesk Pro
-        </Link>
-        {user && (
-          <>
-            <nav>
-              {!user.engineerId && homeFor(user) === '/home' && <NavLink to="/home">Home</NavLink>}
-              {user.perms.Ticket?.read && <NavLink to="/tickets">{user.perms.Ticket.read === 'own' ? 'My Tickets' : 'Tickets'}</NavLink>}
-              {user.engineerId && <NavLink to="/my-jobs">My Jobs</NavLink>}
-              {user.perms['Service Call']?.read && (user.perms['Service Call'].read === 'all' || !user.engineerId) && <NavLink to="/planner">Call Planner</NavLink>}
-              {user.perms.Customer?.read && (
-                <NavLink to="/customers" end={false}>
-                  Customers
-                </NavLink>
-              )}
-              {user.perms.Site?.read && <NavLink to="/sites">Sites</NavLink>}
-              {user.perms.Asset?.read && <NavLink to="/assets">Assets</NavLink>}
-              {user.perms.Engineer?.read && <NavLink to="/engineers">Engineers</NavLink>}
-              {user.perms['Live Location']?.read && <NavLink to="/live">Live Map</NavLink>}
-              {user.perms['Travel Allowance']?.read && <NavLink to="/travel">{user.perms['Travel Allowance'].read === 'own' ? 'My Travel' : 'Travel'}</NavLink>}
-            </nav>
-            <SetupMenu user={user} />
-            <span className="spacer" />
-            <Bell />
-            <div className="user">
-              <Link to="/account" className="user-link" title="My account / change password">
-                {user.fullName || user.username}
-                <span className="role-tag">{user.roles.length > 1 ? `${user.roles.length} roles` : user.roles[0]}</span>
-              </Link>
-              <button type="button" onClick={logout}>
-                Log out
-              </button>
-            </div>
-          </>
-        )}
-      </header>
-      <main className="container">
-        <FlashMessage />
-        {children}
-      </main>
-    </>
+    <div className="skeleton" aria-busy="true" aria-label="Loading">
+      <div className="sk sk-title" />
+      <div className="sk sk-line" />
+      <div className="sk sk-block" />
+    </div>
   );
 }
 
@@ -207,12 +144,13 @@ export function App() {
     return () => window.removeEventListener('hdp:logged-out', onLoggedOut);
   }, []);
 
-  if (!checked) return <p className="container loading">Loading…</p>;
+  if (!checked) return <PageSkeleton />;
 
   const page = (el: ReactNode) => <RequireLogin>{el}</RequireLogin>;
 
   return (
     <AuthContext.Provider value={{ user, setUser }}>
+      <BrandingProvider>
       <Layout>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -258,6 +196,8 @@ export function App() {
           <Route path="/lystloc/customers" element={page(<LystlocCustomers />)} />
           <Route path="/lystloc/staff" element={page(<LystlocStaff />)} />
           <Route path="/home" element={page(<Home />)} />
+          <Route path="/settings" element={page(<SettingsHub />)} />
+          <Route path="/settings/company" element={page(<CompanySettings />)} />
           <Route path="/tickets/:ticketId/assign" element={page(<AssignEngineer />)} />
           <Route path="/zones" element={page(<ZoneList />)} />
           <Route path="/travel" element={page(<TravelAllowance />)} />
@@ -275,6 +215,7 @@ export function App() {
           <Route path="*" element={<Navigate to={homeFor(user)} replace />} />
         </Routes>
       </Layout>
+      </BrandingProvider>
     </AuthContext.Provider>
   );
 }

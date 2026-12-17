@@ -464,9 +464,9 @@ export async function createCall(db: Db, raw: unknown, ctx: CallCtx) {
   if (!(await isOption(db, 'callTypes', i.callType))) f.callType = 'Choose the call type.';
   const ticketId = intId(i.ticketId);
   const [ticket] = ticketId ? await db.select().from(tickets).where(and(eq(tickets.id, ticketId), isNull(tickets.deletedAt))).limit(1) : [];
-  if (ticketId && !ticket) f.ticketId = 'Ticket not found.';
+  if (ticketId && !ticket) f.ticketId = 'Work Order not found.';
   if (ticket && ['Resolved', 'Closed', 'Cancelled'].includes(ticket.status)) f.ticketId = `${ticket.ticketNo} is ${ticket.status}. Reopen it to plan another visit.`;
-  if (i.callType === 'Complaint' && !ticketId) f.ticketId = 'A complaint visit comes from a ticket. Open the ticket and use "Plan a visit".';
+  if (i.callType === 'Complaint' && !ticketId) f.ticketId = 'A complaint visit comes from a work order. Open the work order and use "Plan a visit".';
 
   // From the ticket, or chosen
   const customerId = ticket?.customerId ?? intId(i.customerId);
@@ -551,7 +551,7 @@ export async function createCall(db: Db, raw: unknown, ctx: CallCtx) {
     const call = c!;
     // A chargeable ticket's service charge becomes the first estimate line
     if (!free && ticket?.serviceCharge) {
-      await tx.insert(serviceChargeLines).values({ callId: call.id, lineType: 'Visit charge', description: 'From the ticket', qty: 1, rate: ticket.serviceCharge, amount: ticket.serviceCharge });
+      await tx.insert(serviceChargeLines).values({ callId: call.id, lineType: 'Visit charge', description: 'From the work order', qty: 1, rate: ticket.serviceCharge, amount: ticket.serviceCharge });
       await tx.update(serviceCalls).set({ estimatedTotal: totalsOf([{ lineType: 'Visit charge', qty: 1, rate: ticket.serviceCharge, amount: ticket.serviceCharge }], taxRate).total }).where(eq(serviceCalls.id, call.id));
     }
     await log(tx, call, 'System', `Call created (${i.callType}). ${coverage}${free ? '' : ' – customer approval of the charge is needed before work starts'}.`, ctx.userId);

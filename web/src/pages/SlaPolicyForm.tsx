@@ -243,7 +243,7 @@ export function SlaPolicyForm() {
 
         <div className="field check">
           <input id="isDefault" type="checkbox" checked={form.isDefault} disabled={!!current?.isDefault} onChange={(e) => set('isDefault', e.target.checked)} />
-          <label htmlFor="isDefault">Default policy (used when a ticket has no AMC)</label>
+          <label htmlFor="isDefault">Default policy (used when a work order has no AMC)</label>
         </div>
         {current?.isDefault && <p className="hint">To change the default, open another policy and make it the default.</p>}
         {err('isDefault')}
@@ -274,7 +274,7 @@ export function SlaPolicyForm() {
                 <option key={p}>{p}</option>
               ))}
             </select>
-            <input type="datetime-local" aria-label="Ticket logged at" value={check.start} onChange={(e) => setCheck({ ...check, start: e.target.value })} />
+            <input type="datetime-local" aria-label="Work Order logged at" value={check.start} onChange={(e) => setCheck({ ...check, start: e.target.value })} />
             <button type="button" className="btn btn-small" onClick={runCheck}>
               Check
             </button>

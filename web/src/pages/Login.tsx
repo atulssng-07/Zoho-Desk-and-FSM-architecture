@@ -1,9 +1,11 @@
+import { Logo, useBranding } from '../branding';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, type User } from '../api';
 import { homeFor, useAuth } from '../App';
 
 export function Login() {
+  const { branding } = useBranding();
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -33,10 +35,14 @@ export function Login() {
 
   return (
     <div className="card login-card">
-      <h1>Log in</h1>
-      <p className="muted" style={{ marginBottom: 16 }}>
-        HelpDesk Pro · Dreamzcraft service desk
-      </p>
+      <div className="login-brand">
+        <Logo height={44} showName={false} />
+        <div>
+          <b>{branding.appName}</b>
+          <small>{branding.companyName}</small>
+        </div>
+      </div>
+      <h1 style={{ marginBottom: 16 }}>Log in</h1>
       {error && (
         <div className="alert alert-error" role="alert">
           {error}

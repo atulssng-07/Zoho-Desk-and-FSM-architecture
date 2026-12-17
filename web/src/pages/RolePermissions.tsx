@@ -1,7 +1,7 @@
 /** Roles & Permissions (ERPNext style): Role Permission Manager, Roles, Role Profiles. */
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
-import { api, ApiError } from '../api';
+import { api, ApiError, docLabel } from '../api';
 import { useCan } from '../App';
 
 type RoleRow = { id: number; name: string; description: string; isSystem: boolean; isActive: boolean; usersCount: number; profilesCount: number };
@@ -119,7 +119,9 @@ function PermissionManager({ roles, doctypes }: { roles: RoleRow[]; doctypes: Do
         <select id="pmDoctype" value={byRole ? '' : doctype} onChange={(e) => { setRoleFilter(''); setDoctype(e.target.value); }}>
           {byRole && <option value="">— all —</option>}
           {doctypes.map((d) => (
-            <option key={d.name}>{d.name}</option>
+            <option key={d.name} value={d.name}>
+              {docLabel(d.name)}
+            </option>
           ))}
         </select>
         <span className="muted small">or</span>
@@ -171,7 +173,7 @@ function PermissionManager({ roles, doctypes }: { roles: RoleRow[]; doctypes: Do
               return (
                 <tr key={`${r.roleId}-${r.doctype}`}>
                   <td className="perm-who">
-                    <b>{byRole ? r.doctype : r.roleName}</b>
+                    <b>{byRole ? docLabel(r.doctype) : r.roleName}</b>
                     {d.owner && (
                       <label className="check-item">
                         <input type="checkbox" disabled={!canWrite} checked={r.onlyIfOwner} onChange={() => save({ ...r, onlyIfOwner: !r.onlyIfOwner })} /> Only If Creator

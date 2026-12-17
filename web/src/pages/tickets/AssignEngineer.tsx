@@ -163,7 +163,7 @@ export function AssignEngineer() {
             <Link to={`/tickets/${t.id}`}>← {t.ticketNo}</Link>
           </p>
           <h1>Assign engineer</h1>
-          {isNew && <p className="steps small"><span className="done">1 Ticket logged ✓</span> → <b>2 Assign engineer</b> → 3 Tell the customer</p>}
+          {isNew && <p className="steps small"><span className="done">1 Work Order logged ✓</span> → <b>2 Assign engineer</b> → 3 Tell the customer</p>}
         </div>
       </div>
 
@@ -387,7 +387,7 @@ export function AssignEngineer() {
                 <button type="button" className="btn" disabled={busy || !team.length || !date} onClick={() => void send(false)}>
                   {busy ? 'Sending…' : team.length > 1 ? `Assign ${team.length} engineers & notify` : 'Assign & notify'}
                 </button>
-                <button type="button" className="btn btn-secondary" onClick={() => go(isNew ? `/tickets/${t.id}?wa=created` : `/tickets/${t.id}`, { type: 'success', text: isNew ? `Ticket ${t.ticketNo} logged. No engineer assigned yet.` : 'No change.' })}>
+                <button type="button" className="btn btn-secondary" onClick={() => go(isNew ? `/tickets/${t.id}?wa=created` : `/tickets/${t.id}`, { type: 'success', text: isNew ? `Work Order ${t.ticketNo} logged. No engineer assigned yet.` : 'No change.' })}>
                   {isNew ? 'Skip for now' : 'Cancel'}
                 </button>
               </div>

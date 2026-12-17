@@ -336,7 +336,7 @@ export async function coverageFor(
 async function policyFor(db: Db | Tx, amcSlaPolicyId: number | null) {
   const cond = amcSlaPolicyId ? eq(slaPolicies.id, amcSlaPolicyId) : eq(slaPolicies.isDefault, true);
   const [p] = await db.select().from(slaPolicies).where(and(cond, isNull(slaPolicies.deletedAt))).limit(1);
-  if (!p) throw new HttpError(409, 'No default SLA policy yet. Add one under SLA before logging tickets.');
+  if (!p) throw new HttpError(409, 'No default SLA policy yet. Add one under SLA before logging work orders.');
   return p;
 }
 
@@ -477,8 +477,8 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
   const parentTicketId = intId(i.parentTicketId);
   if (parentTicketId) {
     const [p] = await db.select({ id: tickets.id, customerId: tickets.customerId }).from(tickets).where(and(eq(tickets.id, parentTicketId), isNull(tickets.deletedAt))).limit(1);
-    if (!p || p.id === current?.id) f.parentTicketId = 'Choose another ticket.';
-    else if (p.customerId !== customer.id) f.parentTicketId = "The related ticket must be this customer's.";
+    if (!p || p.id === current?.id) f.parentTicketId = 'Choose another work order.';
+    else if (p.customerId !== customer.id) f.parentTicketId = "The related work order must be this customer's.";
   }
   const fsmWoId = i.fsmWoId.trim();
   if (fsmWoId.length > 60) f.fsmWoId = 'At most 60 characters.';
@@ -596,7 +596,7 @@ export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
       .where(and(eq(tickets.siteId, values.siteId), eq(tickets.categoryId, values.categoryId), inArray(tickets.status, OPEN_STATUSES), gte(tickets.createdAt, since), isNull(tickets.deletedAt)))
       .orderBy(desc(tickets.createdAt));
     if (dups.length) {
-      throw new HttpError(409, 'An open ticket already exists for this site and category in the last 48 hours.', undefined, { duplicates: dups });
+      throw new HttpError(409, 'An open work order already exists for this site and category in the last 48 hours.', undefined, { duplicates: dups });
     }
   }
 
@@ -623,7 +623,7 @@ export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
       .returning();
     const t = row!;
     if (assetIds.length) await tx.insert(ticketAssets).values(assetIds.map((assetId) => ({ ticketId: t.id, assetId })));
-    await log(tx, t.id, 'System', `Ticket logged (${values.source}). ${values.priority}, ${values.coverage}, SLA policy ${policy.policyName}.`, ctx.userId);
+    await log(tx, t.id, 'System', `Work Order logged (${values.source}). ${values.priority}, ${values.coverage}, SLA policy ${policy.policyName}.`, ctx.userId);
     if (overrideNote) await log(tx, t.id, 'System', overrideNote, ctx.userId);
     if (values.agentId) await log(tx, t.id, 'Assignment', `Assigned to ${await userName(tx, values.agentId)}.`, ctx.userId);
     if (customer.status === 'Blocked') await log(tx, t.id, 'System', 'Note: this customer is Blocked in ERPNext.', ctx.userId);
@@ -635,7 +635,7 @@ export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
 
 async function notifyTicketAgent(db: Db, t: Ticket, actorId: number) {
   const [site] = await db.select({ name: sites.siteName, customer: customers.customerName }).from(sites).innerJoin(customers, eq(customers.id, sites.customerId)).where(eq(sites.id, t.siteId)).limit(1);
-  await notify(db, [t.agentId], { kind: 'ticket.assigned', title: `Ticket assigned: ${t.ticketNo} (${t.priority})`, body: `${site ? `${site.customer} – ${site.name}` : ''} · ${t.subject}`, link: `/tickets/${t.id}`, refModule: 'Ticket', refId: t.id }, actorId);
+  await notify(db, [t.agentId], { kind: 'ticket.assigned', title: `Work Order assigned: ${t.ticketNo} (${t.priority})`, body: `${site ? `${site.customer} – ${site.name}` : ''} · ${t.subject}`, link: `/tickets/${t.id}`, refModule: 'Ticket', refId: t.id }, actorId);
 }
 
 const CLOSED_FOR_EDIT: TicketStatus[] = ['Closed', 'Cancelled'];
@@ -644,7 +644,7 @@ export async function updateTicket(db: Db, ticketId: number, raw: unknown, ctx: 
   const current = await getTicket(db, ticketId);
   if (ctx.access && !canOnTicket(ctx.access, ctx.userId, current, 'read')) throw notFound('Ticket');
   if (ctx.access && !canOnTicket(ctx.access, ctx.userId, current, 'write')) throw notPermitted('Write', ctx.access);
-  if (CLOSED_FOR_EDIT.includes(current.status)) throw new HttpError(409, `A ${current.status} ticket can't be edited. Reopen it first.`);
+  if (CLOSED_FOR_EDIT.includes(current.status)) throw new HttpError(409, `A ${current.status} work order can't be edited. Reopen it first.`);
   const { values, assetIds, overrideNote, amcPolicy } = await validate(db, raw, ctx, current);
 
   // A changed AMC can mean a different SLA policy; priority changes recalculate due times
@@ -706,7 +706,7 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
     throw notPermitted(ACTION_LABELS[actionForMove(t.status, to)], ctx.access);
   }
   if (!allowedMoves(t.status).includes(to)) {
-    throw new HttpError(409, t.status === 'Cancelled' ? 'A Cancelled ticket cannot be changed.' : `A ticket can't move from ${t.status} to ${to}.`);
+    throw new HttpError(409, t.status === 'Cancelled' ? 'A Cancelled work order cannot be changed.' : `A work order can't move from ${t.status} to ${to}.`);
   }
 
   const note = i.note.trim();
@@ -715,7 +715,7 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
   let message = `Status: ${t.status} → ${to}.`;
   let reopened = false;
 
-  if (to === 'Cancelled' && note.length < 5) f.note = 'Write why the ticket is cancelled.';
+  if (to === 'Cancelled' && note.length < 5) f.note = 'Write why the work order is cancelled.';
   if (to === 'Resolved') {
     if (!(await isOption(db, 'resolutionTypes', i.resolutionType ?? ''))) f.resolutionType = 'Choose how it was resolved.';
     if (i.resolutionNotes.trim().length < 5) f.resolutionNotes = 'Write what was done.';
@@ -725,12 +725,12 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
     message += ` ${i.resolutionType}: ${i.resolutionNotes.trim()}`;
   }
   if (to === 'Closed') {
-    if (!t.feedbackAt) throw new HttpError(409, 'Record the customer feedback before closing. A ticket never closes without feedback.');
+    if (!t.feedbackAt) throw new HttpError(409, 'Record the customer feedback before closing. A work order never closes without feedback.');
     set.closedAt = now;
   }
   if ((t.status === 'Resolved' || t.status === 'Closed') && to === 'In Progress') {
     if (t.status === 'Closed' && (!t.closedAt || now.getTime() - t.closedAt.getTime() > REOPEN_DAYS * 86_400_000)) {
-      throw new HttpError(409, `Closed more than ${REOPEN_DAYS} days ago. Log a new ticket and set Related Ticket to ${t.ticketNo}.`);
+      throw new HttpError(409, `Closed more than ${REOPEN_DAYS} days ago. Log a new work order and set Related Work Order to ${t.ticketNo}.`);
     }
     if (note.length < 5) f.note = 'Write what the customer says is still wrong.';
     reopened = true;

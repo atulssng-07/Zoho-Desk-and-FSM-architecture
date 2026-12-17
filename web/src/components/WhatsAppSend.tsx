@@ -94,8 +94,8 @@ export function WhatsAppSend({ ticketId, kind, intro, onClose, onSent }: { ticke
                   </button>
                 ))}
               </div>
-              {info.feedbackDone && <p className="hint">Feedback already received for this ticket.</p>}
-              {!info.feedbackUrl && !info.feedbackDone && <p className="hint">The feedback link appears once the ticket is Resolved.</p>}
+              {info.feedbackDone && <p className="hint">Feedback already received for this work order.</p>}
+              {!info.feedbackUrl && !info.feedbackDone && <p className="hint">The feedback link appears once the work order is Resolved.</p>}
             </div>
             <div className="field">
               <label htmlFor="wa-number">Send to</label>
@@ -142,7 +142,7 @@ export function WhatsAppSend({ ticketId, kind, intro, onClose, onSent }: { ticke
                 Close
               </button>
             </div>
-            <p className="hint">Opens WhatsApp (phone app or WhatsApp Web) with this text ready — press Send there. It is noted on the ticket timeline.</p>
+            <p className="hint">Opens WhatsApp (phone app or WhatsApp Web) with this text ready — press Send there. It is noted on the work order timeline.</p>
           </>
         )}
       </div>

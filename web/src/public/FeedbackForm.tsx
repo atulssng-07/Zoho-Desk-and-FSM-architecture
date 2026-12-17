@@ -84,22 +84,22 @@ export function FeedbackForm() {
       <div className="public-card center">
         <div className="pf-thanks" aria-hidden="true">🙏</div>
         <h1>Thank you!</h1>
-        <p>{done ? 'Your feedback has been received. It helps us serve you better.' : 'Feedback for this ticket was already received.'}</p>
-        <p className="muted small">Ticket {info.ticketNo}</p>
+        <p>{done ? 'Your feedback has been received. It helps us serve you better.' : 'Feedback for this work order was already received.'}</p>
+        <p className="muted small">Work Order {info.ticketNo}</p>
       </div>
     );
   if (info.status === 'not-ready')
     return (
       <div className="public-card center">
         <h1>Work in progress</h1>
-        <p>Ticket {info.ticketNo} is not finished yet. Please use this link once the work is done.</p>
+        <p>Work Order {info.ticketNo} is not finished yet. Please use this link once the work is done.</p>
       </div>
     );
 
   return (
     <div className="public-card">
       <p className="muted small">
-        Ticket {info.ticketNo} · {info.customerName}
+        Work Order {info.ticketNo} · {info.customerName}
         {info.siteName ? ` · ${info.siteName}` : ''}
       </p>
       <h1>How did we do?</h1>

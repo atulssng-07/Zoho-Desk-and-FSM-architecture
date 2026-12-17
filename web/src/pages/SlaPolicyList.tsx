@@ -21,7 +21,7 @@ export function SlaPolicyList() {
       <div className="page-head">
         <div>
           <h1>SLA Policies</h1>
-          <p className="muted">First response and resolution times per priority. Tickets with no AMC use the default policy.</p>
+          <p className="muted">First response and resolution times per priority. Work Orders with no AMC use the default policy.</p>
         </div>
         <div className="row-actions">
           <Link to="/sla/calendar" className="btn btn-secondary">

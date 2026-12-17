@@ -154,7 +154,7 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
     <>
       {error && <div className="alert alert-error">{error}</div>}
       <form className="filters" onSubmit={submit}>
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Call / ticket no., subject, customer, site" aria-label="Search calls" />
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Call / work order no., subject, customer, site" aria-label="Search calls" />
         <select value={get('status') || 'open'} onChange={(e) => update({ status: e.target.value === 'open' ? '' : e.target.value })} aria-label="Status">
           <option value="open">Open calls</option>
           <option value="closed">Completed / cancelled</option>

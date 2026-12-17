@@ -48,8 +48,8 @@ export const RATE_UNITS = ['per visit', 'per hour', 'per km', 'per item', 'lump 
 
 export const EDITABLE_LISTS = {
   ticketSources: {
-    label: 'Ticket Source',
-    module: 'Tickets',
+    label: 'Work Order Source',
+    module: 'Work Orders',
     help: 'Where a call came from.',
     maxLength: 20,
     starting: TICKET_SOURCES,
@@ -58,8 +58,8 @@ export const EDITABLE_LISTS = {
   },
   resolutionTypes: {
     label: 'Resolution Type',
-    module: 'Tickets',
-    help: 'How a ticket was resolved.',
+    module: 'Work Orders',
+    help: 'How a work order was resolved.',
     maxLength: 30,
     starting: RESOLUTION_TYPES,
     locked: {},
@@ -72,15 +72,15 @@ export const EDITABLE_LISTS = {
     maxLength: 30,
     starting: CALL_TYPES,
     locked: {
-      Complaint: 'A Complaint visit must come from a ticket.',
+      Complaint: 'A Complaint visit must come from a work order.',
       Warranty: 'A Warranty visit is free under warranty.',
     },
     usage: [{ table: 'service_calls', column: 'call_type', label: 'service calls' }],
   },
   chargeTypes: {
     label: 'Charge Type',
-    module: 'Tickets',
-    help: 'How chargeable work is billed (ticket and call). Free (AMC) / Free (Warranty) are set by coverage.',
+    module: 'Work Orders',
+    help: 'How chargeable work is billed (work order and call). Free (AMC) / Free (Warranty) are set by coverage.',
     maxLength: 40,
     starting: CHARGEABLE_TYPES,
     locked: { 'Visit charge': 'Copied to the visit as its charge line.' },
@@ -96,7 +96,7 @@ export const EDITABLE_LISTS = {
     maxLength: 20,
     starting: CHARGE_LINE_TYPES,
     locked: {
-      'Visit charge': 'Copied from the ticket\'s service charge.',
+      'Visit charge': 'Copied from the work order\'s service charge.',
       Discount: 'Taken off the total, not added.',
     },
     usage: [
@@ -185,16 +185,16 @@ export const LIST_KEYS = Object.keys(EDITABLE_LISTS) as ListKey[];
 export const isListKey = (k: string): k is ListKey => k in EDITABLE_LISTS;
 
 export const FIXED_LISTS: Record<string, { label: string; module: string; values: readonly (string | number)[]; reason: string }> = {
-  priorities: { label: 'Priority', module: 'Tickets', values: PRIORITIES, reason: 'SLA times are set per priority.' },
-  ticketStatuses: { label: 'Ticket Status', module: 'Tickets', values: TICKET_STATUSES, reason: 'The ticket workflow (allowed moves, SLA, close, reopen).' },
-  coverages: { label: 'Coverage', module: 'Tickets', values: COVERAGES, reason: 'Decides free or chargeable work.' },
-  freeChargeTypes: { label: 'Free Charge Type', module: 'Tickets', values: FREE_CHARGE_TYPES, reason: 'Set by coverage (AMC / Warranty).' },
-  slaStatuses: { label: 'SLA Status', module: 'Tickets', values: SLA_STATUSES, reason: 'Worked out by the SLA clock.' },
+  priorities: { label: 'Priority', module: 'Work Orders', values: PRIORITIES, reason: 'SLA times are set per priority.' },
+  ticketStatuses: { label: 'Work Order Status', module: 'Work Orders', values: TICKET_STATUSES, reason: 'The work order workflow (allowed moves, SLA, close, reopen).' },
+  coverages: { label: 'Coverage', module: 'Work Orders', values: COVERAGES, reason: 'Decides free or chargeable work.' },
+  freeChargeTypes: { label: 'Free Charge Type', module: 'Work Orders', values: FREE_CHARGE_TYPES, reason: 'Set by coverage (AMC / Warranty).' },
+  slaStatuses: { label: 'SLA Status', module: 'Work Orders', values: SLA_STATUSES, reason: 'Worked out by the SLA clock.' },
   callStatuses: { label: 'Call Status', module: 'Call Planner', values: CALL_STATUSES, reason: 'The call workflow (dispatch, approval, billing).' },
   materialStatuses: { label: 'Material Status', module: 'Call Planner', values: MATERIAL_STATUSES, reason: 'Moves a call to Awaiting Material.' },
   approvalStatuses: { label: 'Approval Status', module: 'Call Planner', values: APPROVAL_STATUSES, reason: 'Work cannot start until Approved.' },
   invoiceStatuses: { label: 'Invoice Status', module: 'Call Planner', values: INVOICE_STATUSES, reason: 'Billing rules.' },
   paymentStatuses: { label: 'Payment Status', module: 'Call Planner', values: PAYMENT_STATUSES, reason: 'Billing rules.' },
   customerStatuses: { label: 'Customer Status', module: 'Customers', values: CUSTOMER_STATUSES, reason: 'Comes from ERPNext (Disabled = Blocked).' },
-  siteStatuses: { label: 'Site Status', module: 'Sites', values: SITE_STATUSES, reason: 'Inactive sites cannot get new tickets.' },
+  siteStatuses: { label: 'Site Status', module: 'Sites', values: SITE_STATUSES, reason: 'Inactive sites cannot get new work orders.' },
 };

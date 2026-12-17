@@ -76,7 +76,7 @@ export function SkillList() {
             </Link>
           </p>
           <h1>Skills</h1>
-          <p className="muted">The skills you can give engineers. Category matches the asset / ticket category, so jobs can be matched to engineers.</p>
+          <p className="muted">The skills you can give engineers. Category matches the asset / work order category, so jobs can be matched to engineers.</p>
         </div>
       </div>
 

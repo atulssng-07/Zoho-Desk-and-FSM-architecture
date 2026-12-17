@@ -113,7 +113,7 @@ export function TicketCategoryForm() {
         <div>
           <p className="muted">
             <Link to={listUrl} className="link">
-              ← Ticket Categories
+              ← Work Order Categories
             </Link>
           </p>
           <h1>{editing ? `Edit ${current?.categoryName ?? 'category'}` : form.parentId ? 'Add sub-category' : 'Add category'}</h1>
@@ -161,7 +161,7 @@ export function TicketCategoryForm() {
                 </option>
               ))}
             </select>
-            <p className="hint">The coordinator can still change it on each ticket.</p>
+            <p className="hint">The coordinator can still change it on each work order.</p>
             {err('defaultPriority')}
           </div>
           <div className="field">
@@ -188,7 +188,7 @@ export function TicketCategoryForm() {
 
         <div className="field check">
           <input id="isActive" type="checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} />
-          <label htmlFor="isActive">Active (can be chosen on new tickets)</label>
+          <label htmlFor="isActive">Active (can be chosen on new work orders)</label>
         </div>
         {err('isActive')}
         {editing && !form.parentId && current?.isActive && !form.isActive && hasChildren && (

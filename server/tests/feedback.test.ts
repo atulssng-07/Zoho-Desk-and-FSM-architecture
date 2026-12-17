@@ -46,7 +46,7 @@ describe('WhatsApp messages', () => {
     const { coord, ticket } = await setup();
     const wa = (await coord.get(`/api/tickets/${ticket.id}/whatsapp`).expect(200)).body;
     expect(wa.numbers.map((n: { mobile: string }) => n.mobile)).toEqual(['9876511111', '9876500001', '9876500002']);
-    expect(wa.numbers[0]).toMatchObject({ label: 'Caller on this ticket', name: 'Mr Thomas' });
+    expect(wa.numbers[0]).toMatchObject({ label: 'Caller on this work order', name: 'Mr Thomas' });
     expect(wa.templates.map((t: { kind: string }) => t.kind)).toEqual(['created', 'update']); // no feedback before resolving
     expect(wa.templates[0].message).toContain(ticket.ticketNo);
     expect(wa.feedbackUrl).toBeNull();
@@ -54,7 +54,7 @@ describe('WhatsApp messages', () => {
     await coord.post(`/api/tickets/${ticket.id}/whatsapp`, { kind: 'created', mobile: '12345' }).expect(422);
     await coord.post(`/api/tickets/${ticket.id}/whatsapp`, { kind: 'created', mobile: '98765 22222', name: 'Other person' }).expect(201);
     const t = (await coord.get(`/api/tickets/${ticket.id}`).expect(200)).body;
-    expect(t.timeline[0]).toMatchObject({ activityType: 'WhatsApp', message: 'WhatsApp (ticket logged) sent to Other person 9876522222' });
+    expect(t.timeline[0]).toMatchObject({ activityType: 'WhatsApp', message: 'WhatsApp (work order logged) sent to Other person 9876522222' });
     expect(t.feedbackToken).toBeUndefined();
   });
 });

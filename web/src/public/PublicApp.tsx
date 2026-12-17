@@ -3,12 +3,23 @@ import { Route, Routes } from 'react-router';
 import { ShareSiteLocation } from './ShareSiteLocation';
 import { TrackVisit } from './TrackVisit';
 import { FeedbackForm } from './FeedbackForm';
+import { BrandingProvider, Logo, useBranding } from '../branding';
 
 export function PublicApp() {
   return (
+    <BrandingProvider>
+      <PublicFrame />
+    </BrandingProvider>
+  );
+}
+
+function PublicFrame() {
+  const { branding } = useBranding();
+  return (
     <div className="public">
       <header className="public-head">
-        <span className="brand">Dreamzcraft Service</span>
+        <Logo dark height={30} showName={false} />
+        <span className="brand">{branding.shortName || branding.companyName} Service</span>
       </header>
       <main className="public-main">
         <Routes>

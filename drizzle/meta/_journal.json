@@ -225,6 +225,13 @@
       "when": 1797422682073,
       "tag": "0031_erpnext_sites",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797483081719,
+      "tag": "0032_work_order_wording",
+      "breakpoints": true
     }
   ]
 }

@@ -88,7 +88,7 @@ function CallDetailInner() {
               <>
                 {' · '}
                 <Link to={`/tickets/${c.ticket.id}`} className="link">
-                  Ticket {c.ticket.ticketNo}
+                  Work Order {c.ticket.ticketNo}
                 </Link>
               </>
             )}

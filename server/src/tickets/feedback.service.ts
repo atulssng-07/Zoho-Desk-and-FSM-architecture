@@ -139,7 +139,7 @@ export async function recordFeedback(db: Db, ticketId: number, raw: unknown, ctx
   const t = await loadTicket(db, ticketId);
   if (ctx.access && !canOnTicket(ctx.access, ctx.userId, t, 'read')) throw notFound('Ticket');
   if (ctx.access && !canOnTicket(ctx.access, ctx.userId, t, 'write')) throw notPermitted('Write', ctx.access);
-  if (t.status !== 'Resolved') throw new HttpError(409, 'Feedback is taken once the ticket is Resolved.');
+  if (t.status !== 'Resolved') throw new HttpError(409, 'Feedback is taken once the work order is Resolved.');
   try {
     return await saveFeedback(db, ticketId, raw, 'Staff', ctx.userId, ctx.userName ?? '');
   } catch (err) {
@@ -182,8 +182,8 @@ export async function publicFeedback(db: Db, token: string) {
 /** Customer sends the form (once). The ticket's agent is told. */
 export async function submitPublicFeedback(db: Db, token: string, raw: unknown) {
   const t = await ticketByToken(db, token);
-  if (t.feedbackAt) throw new HttpError(409, 'Thank you — feedback for this ticket was already received.');
-  if (!FEEDBACK_OPEN.includes(t.status)) throw new HttpError(409, 'This ticket is not finished yet. Please use the link once the work is done.');
+  if (t.feedbackAt) throw new HttpError(409, 'Thank you — feedback for this work order was already received.');
+  if (!FEEDBACK_OPEN.includes(t.status)) throw new HttpError(409, 'This work order is not finished yet. Please use the link once the work is done.');
   const row = await saveFeedback(db, t.id, raw, 'Customer link', null);
   const low = (row.feedbackRating ?? 5) <= 2 || (row.feedbackExperience ?? 5) <= 2;
   await notify(
@@ -225,8 +225,8 @@ export async function whatsappInfo(db: Db, ticketId: number, baseUrl: string, vi
     const m = normalizePhone(mobile);
     if (isValidMobile(m) && !numbers.some((n) => n.mobile === m)) numbers.push({ label, name, mobile: m });
   };
-  add('Caller on this ticket', t.callerName || contact?.name || '', t.callerMobile);
-  add('Contact on this ticket', contact?.name ?? '', contact?.mobile);
+  add('Caller on this work order', t.callerName || contact?.name || '', t.callerMobile);
+  add('Contact on this work order', contact?.name ?? '', contact?.mobile);
   for (const o of others) add(o.designation ? `Contact · ${o.designation}` : 'Contact', o.name, o.mobile);
 
   // Next planned visit, for the update message
@@ -246,9 +246,9 @@ export async function whatsappInfo(db: Db, ticketId: number, baseUrl: string, vi
   const templates: { kind: WaKind; label: string; text: (name: string) => string }[] = [
     {
       kind: 'created',
-      label: 'Ticket logged',
+      label: 'Work Order logged',
       text: (n) =>
-        `${greet(n)} your service request has been registered with Dreamzcraft.\n\nTicket No: *${t.ticketNo}*\nIssue: ${t.subject}${where ? `\nSite: ${where.slice(4)}` : ''}\nPriority: ${t.priority}${visit?.date ? `\nEngineer visit: ${when(visit.date, visit.slotStart)}` : ''}\n\nOur team will contact you shortly. Please quote the ticket number for any follow-up.\n– Team Dreamzcraft`,
+        `${greet(n)} your service request has been registered with Dreamzcraft.\n\nWork Order No: *${t.ticketNo}*\nIssue: ${t.subject}${where ? `\nSite: ${where.slice(4)}` : ''}\nPriority: ${t.priority}${visit?.date ? `\nEngineer visit: ${when(visit.date, visit.slotStart)}` : ''}\n\nOur team will contact you shortly. Please quote the work order number for any follow-up.\n– Team Dreamzcraft`,
     },
     {
       kind: 'update',
@@ -262,7 +262,7 @@ export async function whatsappInfo(db: Db, ticketId: number, baseUrl: string, vi
       kind: 'feedback',
       label: 'Feedback link',
       text: (n) =>
-        `${greet(n)} your ticket *${t.ticketNo}* (${t.subject}) has been resolved.\n\nPlease rate our service and engineer — it takes 30 seconds:\n${feedbackUrl}\n\nThank you for choosing Dreamzcraft.`,
+        `${greet(n)} your work order *${t.ticketNo}* (${t.subject}) has been resolved.\n\nPlease rate our service and engineer — it takes 30 seconds:\n${feedbackUrl}\n\nThank you for choosing Dreamzcraft.`,
     });
 
   const defaultKind: WaKind = feedbackUrl ? 'feedback' : t.status === 'New' ? 'created' : 'update';
@@ -287,7 +287,7 @@ export async function logWhatsApp(db: Db, ticketId: number, raw: unknown, viewer
   if (!p.success) throw invalid({ form: 'The form data is not valid.' });
   const mobile = normalizePhone(p.data.mobile);
   if (!isValidMobile(mobile)) throw invalid({ mobile: 'Enter a 10-digit mobile number.' });
-  const what = { created: 'ticket logged', update: 'status update', feedback: 'feedback link', custom: 'message' }[p.data.kind];
+  const what = { created: 'work order logged', update: 'status update', feedback: 'feedback link', custom: 'message' }[p.data.kind];
   const name = p.data.name.trim().slice(0, 140);
   await db.insert(ticketActivities).values({ ticketId, activityType: 'WhatsApp', message: `WhatsApp (${what}) sent to ${name ? `${name} ` : ''}${mobile}`, isPublic: false, userId: viewer.userId });
   // Also in the customer's communication history

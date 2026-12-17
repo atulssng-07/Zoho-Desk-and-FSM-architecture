@@ -47,7 +47,7 @@ export async function getCategory(db: Db, id: number): Promise<TicketCategory> {
     .from(ticketCategories)
     .where(and(eq(ticketCategories.id, id), isNull(ticketCategories.deletedAt)))
     .limit(1);
-  if (!row) throw notFound('Ticket category');
+  if (!row) throw notFound('Work Order category');
   return row;
 }
 

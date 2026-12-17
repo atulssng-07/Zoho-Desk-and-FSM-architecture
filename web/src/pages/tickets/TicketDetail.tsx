@@ -13,7 +13,7 @@ const MOVE_LABEL: Record<string, string> = {
   'On Hold: Material': 'Hold: Material',
   Resolved: 'Resolve',
   Closed: 'Close',
-  Cancelled: 'Cancel ticket',
+  Cancelled: 'Cancel work order',
 };
 
 import { RecordShell } from '../../components/RecordShell';
@@ -41,7 +41,7 @@ function TicketDetailInner() {
     () =>
       api<Ticket>('GET', `/tickets/${ticketId}`)
         .then(setT)
-        .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the ticket.')),
+        .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the work order.')),
     [ticketId],
   );
   useEffect(() => {
@@ -51,7 +51,7 @@ function TicketDetailInner() {
   // Just logged: offer to tell the customer on WhatsApp
   useEffect(() => {
     if (params.get('wa') !== 'created') return;
-    if (canWa) setWa({ kind: 'created', intro: 'Ticket logged. Let the customer know on WhatsApp.' });
+    if (canWa) setWa({ kind: 'created', intro: 'Work Order logged. Let the customer know on WhatsApp.' });
     const next = new URLSearchParams(params);
     next.delete('wa');
     setParams(next, { replace: true });
@@ -72,7 +72,7 @@ function TicketDetailInner() {
     try {
       await api('POST', `/tickets/${ticketId}/status`, { status: move, ...moveForm, resolutionType: moveForm.resolutionType || null });
       setMessage(`Status changed to ${move}.`);
-      if (move === 'Resolved' && canWa) setWa({ kind: 'feedback', intro: 'Ticket resolved. Send the feedback link so the customer can rate the service and the engineer.' });
+      if (move === 'Resolved' && canWa) setWa({ kind: 'feedback', intro: 'Work Order resolved. Send the feedback link so the customer can rate the service and the engineer.' });
       setMove(null);
       await load();
     } catch (err) {
@@ -95,7 +95,7 @@ function TicketDetailInner() {
         comment: feedback.comment,
         engineers: Object.entries(feedback.engineers).map(([engineerId, rating]) => ({ engineerId: Number(engineerId), rating })),
       });
-      setMessage('Feedback recorded. The ticket can now be closed.');
+      setMessage('Feedback recorded. The work order can now be closed.');
       setChangeFb(false);
       await load();
     } catch (err) {
@@ -155,7 +155,7 @@ function TicketDetailInner() {
           )}
           {editable && (
             <Link to={`/tickets/${t.id}/edit`} className="btn btn-secondary">
-              Edit ticket
+              Edit work order
             </Link>
           )}
         </div>
@@ -199,7 +199,7 @@ function TicketDetailInner() {
 
       {move && (
         <form className="card form" onSubmit={doMove} noValidate>
-          <h2 className="section-title">{reopen(move) ? 'Reopen ticket' : `${t.status} → ${move}`}</h2>
+          <h2 className="section-title">{reopen(move) ? 'Reopen work order' : `${t.status} → ${move}`}</h2>
           {move === 'Resolved' && (
             <>
               <div className="field">
@@ -231,7 +231,7 @@ function TicketDetailInner() {
             <textarea id="moveNote" rows={2} value={moveForm.note} onChange={(e) => setMoveForm({ ...moveForm, note: e.target.value })} aria-invalid={!!moveFields.note} />
             {r('note')}
           </div>
-          {move === 'On Hold: Customer' && <p className="hint">The SLA clock pauses until the ticket moves on.</p>}
+          {move === 'On Hold: Customer' && <p className="hint">The SLA clock pauses until the work order moves on.</p>}
           {move === 'On Hold: Material' && <p className="hint">The SLA clock keeps running (counts against us).</p>}
           <div className="form-actions">
             <button type="submit" className={`btn ${move === 'Cancelled' ? 'btn-danger' : ''}`} disabled={busy}>
@@ -409,7 +409,7 @@ function TicketDetailInner() {
             )}
             {t.parentTicketId && (
               <>
-                <dt>Related ticket</dt>
+                <dt>Related work order</dt>
                 <dd>
                   <Link to={`/tickets/${t.parentTicketId}`}>{t.parentTicketNo}</Link>
                 </dd>
@@ -500,7 +500,7 @@ function TicketDetailInner() {
           ))}
         </ul>
         {!open && t.status === 'Closed' && !t.canReopen && (
-          <p className="hint">Closed more than 7 days ago. A repeat complaint is a new ticket with Related Ticket = {t.ticketNo}.</p>
+          <p className="hint">Closed more than 7 days ago. A repeat complaint is a new work order with Related Work Order = {t.ticketNo}.</p>
         )}
       </div>
     </>

@@ -7,7 +7,7 @@ describe('email templates', () => {
     const { app } = testApp();
     const coord = await loggedIn(app);
     const list = (await coord.get('/api/email-templates').expect(200)).body;
-    expect(list.map((t: { name: string }) => t.name)).toEqual(['AMC renewal reminder', 'Payment reminder', 'Quotation follow-up', 'Service visit scheduled', 'Ticket resolved']);
+    expect(list.map((t: { name: string }) => t.name)).toEqual(['AMC renewal reminder', 'Payment reminder', 'Quotation follow-up', 'Service visit scheduled', 'Work order resolved']);
     expect(list[0]).toMatchObject({ isShared: true, canEdit: false, subject: 'AMC renewal – {{customer_name}}' });
     // Standard ones: Admin only
     expect((await coord.put(`/api/email-templates/${list[0].id}`, { name: 'x', subject: 'y' }).expect(403)).body.error).toMatch(/Only an Admin/);

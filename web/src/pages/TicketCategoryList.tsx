@@ -24,8 +24,8 @@ export function TicketCategoryList() {
     <>
       <div className="page-head">
         <div>
-          <h1>Ticket Categories</h1>
-          <p className="muted">What a ticket is about. The default priority, skill and time fill in on a new ticket and guide dispatch.</p>
+          <h1>Work Order Categories</h1>
+          <p className="muted">What a work order is about. The default priority, skill and time fill in on a new work order and guide dispatch.</p>
         </div>
         <Can doc="Ticket Category" action="create">
         <Link to="/ticket-categories/new" className="btn">

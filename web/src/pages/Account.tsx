@@ -6,9 +6,9 @@ import { useAuth, useCan } from '../App';
 
 const ROLE_TEXT: Record<string, string | undefined> = {
   Admin: 'Everything, including users and roles.',
-  'Service Coordinator': 'All tickets, the call planner and the masters (sites, assets, AMC, engineers, categories, SLA).',
-  Manager: 'All tickets, reports and approvals.',
-  'Support Agent': 'Logs tickets and works on own tickets. Cannot cancel or close tickets, or change masters.',
+  'Service Coordinator': 'All work orders, the call planner and the masters (sites, assets, AMC, engineers, categories, SLA).',
+  Manager: 'All work orders, reports and approvals.',
+  'Support Agent': 'Logs work orders and works on own work orders. Cannot cancel or close work orders, or change masters.',
   Engineer: 'Own assigned tickets: notes, photos, In Progress / Visit Required / Resolved.',
   Director: 'Can view everything, cannot change anything.',
 };

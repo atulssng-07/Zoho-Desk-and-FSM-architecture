@@ -102,7 +102,7 @@ export function CustomerLayout() {
 
       {blocked && (
         <div className="alert alert-warning" role="alert">
-          This customer is disabled in ERPNext. Tickets can still be logged, but check with accounts first.
+          This customer is disabled in ERPNext. Work Orders can still be logged, but check with accounts first.
         </div>
       )}
 

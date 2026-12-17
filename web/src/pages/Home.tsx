@@ -191,8 +191,8 @@ function HomeView({ month }: { month: string }) {
         {data.canCalls && <Card label="Open calls (now)" value={c.openCalls} to="/planner" />}
         {data.canCalls && <Card label="Waiting for a date" value={c.needDate} tone={c.needDate ? 'warn' : undefined} hint="Pending assignment + reschedule" to="/planner?view=board" />}
         {data.canCalls && <Card label="Visits today" value={c.visitsToday} to="/planner?view=board" />}
-        {data.canTickets && <Card label="New tickets" value={c.ticketsNew} tone={c.ticketsNew ? 'warn' : undefined} hint={`${c.ticketsOpen} open in all`} to="/tickets?status=New" />}
-        {data.canTickets && <Card label={`Tickets · ${monthLabel(month)}`} value={c.ticketsInMonth} to="/tickets" />}
+        {data.canTickets && <Card label="New work orders" value={c.ticketsNew} tone={c.ticketsNew ? 'warn' : undefined} hint={`${c.ticketsOpen} open in all`} to="/tickets?status=New" />}
+        {data.canTickets && <Card label={`Work Orders · ${monthLabel(month)}`} value={c.ticketsInMonth} to="/tickets" />}
         {data.canTickets && <Card label="SLA breached (open)" value={c.slaBreached} tone={c.slaBreached ? 'bad' : 'good'} to="/tickets" />}
       </div>
 
@@ -461,7 +461,7 @@ function TicketsView({ month }: { month: string }) {
           <table className="compact">
             <thead>
               <tr>
-                <th>Ticket</th>
+                <th>Work Order</th>
                 <th>Status</th>
                 <th>Customer</th>
                 <th>Subject</th>
@@ -490,7 +490,7 @@ function TicketsView({ month }: { month: string }) {
               ))}
               {data.breached.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="empty">All open tickets are on track.</td>
+                  <td colSpan={6} className="empty">All open work orders are on track.</td>
                 </tr>
               )}
             </tbody>
@@ -571,7 +571,7 @@ function AmcView() {
                 <th>Covers</th>
                 <th className="num">Assets</th>
                 <th className="num">PM visits</th>
-                <th className="num">Tickets (open)</th>
+                <th className="num">Work Orders (open)</th>
                 <th>Status</th>
               </tr>
             </thead>

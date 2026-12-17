@@ -104,7 +104,7 @@ export function TicketForm() {
             parentTicketId: t.parentTicketId ? String(t.parentTicketId) : '', fsmWoId: t.fsmWoId,
           });
         })
-        .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the ticket.'));
+        .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the work order.'));
     }
   }, [editing, ticketId]);
 
@@ -192,7 +192,7 @@ export function TicketForm() {
     };
     try {
       const t = editing ? await api<Ticket>('PUT', `/tickets/${ticketId}`, body) : await api<Ticket>('POST', '/tickets', body);
-      go(editing ? `/tickets/${t.id}` : canAssign ? `/tickets/${t.id}/assign?new=1` : `/tickets/${t.id}?wa=created`, { type: 'success', text: editing ? 'Ticket updated.' : `Ticket ${t.ticketNo} logged.` });
+      go(editing ? `/tickets/${t.id}` : canAssign ? `/tickets/${t.id}/assign?new=1` : `/tickets/${t.id}?wa=created`, { type: 'success', text: editing ? 'Work Order updated.' : `Work Order ${t.ticketNo} logged.` });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && Array.isArray(err.data.duplicates)) {
         setDuplicates(err.data.duplicates as Duplicate[]);
@@ -260,7 +260,7 @@ export function TicketForm() {
               ← Back
             </Link>
           </p>
-          <h1>{editing ? `Edit ${current?.ticketNo ?? 'ticket'}` : 'New ticket'}</h1>
+          <h1>{editing ? `Edit ${current?.ticketNo ?? 'work order'}` : 'New work order'}</h1>
         </div>
       </div>
 
@@ -272,7 +272,7 @@ export function TicketForm() {
 
       {duplicates && (
         <div className="alert alert-warn" role="alert">
-          <b>An open ticket already exists for this site and category in the last 48 hours:</b>
+          <b>An open work order already exists for this site and category in the last 48 hours:</b>
           <ul>
             {duplicates.map((d) => (
               <li key={d.id}>
@@ -618,11 +618,11 @@ export function TicketForm() {
           </div>
 
           <details className="more">
-            <summary>More: related ticket, Zoho FSM WO</summary>
+            <summary>More: related work order, Zoho FSM WO</summary>
             <div className="field-row">
               <div className="field">
-                <label htmlFor="parentTicketId">Related Ticket (id)</label>
-                <input type="text" inputMode="numeric" placeholder="Ticket id of an earlier ticket" value={form.parentTicketId} onChange={(e) => set('parentTicketId', e.target.value)} {...a11y('parentTicketId')} />
+                <label htmlFor="parentTicketId">Related Work Order (id)</label>
+                <input type="text" inputMode="numeric" placeholder="Work Order id of an earlier work order" value={form.parentTicketId} onChange={(e) => set('parentTicketId', e.target.value)} {...a11y('parentTicketId')} />
                 {current?.parentTicketNo && <p className="hint">Now: {current.parentTicketNo}</p>}
                 {err('parentTicketId')}
               </div>
@@ -638,7 +638,7 @@ export function TicketForm() {
 
           <div className="form-actions">
             <button type="submit" className="btn" disabled={busy || !customer}>
-              {busy ? 'Saving…' : editing ? 'Save changes' : 'Log ticket'}
+              {busy ? 'Saving…' : editing ? 'Save changes' : 'Log work order'}
             </button>
             <Link to={backUrl} className="link">
               Cancel

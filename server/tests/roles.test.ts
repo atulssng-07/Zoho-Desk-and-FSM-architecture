@@ -51,7 +51,7 @@ describe('starting roles (same rights as before)', () => {
     expect((await director.get('/api/tickets').expect(200)).body.total).toBe(1);
     await director.get(`/api/tickets/${t.id}`).expect(200);
     await director.get(`/api/customers/${customer.id}`).expect(200);
-    expect((await director.post('/api/tickets', ticket()).expect(403)).body.error).toMatch(/Not permitted: Create on Ticket\. Your roles: Director/);
+    expect((await director.post('/api/tickets', ticket()).expect(403)).body.error).toMatch(/Not permitted: Create on Work Order\. Your roles: Director/);
     await director.post(`/api/tickets/${t.id}/activities`, { message: 'hi' }).expect(403);
   });
 

@@ -14,7 +14,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { NextFunction, Request, Response } from 'express';
 import type { Db } from '../db/client.js';
 import { ADMIN_ROLE, docPermissions, roleProfileRoles, roles, userRoles, type Ticket, type TicketStatus, type User } from '../db/schema.js';
-import { HttpError } from '../lib/errors.js';
+import { HttpError, shownName } from '../lib/errors.js';
 
 export const ACTION_LABELS = {
   read: 'Read',
@@ -64,7 +64,7 @@ export const DOCTYPES = {
   Communication: {
     actions: ['read', 'whatsapp', 'email', 'call'],
     owner: false,
-    note: 'WhatsApp / Email / Call icons on customers and tickets. Read = see the customer\'s communication history.',
+    note: 'WhatsApp / Email / Call icons on customers and work orders. Read = see the customer\'s communication history.',
   },
   Site: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   Zone: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: 'Setup → Zones: zone name, state and the cities / areas it covers. Delete only when no site or engineer uses it.' },
@@ -127,7 +127,7 @@ export const can = (access: Access, doctype: Doctype, action: Action) => level(a
 
 const roleText = (access: Access) => (access.roles.length ? access.roles.join(', ') : 'no role');
 export function refuse(access: Access, doctype: Doctype, action: Action): never {
-  throw new HttpError(403, `Not permitted: ${ACTION_LABELS[action]} on ${doctype}. Your roles: ${roleText(access)}. Ask an Admin to change it in Role Permissions.`);
+  throw new HttpError(403, `Not permitted: ${ACTION_LABELS[action]} on ${shownName(doctype)}. Your roles: ${roleText(access)}. Ask an Admin to change it in Role Permissions.`);
 }
 
 /** Route guard: needs the action on the doctype (any level). */
