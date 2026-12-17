@@ -154,6 +154,14 @@ Every business table has `created_by`, `updated_by`, `created_at`, `updated_at` 
 - Upcoming visits, overdue visits, recent work orders, pending approvals, recently updated records, my notifications. Refreshes every minute.
 - New list filters behind the cards: work orders `from`, `to`, `coverage`, `overdue=1`; visits `invoice`, `completedOn`, `overdue=1`.
 
+### Work Orders list (phase 3)
+- Status bar with live counts (Open, each status, All); search; priority, SLA, coverage, category (incl. sub-categories), engineer, agent, logged date range, overdue.
+- Columns: work order, customer, site, contact, subject, category, priority, coverage, service charge (₹), engineer, visit date, status, SLA, agent, last updated. Click a heading to sort (server side); drag a heading edge to resize; **Columns** shows/hides; **Views** saves filters + sort (kept on this computer, per user).
+- Server-side paging (25/50/100/200). SLA is worked out only for the rows on the page, unless you filter or sort by SLA.
+- Select rows → **assign to a person** (closed ones and ones you can't change are skipped and listed) or export just those.
+- **Export:** Excel `.xlsx` (all matching rows, up to 10,000, company name and filters on top, ₹ format) via `GET /api/tickets/export.xlsx` (same filters, or `ids=`); **PDF** = print view with logo (browser "Save as PDF", up to 200 rows).
+- Phones get cards instead of the wide table. API: `GET /api/tickets?sort&dir&pageSize&withCounts&categoryId&engineerId…`, `POST /api/tickets/bulk-assign {ids, agentId|null}`.
+
 ## Phase 2: Call Planner
 
 **Service calls** (top menu → Call Planner). A service call is one planned site visit. A ticket can have several (first visit, follow-ups); AMC visits, installations, inspections and PM visits can be made without a ticket.

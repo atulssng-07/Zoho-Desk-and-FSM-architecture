@@ -1,3 +1,4 @@
+import { ticketsWorkbook } from './tickets/export.js';
 import { commandCentre } from './dashboard/command.service.js';
 import { getBranding, getCompany, logoImage, saveCompany, saveLogo } from './settings/company.service.js';
 import { globalSearch } from './search/search.service.js';
@@ -48,6 +49,8 @@ import {
   getTicketDetail,
   listTickets,
   updateTicket,
+  bulkAssignAgent,
+  TICKET_SORTS,
 } from './tickets/tickets.service.js';
 import { assignEngineers, assignView } from './calls/assign.service.js';
 import { engineerAnalytics, performance, performanceCsv, performanceVisits } from './performance/metrics.service.js';
@@ -800,7 +803,18 @@ export function apiRoutes(
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
     overdue: z.enum(['1', 'true']).optional().transform((v) => !!v),
+    categoryId: optionalId,
+    engineerId: optionalId,
+    sort: z.enum(TICKET_SORTS).optional().or(z.literal('').transform(() => undefined)),
+    dir: z.enum(['asc', 'desc']).optional().or(z.literal('').transform(() => undefined)),
+    withCounts: z.enum(['1', 'true']).optional().transform((v) => !!v),
+    ids: z
+      .string()
+      .regex(/^\d+(,\d+){0,499}$/)
+      .optional()
+      .transform((v) => (v ? v.split(',').map(Number) : undefined)),
     page: z.coerce.number().int().min(1).max(100_000).default(1),
+    pageSize: z.coerce.number().int().min(10).max(200).default(25),
   });
   const ctx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, today: today() });
   const viewer = (req: Request) => ({ userId: req.user!.id, access: req.access! });
@@ -809,7 +823,26 @@ export function apiRoutes(
   api.get('/tickets', async (req, res) => {
     const parsed = ticketListSchema.safeParse(req.query);
     if (!parsed.success) throw badQuery(parsed.error);
-    res.json(await listTickets(db, { ...parsed.data, pageSize: 25 }, config.timezone, viewer(req)));
+    res.json(await listTickets(db, parsed.data, config.timezone, viewer(req)));
+  });
+  // Excel export: same filters and sort as the list, or ?ids= for selected rows (max 10,000)
+  api.get('/tickets/export.xlsx', async (req, res) => {
+    if (!can(req.access!, 'Ticket', 'read')) refuse(req.access!, 'Ticket', 'read');
+    const parsed = ticketListSchema.safeParse(req.query);
+    if (!parsed.success) throw badQuery(parsed.error);
+    const { items, total } = await listTickets(db, { ...parsed.data, page: 1, pageSize: 10_000, withCounts: false }, config.timezone, viewer(req));
+    const company = (await getCompany(db)).companyName;
+    const f = parsed.data;
+    const filters = [f.q && `search "${f.q}"`, f.status && `status ${f.status}`, f.priority, f.sla && `SLA ${f.sla}`, f.coverage, f.from && `from ${f.from}`, f.to && `to ${f.to}`, f.overdue && 'overdue', f.ids && `${f.ids.length} selected`].filter(Boolean).join(', ');
+    const buf = await ticketsWorkbook(items, { company, by: req.user!.fullName || req.user!.username, filters: total > items.length ? `${filters} (first ${items.length} of ${total})` : String(filters), timezone: config.timezone });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="work-orders-${today()}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buf);
+  });
+  api.post('/tickets/bulk-assign', async (req, res) => {
+    if (!can(req.access!, 'Ticket', 'write')) refuse(req.access!, 'Ticket', 'write');
+    res.json(await bulkAssignAgent(db, req.body, { ...ctx(req) }));
   });
 
   api.get('/tickets/find-customer', async (req, res) => {

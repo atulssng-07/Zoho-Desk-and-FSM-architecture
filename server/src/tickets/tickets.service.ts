@@ -115,6 +115,9 @@ async function rulesFor(db: Db | Tx, pairs: { slaPolicyId: number; priority: str
 
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
+export const TICKET_SORTS = ['ticketNo', 'customer', 'site', 'subject', 'category', 'priority', 'coverage', 'serviceCharge', 'status', 'sla', 'scheduled', 'created', 'updated', 'agent'] as const;
+export type TicketSort = (typeof TICKET_SORTS)[number];
+
 export type TicketListQuery = {
   q?: string;
   status?: string; // a status, or "open" / "closed"
@@ -123,15 +126,26 @@ export type TicketListQuery = {
   customerId?: number;
   siteId?: number;
   agentId?: number;
+  categoryId?: number; // category or its sub-category
+  engineerId?: number; // on a visit of the work order
   coverage?: string;
   from?: string; // logged on or after (date)
   to?: string;
   overdue?: boolean; // open and past the resolution time
+  ids?: number[]; // export of selected rows
+  sort?: TicketSort;
+  dir?: 'asc' | 'desc';
+  withCounts?: boolean;
   page: number;
   pageSize: number;
 };
 
-export async function listTickets(db: Db, query: TicketListQuery, timezone: string, viewer?: { userId: number; access: Access }) {
+/** Engineers and next visit date of a work order (from its visits). */
+const NEXT_VISIT = sql<string | null>`(select min(c.scheduled_date)::text from service_calls c where c.ticket_id = ${tickets.id} and c.deleted_at is null and c.status not in ('Completed','Cancelled'))`;
+const LAST_VISIT = sql<string | null>`(select max(c.scheduled_date)::text from service_calls c where c.ticket_id = ${tickets.id} and c.deleted_at is null and c.status <> 'Cancelled')`;
+const ENGINEERS = sql<string | null>`(select string_agg(distinct e.engineer_name, ', ') from service_calls c join call_engineers ce on ce.call_id = c.id join engineers e on e.id = ce.engineer_id where c.ticket_id = ${tickets.id} and c.deleted_at is null and c.status <> 'Cancelled')`;
+
+function ticketConditions(query: TicketListQuery, timezone: string, viewer?: { userId: number; access: Access }, withStatus = true) {
   const conditions = [isNull(tickets.deletedAt)];
   // "Only If Creator" on Ticket read: tickets logged by or assigned to the user
   if (viewer && ticketScope(viewer.access) === 'own') {
@@ -140,54 +154,197 @@ export async function listTickets(db: Db, query: TicketListQuery, timezone: stri
   const q = query.q?.trim();
   if (q) {
     const p = likePattern(q);
-    conditions.push(or(ilike(tickets.ticketNo, p), ilike(tickets.subject, p), ilike(customers.customerName, p), ilike(sites.siteName, p), ilike(tickets.callerMobile, p))!);
+    conditions.push(or(ilike(tickets.ticketNo, p), ilike(tickets.subject, p), ilike(customers.customerName, p), ilike(sites.siteName, p), ilike(tickets.callerMobile, p), ilike(tickets.callerName, p))!);
   }
-  if (query.status === 'open') conditions.push(inArray(tickets.status, OPEN_STATUSES));
-  else if (query.status === 'closed') conditions.push(notInArray(tickets.status, OPEN_STATUSES));
-  else if (query.status) conditions.push(eq(tickets.status, query.status as TicketStatus));
+  if (withStatus) {
+    if (query.status === 'open') conditions.push(inArray(tickets.status, OPEN_STATUSES));
+    else if (query.status === 'closed') conditions.push(notInArray(tickets.status, OPEN_STATUSES));
+    else if (query.status) conditions.push(eq(tickets.status, query.status as TicketStatus));
+  }
   if (query.priority) conditions.push(eq(tickets.priority, query.priority));
   if (query.customerId) conditions.push(eq(tickets.customerId, query.customerId));
   if (query.siteId) conditions.push(eq(tickets.siteId, query.siteId));
   if (query.agentId) conditions.push(eq(tickets.agentId, query.agentId));
+  if (query.categoryId) conditions.push(or(eq(tickets.categoryId, query.categoryId), eq(tickets.subcategoryId, query.categoryId))!);
+  if (query.engineerId) conditions.push(sql`exists (select 1 from service_calls c join call_engineers ce on ce.call_id = c.id where c.ticket_id = ${tickets.id} and c.deleted_at is null and ce.engineer_id = ${query.engineerId})`);
   if (query.coverage) conditions.push(eq(tickets.coverage, query.coverage as Ticket['coverage']));
   if (query.from) conditions.push(sql`(${tickets.createdAt} at time zone ${timezone})::date >= ${query.from}::date`);
   if (query.to) conditions.push(sql`(${tickets.createdAt} at time zone ${timezone})::date <= ${query.to}::date`);
   if (query.overdue) conditions.push(inArray(tickets.status, OPEN_STATUSES), sql`${tickets.resolutionDueAt} < now()`);
+  if (query.ids?.length) conditions.push(inArray(tickets.id, query.ids));
+  return and(...conditions);
+}
 
-  const rows = await db
-    .select({ t: tickets, customerName: customers.customerName, siteName: sites.siteName, agentName: users.fullName, categoryName: ticketCategories.categoryName })
-    .from(tickets)
-    .innerJoin(customers, eq(customers.id, tickets.customerId))
-    .innerJoin(sites, eq(sites.id, tickets.siteId))
-    .innerJoin(ticketCategories, eq(ticketCategories.id, tickets.categoryId))
-    .leftJoin(users, eq(users.id, tickets.agentId))
-    .where(and(...conditions))
-    .orderBy(desc(tickets.createdAt), desc(tickets.id));
+const PRIORITY_ORDER = sql`case ${tickets.priority} when 'P1' then 1 when 'P2' then 2 when 'P3' then 3 else 4 end`;
+function orderFor(sort: TicketSort | undefined, dir: 'asc' | 'desc' = 'desc') {
+  const d = (x: Parameters<typeof asc>[0]) => (dir === 'asc' ? asc(x) : desc(x));
+  const nulls = dir === 'asc' ? sql`nulls last` : sql`nulls last`;
+  switch (sort) {
+    case 'ticketNo':
+      return [d(tickets.ticketNo)];
+    case 'customer':
+      return [d(customers.customerName), desc(tickets.id)];
+    case 'site':
+      return [d(sites.siteName), desc(tickets.id)];
+    case 'subject':
+      return [d(tickets.subject), desc(tickets.id)];
+    case 'category':
+      return [d(ticketCategories.categoryName), desc(tickets.id)];
+    case 'priority':
+      return [dir === 'asc' ? asc(PRIORITY_ORDER) : desc(PRIORITY_ORDER), desc(tickets.id)];
+    case 'coverage':
+      return [d(tickets.coverage), desc(tickets.id)];
+    case 'serviceCharge':
+      return [sql`${tickets.serviceCharge} ${sql.raw(dir)} ${nulls}`, desc(tickets.id)];
+    case 'status':
+      return [d(tickets.status), desc(tickets.id)];
+    case 'scheduled':
+      return [sql`${NEXT_VISIT} ${sql.raw(dir)} nulls last`, desc(tickets.id)];
+    case 'updated':
+      return [d(tickets.updatedAt), desc(tickets.id)];
+    case 'agent':
+      return [sql`${users.fullName} ${sql.raw(dir)} nulls last`, desc(tickets.id)];
+    case 'created':
+    default:
+      return [d(tickets.createdAt), d(tickets.id)];
+  }
+}
 
-  // SLA status is live, so it is worked out here (filter included)
+const SLA_RANK: Record<string, number> = { Breached: 0, 'At risk': 1, 'On track': 2, Met: 3 };
+
+export async function listTickets(db: Db, query: TicketListQuery, timezone: string, viewer?: { userId: number; access: Access }) {
+  const where = ticketConditions(query, timezone, viewer);
+  const base = () =>
+    db
+      .select({
+        t: tickets,
+        customerName: customers.customerName,
+        siteName: sites.siteName,
+        siteCity: sites.city,
+        contactName: contacts.contactName,
+        contactMobile: contacts.mobile,
+        agentName: users.fullName,
+        categoryName: ticketCategories.categoryName,
+        engineers: ENGINEERS,
+        nextVisit: NEXT_VISIT,
+        lastVisit: LAST_VISIT,
+      })
+      .from(tickets)
+      .innerJoin(customers, eq(customers.id, tickets.customerId))
+      .innerJoin(sites, eq(sites.id, tickets.siteId))
+      .innerJoin(ticketCategories, eq(ticketCategories.id, tickets.categoryId))
+      .leftJoin(contacts, eq(contacts.id, tickets.contactId))
+      .leftJoin(users, eq(users.id, tickets.agentId))
+      .where(where);
+
   const cal = await loadCalendar(db, timezone);
-  const rules = await rulesFor(db, rows.map((r) => r.t));
   const now = new Date();
-  let items = rows.map((r) => ({
-    id: r.t.id,
-    ticketNo: r.t.ticketNo,
-    subject: r.t.subject,
-    status: r.t.status,
-    priority: r.t.priority,
-    coverage: r.t.coverage,
-    customerId: r.t.customerId,
-    customerName: r.customerName,
-    siteName: r.siteName,
-    categoryName: r.categoryName,
-    agentName: r.agentName,
-    createdAt: r.t.createdAt,
-    resolutionDueAt: r.t.resolutionDueAt,
-    slaStatus: slaStatusOf(r.t, rules.get(`${r.t.slaPolicyId}:${r.t.priority}`), cal, now),
-  }));
-  if (query.sla) items = items.filter((i) => i.slaStatus === query.sla);
-  const total = items.length;
+  const shape = async (rows: Awaited<ReturnType<ReturnType<typeof base>['orderBy']>>) => {
+    const rules = await rulesFor(db, rows.map((r) => r.t));
+    return rows.map((r) => ({
+      id: r.t.id,
+      ticketNo: r.t.ticketNo,
+      subject: r.t.subject,
+      status: r.t.status,
+      priority: r.t.priority,
+      coverage: r.t.coverage,
+      chargeType: r.t.chargeType,
+      serviceCharge: r.t.serviceCharge,
+      customerId: r.t.customerId,
+      customerName: r.customerName,
+      siteId: r.t.siteId,
+      siteName: r.siteName,
+      siteCity: r.siteCity,
+      contactName: r.contactName ?? r.t.callerName ?? null,
+      contactMobile: r.contactMobile ?? r.t.callerMobile ?? null,
+      categoryName: r.categoryName,
+      agentId: r.t.agentId,
+      agentName: r.agentName,
+      engineers: r.engineers,
+      scheduledDate: r.nextVisit ?? r.lastVisit,
+      createdAt: r.t.createdAt,
+      updatedAt: r.t.updatedAt,
+      resolutionDueAt: r.t.resolutionDueAt,
+      slaStatus: slaStatusOf(r.t, rules.get(`${r.t.slaPolicyId}:${r.t.priority}`), cal, now),
+    }));
+  };
+
+  let items: Awaited<ReturnType<typeof shape>>;
+  let total: number;
   const start = (query.page - 1) * query.pageSize;
-  return { items: items.slice(start, start + query.pageSize), page: query.page, pageSize: query.pageSize, total, pages: Math.max(1, Math.ceil(total / query.pageSize)) };
+  if (query.sla || query.sort === 'sla') {
+    // SLA status is live (business hours, pauses): work it out for all, then filter / sort / page
+    let all = await shape(await base().orderBy(...orderFor('created', 'desc')));
+    if (query.sla) all = all.filter((i) => i.slaStatus === query.sla);
+    if (query.sort === 'sla') all.sort((a, b) => ((SLA_RANK[a.slaStatus] ?? 9) - (SLA_RANK[b.slaStatus] ?? 9)) * (query.dir === 'desc' ? -1 : 1) || b.id - a.id);
+    total = all.length;
+    items = all.slice(start, start + query.pageSize);
+  } else {
+    const [c] = await db
+      .select({ n: count() })
+      .from(tickets)
+      .innerJoin(customers, eq(customers.id, tickets.customerId))
+      .innerJoin(sites, eq(sites.id, tickets.siteId))
+      .innerJoin(ticketCategories, eq(ticketCategories.id, tickets.categoryId))
+      .leftJoin(contacts, eq(contacts.id, tickets.contactId))
+      .leftJoin(users, eq(users.id, tickets.agentId))
+      .where(where);
+    total = c?.n ?? 0;
+    items = await shape(await base().orderBy(...orderFor(query.sort, query.dir)).limit(query.pageSize).offset(start));
+  }
+
+  // Count per status (same filters, any status) for the status bar
+  let counts: { status: string; n: number }[] | undefined;
+  if (query.withCounts) {
+    counts = await db
+      .select({ status: tickets.status, n: count() })
+      .from(tickets)
+      .innerJoin(customers, eq(customers.id, tickets.customerId))
+      .innerJoin(sites, eq(sites.id, tickets.siteId))
+      .where(ticketConditions({ ...query, status: undefined }, timezone, viewer, false))
+      .groupBy(tickets.status);
+  }
+  return { items, page: query.page, pageSize: query.pageSize, total, pages: Math.max(1, Math.ceil(total / query.pageSize)), ...(counts ? { counts } : {}) };
+}
+
+/** Give several work orders to one person (or nobody). Closed ones and ones you may not change are skipped. */
+export async function bulkAssignAgent(db: Db, raw: unknown, ctx: Ctx) {
+  const p = z.object({ ids: z.array(z.number().int().positive()).min(1).max(200), agentId: z.number().int().positive().nullable() }).safeParse(raw ?? {});
+  if (!p.success) throw invalid({ ids: 'Choose work orders and a person.' });
+  const { ids, agentId } = p.data;
+  if (agentId) {
+    const [u] = await db.select().from(users).where(eq(users.id, agentId)).limit(1);
+    if (!u || !u.isActive) throw invalid({ agentId: 'Choose an active user.' });
+  }
+  const done: number[] = [];
+  const skipped: { id: number; ticketNo: string; reason: string }[] = [];
+  for (const id of [...new Set(ids)]) {
+    const [t] = await db.select().from(tickets).where(and(eq(tickets.id, id), isNull(tickets.deletedAt))).limit(1);
+    if (!t || (ctx.access && !canOnTicket(ctx.access, ctx.userId, t, 'read'))) {
+      skipped.push({ id, ticketNo: String(id), reason: 'not found' });
+      continue;
+    }
+    if (ctx.access && !canOnTicket(ctx.access, ctx.userId, t, 'write')) {
+      skipped.push({ id, ticketNo: t.ticketNo, reason: 'no permission' });
+      continue;
+    }
+    if (CLOSED_FOR_EDIT.includes(t.status)) {
+      skipped.push({ id, ticketNo: t.ticketNo, reason: t.status });
+      continue;
+    }
+    if (t.agentId === agentId) {
+      done.push(id);
+      continue;
+    }
+    const updated = await db.transaction(async (tx) => {
+      const [u] = await tx.update(tickets).set({ agentId, updatedAt: new Date(), updatedBy: ctx.userId }).where(eq(tickets.id, id)).returning();
+      await log(tx, id, 'Assignment', agentId ? `Assigned to ${await userName(tx, agentId)} (bulk).` : 'Unassigned (bulk).', ctx.userId);
+      return u!;
+    });
+    if (updated.agentId) await notifyTicketAgent(db, updated, ctx.userId);
+    done.push(id);
+  }
+  return { updated: done.length, skipped };
 }
 
 export async function getTicket(db: Db | Tx, id: number): Promise<Ticket> {

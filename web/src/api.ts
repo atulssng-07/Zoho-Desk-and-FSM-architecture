@@ -407,8 +407,18 @@ export type TicketRow = {
   createdAt: string;
   resolutionDueAt: string;
   slaStatus: SlaStatus;
+  chargeType?: string;
+  serviceCharge?: number | null;
+  siteId?: number;
+  siteCity?: string;
+  contactName?: string | null;
+  contactMobile?: string | null;
+  agentId?: number | null;
+  engineers?: string | null;
+  scheduledDate?: string | null;
+  updatedAt?: string;
 };
-export type TicketList = { items: TicketRow[]; page: number; pageSize: number; total: number; pages: number };
+export type TicketList = { items: TicketRow[]; page: number; pageSize: number; total: number; pages: number; counts?: { status: string; n: number }[] };
 
 export type TimelineEntry = { id: number; activityType: string; message: string; isPublic: boolean; createdAt: string; userName: string | null; username: string | null };
 
