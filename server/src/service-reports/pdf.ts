@@ -177,19 +177,18 @@ export async function makeReportPdf(db: Db, reportId: number, uploadDir: string,
 
   // ---- Page 2: work performed
   doc.addPage();
-  title('Work performed');
+  title('Work done');
   para('Problem observed', r.problemObserved);
-  if (r.initialInspection) para('Initial inspection', r.initialInspection);
-  para('Root cause / diagnosis', r.diagnosis);
   para('Work performed', r.workPerformed);
+  facts([['Final equipment status', r.equipmentStatus]]);
+  para('Pending issues', r.pendingIssues || (r.equipmentStatus === 'Fully Operational' ? 'None' : ''));
+  // Older reports (before the simpler form): print what was filled in, nothing is lost
+  if (r.initialInspection) para('Initial inspection', r.initialInspection);
+  if (r.diagnosis) para('Root cause / diagnosis', r.diagnosis);
   if (r.rectification) para('Repair / rectification', r.rectification);
-  para('Testing performed', r.testing);
-  facts([
-    ['Final status', r.equipmentStatus],
-    ['Further visit', r.followUpRequired ? `Yes${r.followUpNote ? ` – ${r.followUpNote}` : ''}` : 'No'],
-  ]);
+  if (r.testing) para('Testing performed', r.testing);
   if (r.statusReason) para('Why not fully operational', r.statusReason);
-  if (r.pendingIssues) para('Pending issues', r.pendingIssues);
+  if (r.followUpRequired && r.followUpNote && r.followUpNote !== r.pendingIssues) para('Further visit', r.followUpNote);
   if (r.recommendations) para('Recommendations', r.recommendations);
   if (r.additionalWorkNote) para('Additional work needing approval (not charged without customer approval)', r.additionalWorkNote);
   if (r.remarks) para('Additional remarks', r.remarks);
@@ -198,7 +197,7 @@ export async function makeReportPdf(db: Db, reportId: number, uploadDir: string,
   if (photos.length || r.photoException) {
     title('Photographs');
     if (!photos.length) para('No completion photographs', r.photoException);
-    for (const cat of ['Before', 'During', 'After', 'Equipment', 'Additional']) {
+    for (const cat of ['Before', 'After', 'Equipment', 'During', 'Additional']) {
       const list = photos.filter((p) => p.category === cat);
       if (!list.length) continue;
       room(30);
@@ -226,8 +225,8 @@ export async function makeReportPdf(db: Db, reportId: number, uploadDir: string,
         doc.fillColor('#000');
         doc.y = y + boxH + 22;
       }
-      if (photos.length && r.photoException) para('Note on photos', r.photoException);
     }
+    if (photos.length && r.photoException) para('Note on photos', r.photoException);
   }
 
   // ---- Materials, labour, charges

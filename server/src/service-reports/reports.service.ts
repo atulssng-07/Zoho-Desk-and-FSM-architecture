@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { and, asc, count, desc, eq, gte, ilike, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Access } from '../auth/permissions.js';
 import { level } from '../auth/permissions.js';
@@ -53,6 +53,7 @@ type Report = typeof serviceReports.$inferSelect;
 type Call = typeof serviceCalls.$inferSelect;
 
 const DONE_STATUSES = ['Fully Operational', 'Partially Operational', 'Temporarily Restored'];
+const FURTHER_VISIT = ['Not Resolved', 'Further Visit Required'];
 const OPEN_CALL = ['In Progress', 'Awaiting Material', 'Awaiting Approval'];
 const MAX_PHOTOS = 40;
 const MAX_PHOTO_BYTES = 6 * 1024 * 1024;
@@ -94,6 +95,32 @@ async function getReport(db: Db | Tx, id: number) {
 async function setting(db: Db | Tx, key: string, dflt: string) {
   const [s] = await db.select().from(appSettings).where(eq(appSettings.key, key)).limit(1);
   return s?.value ?? dflt;
+}
+
+/** The three photo categories engineers use now (old reports may also hold During / Additional). */
+export const UPLOAD_CATEGORIES = ['Before', 'After', 'Equipment'] as const;
+const PHOTO_LABEL: Record<string, string> = { Before: 'Before Service', After: 'After Service', Equipment: 'Equipment / Installation', During: 'During service', Additional: 'Additional evidence' };
+const PHOTO_KEYS = { before: 'sr_photo_req_before', afterWhenDone: 'sr_photos_resolved', afterWhenChargeable: 'sr_photos_chargeable', equipment: 'sr_photo_req_equipment' } as const;
+type PhotoRules = Record<keyof typeof PHOTO_KEYS, boolean>;
+
+export async function photoRules(db: Db | Tx): Promise<PhotoRules> {
+  const rows = await db.select().from(appSettings).where(inArray(appSettings.key, Object.values(PHOTO_KEYS)));
+  const v = (k: keyof typeof PHOTO_KEYS, d: boolean) => {
+    const row = rows.find((x) => x.key === PHOTO_KEYS[k]);
+    return row ? row.value === 'true' : d;
+  };
+  return { before: v('before', false), afterWhenDone: v('afterWhenDone', true), afterWhenChargeable: v('afterWhenChargeable', true), equipment: v('equipment', false) };
+}
+
+export async function savePhotoRules(db: Db, raw: unknown, ctx: { access: { isAdmin: boolean } }) {
+  if (!ctx.access.isAdmin) throw new HttpError(403, 'Only an Admin can change these settings.');
+  const p = z.object({ before: z.boolean(), afterWhenDone: z.boolean(), afterWhenChargeable: z.boolean(), equipment: z.boolean() }).safeParse(raw ?? {});
+  if (!p.success) throw invalid({ rules: 'Tick or untick each rule.' });
+  for (const [k, key] of Object.entries(PHOTO_KEYS)) {
+    const value = String(p.data[k as keyof PhotoRules]);
+    await db.insert(appSettings).values({ key, value }).onConflictDoUpdate({ target: appSettings.key, set: { value } });
+  }
+  return photoRules(db);
 }
 
 // ---- Context (read-only work order facts) -----------------------------------------------------
@@ -181,26 +208,24 @@ export async function checklist(db: Db | Tx, r: Report, c: Call, photos: Photo[]
   add('summary', 'Work summary', summaryOk, summaryOk ? '' : 'Write the problem observed and the work performed (at least 10 characters).');
   let statusNote = '';
   if (!r.equipmentStatus) statusNote = 'Choose the final equipment status.';
-  else if (r.equipmentStatus !== 'Fully Operational') {
-    if (r.statusReason.trim().length < 5) statusNote = 'Explain why it is not fully operational.';
-    else if ((r.pendingIssues.trim() + r.followUpNote.trim()).length < 5) statusNote = 'Write the pending issues / next action.';
-  }
+  // Not fully operational: the pending issue / next action must be written (older drafts: the old reason field counts)
+  else if (r.equipmentStatus !== 'Fully Operational' && (r.pendingIssues.trim() || r.statusReason.trim()).length < 5) statusNote = 'Write the pending issues / next action (status is not Fully Operational).';
   add('status', 'Final equipment status', !statusNote, statusNote || r.equipmentStatus);
-  const needsVisit = ['Not Resolved', 'Further Visit Required'].includes(r.equipmentStatus);
-  const visitOk = !needsVisit || (r.followUpRequired && r.followUpNote.trim().length >= 5);
-  add('followup', 'Further visit', visitOk, visitOk ? (r.followUpRequired ? 'Documented' : 'Not needed') : 'Tick "Next follow-up required" and describe it.');
-  // Photos
-  const completion = photos.filter((p) => p.category === 'After' || p.category === 'Equipment').length;
-  const ruleChargeable = c.coverage === 'Chargeable' && (await setting(db, 'sr_photos_chargeable', 'true')) === 'true';
-  const ruleResolved = DONE_STATUSES.includes(r.equipmentStatus) && (await setting(db, 'sr_photos_resolved', 'true')) === 'true';
-  const needPhoto = ruleChargeable || ruleResolved;
+  // Photos: which categories are required comes from Settings → Service Report Photos
+  const rules = await photoRules(db);
+  const need: string[] = [];
+  if (rules.before) need.push('Before');
+  if ((rules.afterWhenDone && DONE_STATUSES.includes(r.equipmentStatus)) || (rules.afterWhenChargeable && c.coverage === 'Chargeable')) need.push('After');
+  if (rules.equipment) need.push('Equipment');
+  const missingCats = need.filter((cat) => !photos.some((p) => p.category === cat));
   const exc = r.photoException.trim().length >= 10;
+  const n = `${photos.length} photo${photos.length === 1 ? '' : 's'}`;
   add(
     'photos',
-    'Completion photos',
-    !needPhoto || completion > 0 || exc,
-    completion > 0 ? `${photos.length} photo${photos.length === 1 ? '' : 's'}` : needPhoto ? (exc ? 'Exception recorded — coordinator will check' : 'Add at least one After-service or Equipment photo (or record why not).') : `${photos.length} photo${photos.length === 1 ? '' : 's'} (optional)`,
-    needPhoto && completion === 0 && exc,
+    'Photos',
+    !missingCats.length || exc,
+    !missingCats.length ? (need.length ? n : `${n} (optional)`) : exc ? 'Exception recorded — coordinator will check' : `Add ${missingCats.map((x) => PHOTO_LABEL[x]).join(', ')} photo (or say why it cannot be taken).`,
+    missingCats.length > 0 && exc,
   );
   const badMat = mats.find((m) => !m.itemName.trim() || !(m.qty > 0));
   add('materials', 'Materials', !badMat, badMat ? 'Each material row needs a name and a quantity.' : mats.length ? `${mats.length} item${mats.length === 1 ? '' : 's'}` : 'None used');
@@ -463,7 +488,7 @@ export async function addPhoto(db: Db, id: number, input: { body: Buffer; catego
   await must(db, ctx, 'write', r.callId, r.createdBy);
   if (r.status !== 'Draft' && r.status !== 'Rejected') throw new HttpError(409, 'This report is locked.');
   const f: Record<string, string> = {};
-  if (!(SR_PHOTO_CATEGORIES as readonly string[]).includes(input.category)) f.category = 'Choose Before, During, After, Equipment or Additional.';
+  if (!(UPLOAD_CATEGORIES as readonly string[]).includes(input.category)) f.category = 'Choose Before Service, After Service or Equipment / Installation.';
   if (!input.body.length) f.file = 'The photo is empty.';
   else if (input.body.length > MAX_PHOTO_BYTES) f.file = 'The photo is larger than 6 MB.';
   else if (!isJpeg(input.body) && !isPng(input.body)) f.file = 'Use a JPEG or PNG photo.';
@@ -581,7 +606,7 @@ export async function submitReport(db: Db, id: number, raw: unknown, ctx: SrCtx,
     // Uses the normal visit rules (permissions, approval of chargeable work, timeline, notifications)
     const charge = c.actualCharge ?? c.approvedAmount ?? c.estimatedTotal ?? 0;
     try {
-      await changeCallStatus(db, c.id, { status: to, workDone: r.workPerformed.trim(), actualCharge: c.coverage === 'Chargeable' ? charge : undefined, note: to === 'Completed' ? '' : `Service report ${r.reportNo}: ${r.statusReason.trim() || r.equipmentStatus}` }, { userId: ctx.userId, access: ctx.access, timezone: ctx.timezone, today: ctx.today });
+      await changeCallStatus(db, c.id, { status: to, workDone: r.workPerformed.trim(), actualCharge: c.coverage === 'Chargeable' ? charge : undefined, note: to === 'Completed' ? '' : `Service report ${r.reportNo}: ${r.pendingIssues.trim() || r.statusReason.trim() || r.equipmentStatus}` }, { userId: ctx.userId, access: ctx.access, timezone: ctx.timezone, today: ctx.today });
     } catch (err) {
       if (err instanceof HttpError) throw new HttpError(err.status, `The visit could not be closed: ${err.message}`, (err as HttpError & { fields?: Record<string, string> }).fields);
       throw err;
@@ -597,7 +622,10 @@ export async function submitReport(db: Db, id: number, raw: unknown, ctx: SrCtx,
     await tx.insert(serviceReportRevisions).values({ reportId: id, revisionNo, previousData: prev?.updatedData ?? null, updatedData: snapshot(cur!, mats), reason: revisionNo === 1 ? 'First submission' : 'Corrected after rejection', revisedBy: ctx.userId });
     const [row] = await tx
       .update(serviceReports)
-      .set({ status: 'Submitted', revision: revisionNo, submittedAt: now, submittedBy: ctx.userId, submitToken: token.data.token, workEndAt: cur!.workEndAt ?? now, checkoutAt: cur!.checkoutAt ?? now, updatedAt: now, updatedBy: ctx.userId })
+      .set({
+        // A further visit is needed: the pending issues become the follow-up note (no separate tick any more)
+        ...(FURTHER_VISIT.includes(cur!.equipmentStatus) ? { followUpRequired: true, followUpNote: cur!.followUpNote.trim() || cur!.pendingIssues.trim() } : {}),
+        status: 'Submitted', revision: revisionNo, submittedAt: now, submittedBy: ctx.userId, submitToken: token.data.token, workEndAt: cur!.workEndAt ?? now, checkoutAt: cur!.checkoutAt ?? now, updatedAt: now, updatedBy: ctx.userId })
       .where(eq(serviceReports.id, id))
       .returning();
     await tx.insert(serviceReportApprovals).values({ reportId: id, action: 'Submitted', actionBy: ctx.userId, remarks: revisionNo > 1 ? `Revision ${revisionNo}` : '' });

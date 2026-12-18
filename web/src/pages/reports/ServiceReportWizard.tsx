@@ -3,10 +3,13 @@
  * (every change, after a short pause), photos from the camera (shrunk before upload),
  * signature pads, and a final checklist that must be all green (or explained) to submit.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../../api';
-import { Charges, Checklist, compressPhoto, EQUIPMENT_STATUSES, fromLocalInput, PHOTO_CATEGORIES, SignaturePad, toLocalInput, when, type Context, type Material, type Report } from './shared';
+import { Charges, Checklist, compressPhoto, EQUIPMENT_STATUSES, fromLocalInput, SignaturePad, toLocalInput, UPLOAD_PHOTO_CATEGORIES, when, type Context, type Material, type Report } from './shared';
+
+type PhotoRules = { before: boolean; afterWhenDone: boolean; afterWhenChargeable: boolean; equipment: boolean };
+const DONE = ['Fully Operational', 'Partially Operational', 'Temporarily Restored'];
 
 const STEPS = ['Details', 'Work done', 'Photos', 'Materials & time', 'Feedback', 'Signatures', 'Review & submit'] as const;
 const NOT_FULL = ['Partially Operational', 'Temporarily Restored', 'Not Resolved', 'Further Visit Required', 'Awaiting Material', 'Awaiting Customer Approval'];
@@ -20,7 +23,7 @@ const EDITABLE = [
 type Form = Pick<Report, (typeof EDITABLE)[number]> & { materials: Material[] };
 const toForm = (r: Report): Form => ({ ...(Object.fromEntries(EDITABLE.map((k) => [k, r[k]])) as Pick<Report, (typeof EDITABLE)[number]>), materials: r.materials.map(({ itemCode, itemName, description, qty, uom, serialNo, remarks }) => ({ itemCode, itemName, description, qty, uom, serialNo, remarks })) });
 const blankMaterial = (): Material => ({ itemCode: '', itemName: '', description: '', qty: 1, uom: 'Nos', serialNo: '', remarks: '' });
-const STEP_OF: Record<string, number> = { customer: 0, workorder: 0, summary: 1, status: 1, followup: 1, photos: 2, materials: 3, visit: 3, feedback: 4, custsign: 5, engsign: 5 };
+const STEP_OF: Record<string, number> = { customer: 0, workorder: 0, summary: 1, status: 1, photos: 2, materials: 3, visit: 3, feedback: 4, custsign: 5, engsign: 5 };
 
 export function ServiceReportWizard() {
   const { callId } = useParams();
@@ -34,6 +37,7 @@ export function ServiceReportWizard() {
   const [error, setError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [rules, setRules] = useState<PhotoRules | null>(null);
   const dirty = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const token = useRef(crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -55,6 +59,7 @@ export function ServiceReportWizard() {
   }, [callId, navigate]);
   useEffect(() => {
     void load();
+    api<PhotoRules>('GET', '/settings/report-photos').then(setRules).catch(() => undefined);
   }, [load]);
 
   // ---- Autosave: 1.2 s after the last change, and when leaving the page
@@ -230,35 +235,6 @@ export function ServiceReportWizard() {
     </label>
   );
 
-  const upload = async (cat: string, files: FileList | null) => {
-    if (!files?.length) return;
-    setBusy(true);
-    setError('');
-    try {
-      for (const f of Array.from(files)) {
-        const blob = await compressPhoto(f);
-        const res = await fetch(`/api/service-reports/${report.id}/photos`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'X-Requested-With': 'HelpDeskPro', 'Content-Type': 'application/octet-stream', 'X-Category': cat, 'X-Caption': '' },
-          body: blob,
-        });
-        if (!res.ok) {
-          const d = await res.json().catch(() => ({}));
-          throw new Error(d.error ?? 'Photo upload failed.');
-        }
-      }
-      await refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Photo upload failed.');
-    } finally {
-      setBusy(false);
-    }
-  };
-  const removePhoto = async (id: number) => {
-    await api('DELETE', `/service-reports/${report.id}/photos/${id}`);
-    await refresh();
-  };
   const sign = async (type: 'Customer' | 'Engineer', dataUrl: string, name: string, designation: string) => {
     setError('');
     try {
@@ -268,6 +244,13 @@ export function ServiceReportWizard() {
       setError(e instanceof ApiError ? Object.values(e.fields)[0] ?? e.message : 'Signature not saved.');
     }
   };
+  const pendingNeeded = !!form.equipmentStatus && form.equipmentStatus !== 'Fully Operational';
+  const pendingMissing = pendingNeeded && (form.pendingIssues.trim() || form.statusReason.trim()).length < 5 && !!fields.status;
+  const summaryIssue = fields.summary || fields.status || '';
+  const requiredCats = rules
+    ? [rules.before && 'Before', ((rules.afterWhenDone && DONE.includes(form.equipmentStatus)) || (rules.afterWhenChargeable && ctx.call.coverage === 'Chargeable')) && 'After', rules.equipment && 'Equipment'].filter((x): x is string => !!x)
+    : [];
+  const legacyPhotos = report.photos.filter((p) => p.category === 'During' || p.category === 'Additional');
   const sigOf = (t: 'Customer' | 'Engineer') => report.signatures.find((s) => s.signerType === t);
   const failing = report.checklist.filter((i) => !i.ok);
 
@@ -341,15 +324,23 @@ export function ServiceReportWizard() {
 
         {step === 1 && (
           <>
-            {text('problemObserved', 'Problem observed', { rows: 3, required: true })}
-            {text('initialInspection', 'Initial inspection', { rows: 2 })}
-            {text('diagnosis', 'Root cause / diagnosis', { rows: 2, required: true })}
-            {text('workPerformed', 'Work performed', { rows: 4, required: true, hint: 'This goes on the customer report and closes the visit.' })}
-            {text('rectification', 'Repair / rectification details', { rows: 2 })}
-            {text('testing', 'Testing performed', { rows: 2, required: true })}
             <label className="field">
               <span>
-                Final equipment status<b className="req"> *</b>
+                Problem Observed<b className="req"> *</b>
+              </span>
+              <textarea rows={3} placeholder="Describe the problem found during inspection." value={form.problemObserved} onChange={(e) => set('problemObserved', e.target.value)} />
+              {err('problemObserved')}
+            </label>
+            <label className="field">
+              <span>
+                Work Performed<b className="req"> *</b>
+              </span>
+              <textarea rows={4} placeholder="Describe the repair, maintenance, or service work completed." value={form.workPerformed} onChange={(e) => set('workPerformed', e.target.value)} />
+              {err('workPerformed')}
+            </label>
+            <label className="field">
+              <span>
+                Final Equipment Status<b className="req"> *</b>
               </span>
               <select value={form.equipmentStatus} onChange={(e) => set('equipmentStatus', e.target.value)}>
                 <option value="">Choose…</option>
@@ -359,46 +350,32 @@ export function ServiceReportWizard() {
               </select>
               {err('equipmentStatus')}
             </label>
-            {NOT_FULL.includes(form.equipmentStatus) && text('statusReason', 'Why is it not fully operational?', { rows: 2, required: true })}
-            {text('pendingIssues', 'Pending issues', { rows: 2 })}
-            {text('recommendations', 'Recommendations', { rows: 2 })}
-            <label className="check">
-              <input type="checkbox" checked={form.followUpRequired} onChange={(e) => set('followUpRequired', e.target.checked)} /> Follow-up visit required
+            <label className="field">
+              <span>
+                Pending Issues{pendingNeeded && <b className="req"> *</b>}
+              </span>
+              <textarea rows={3} placeholder="Mention any pending work or unresolved problems." value={form.pendingIssues} onChange={(e) => set('pendingIssues', e.target.value)} className={pendingMissing ? 'invalid' : undefined} />
+              {pendingNeeded && <small className="muted">Required: the status is not Fully Operational. Write what is left or the next action.</small>}
+              {err('pendingIssues')}
             </label>
-            {form.followUpRequired && text('followUpNote', 'What should the next visit do?', { rows: 2, required: true })}
-            {text('additionalWorkNote', 'Additional work needing customer approval (not charged now)', { rows: 2 })}
-            {text('remarks', 'Additional remarks', { rows: 2 })}
+            {summaryIssue && <div className="field-error">{summaryIssue}</div>}
           </>
         )}
 
         {step === 2 && (
           <>
-            <p className="muted small">Take photos with the camera. They are shrunk before upload so they go quickly on mobile data.</p>
-            {PHOTO_CATEGORIES.map((c) => (
-              <div key={c.key} className="sr-photo-group">
-                <div className="sr-photo-head">
-                  <strong>
-                    {c.label} <span className="count">{photosOf(c.key).length}</span>
-                  </strong>
-                  <label className={`btn btn-small${busy ? ' disabled' : ''}`}>
-                    📷 Add
-                    <input type="file" accept="image/jpeg,image/png" capture="environment" multiple hidden disabled={busy} onChange={(e) => void upload(c.key, e.target.files).then(() => (e.target.value = ''))} />
-                  </label>
-                </div>
-                <div className="sr-thumbs">
-                  {photosOf(c.key).map((p) => (
-                    <figure key={p.id}>
-                      <img src={`/api/service-reports/${report.id}/photos/${p.id}`} alt={`${c.label} photo`} loading="lazy" />
-                      <button type="button" className="btn-ico" aria-label="Remove photo" onClick={() => void removePhoto(p.id)}>
-                        ✕
-                      </button>
-                    </figure>
-                  ))}
-                </div>
-              </div>
+            {UPLOAD_PHOTO_CATEGORIES.map((c) => (
+              <PhotoCard key={c.key} reportId={report.id} cat={c} required={requiredCats.includes(c.key)} photos={photosOf(c.key)} onChanged={refresh} onError={setError} />
             ))}
-            {busy && <div className="muted small">Uploading…</div>}
-            {text('photoException', 'No completion photo? Say why (exception)', { rows: 2, hint: 'Only if photos are not allowed at site or the camera is not working.' })}
+            {legacyPhotos.length > 0 && <p className="muted small">{legacyPhotos.length} older photo{legacyPhotos.length > 1 ? 's' : ''} (During / Additional) are kept on this report.</p>}
+            {(requiredCats.length > 0 || form.photoException) && (
+              <label className="field">
+                <span>Required photo not possible? Reason</span>
+                <textarea rows={2} placeholder="e.g. Photography not allowed at site / camera not working" value={form.photoException} onChange={(e) => set('photoException', e.target.value)} />
+                <small className="muted">Your coordinator checks this exception when verifying the report.</small>
+                {err('photoException')}
+              </label>
+            )}
           </>
         )}
 
@@ -536,11 +513,47 @@ export function ServiceReportWizard() {
 
         {step === 6 && (
           <>
+            <div className="sr-summary">
+              <div className="sr-review-head">
+                <h3 className="sub-title">Work Done</h3>
+                <button type="button" className="link-btn" onClick={() => void go(1)}>
+                  Edit
+                </button>
+              </div>
+              <dl className="sr-dl">
+                <dt>Problem Observed</dt>
+                <dd>{form.problemObserved || <span className="text-error">Not filled</span>}</dd>
+                <dt>Work Performed</dt>
+                <dd>{form.workPerformed || <span className="text-error">Not filled</span>}</dd>
+                <dt>Final Status</dt>
+                <dd>{form.equipmentStatus || <span className="text-error">Not chosen</span>}</dd>
+                <dt>Pending Issues</dt>
+                <dd>{form.pendingIssues || (pendingNeeded ? <span className="text-error">Required</span> : 'None')}</dd>
+              </dl>
+              <div className="sr-review-head">
+                <h3 className="sub-title">Photos</h3>
+                <button type="button" className="link-btn" onClick={() => void go(2)}>
+                  Edit
+                </button>
+              </div>
+              <dl className="sr-dl">
+                {UPLOAD_PHOTO_CATEGORIES.map((c) => (
+                  <Fragment key={c.key}>
+                    <dt>{c.label}</dt>
+                    <dd>
+                      {photosOf(c.key).length} photo{photosOf(c.key).length === 1 ? '' : 's'}
+                      {requiredCats.includes(c.key) && !photosOf(c.key).length && <span className="text-error"> (required{form.photoException ? ' – exception given' : ''})</span>}
+                    </dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </div>
+            <h3 className="sub-title">Checklist</h3>
             <Checklist items={report.checklist} />
             {failing.length > 0 ? (
               <div className="alert alert-warn">
                 {failing.length} item{failing.length > 1 ? 's' : ''} still to complete.{' '}
-                <button type="button" className="link" onClick={() => void go(STEP_OF[failing[0]!.key] ?? 0)}>
+                <button type="button" className="link-btn" onClick={() => void go(STEP_OF[failing[0]!.key] ?? 0)}>
                   Go to the first one
                 </button>
               </div>
@@ -556,7 +569,7 @@ export function ServiceReportWizard() {
 
       <div className="sr-nav">
         <button type="button" className="btn btn-secondary" disabled={step === 0} onClick={() => void go(step - 1)}>
-          ← Back
+          ← Previous
         </button>
         {step < STEPS.length - 1 && (
           <button type="button" className="btn" onClick={() => void go(step + 1)}>
@@ -623,6 +636,141 @@ function SignatureBlock(props: {
         />
       )}
       {!name.trim() && <div className="small muted">Enter the name first.</div>}
+    </div>
+  );
+}
+
+type UploadItem = { key: string; url: string; progress: number; error?: string };
+
+/** One photo category: camera or gallery, preview while uploading (with progress), remove / replace. */
+function PhotoCard(props: { reportId: number; cat: { key: string; label: string; hint: string }; required: boolean; photos: Report['photos']; onChanged: () => Promise<void>; onError: (m: string) => void }) {
+  const { reportId, cat, required, photos, onChanged, onError } = props;
+  const [items, setItems] = useState<UploadItem[]>([]);
+  const replaceId = useRef<number | null>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
+
+  const send = (blob: Blob, key: string) =>
+    new Promise<void>((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', `/api/service-reports/${reportId}/photos`);
+      x.withCredentials = true;
+      x.setRequestHeader('X-Requested-With', 'HelpDeskPro');
+      x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.setRequestHeader('X-Category', cat.key);
+      x.setRequestHeader('X-Caption', '');
+      x.upload.onprogress = (e) => e.lengthComputable && setItems((l) => l.map((i) => (i.key === key ? { ...i, progress: Math.round((e.loaded / e.total) * 100) } : i)));
+      x.onload = () => {
+        if (x.status >= 200 && x.status < 300) return resolve();
+        let msg = 'Photo upload failed.';
+        try {
+          const d = JSON.parse(x.responseText);
+          msg = d.fields ? (Object.values(d.fields)[0] as string) : (d.error ?? msg);
+        } catch {
+          /* keep the default */
+        }
+        reject(new Error(msg));
+      };
+      x.onerror = () => reject(new Error('No network: photo not uploaded. Try again.'));
+      x.send(blob);
+    });
+
+  const upload = async (files: FileList | null, replacing: number | null = null) => {
+    if (!files?.length) return;
+    onError('');
+    const list = Array.from(files).map((f, n) => ({ file: f, item: { key: `${Date.now()}-${n}-${f.name}`, url: URL.createObjectURL(f), progress: 0 } }));
+    setItems((l) => [...l, ...list.map((x) => x.item)]);
+    let ok = 0;
+    for (const { file, item } of list) {
+      try {
+        await send(await compressPhoto(file), item.key);
+        ok++;
+        setItems((l) => l.filter((i) => i.key !== item.key));
+        URL.revokeObjectURL(item.url);
+      } catch (e) {
+        setItems((l) => l.map((i) => (i.key === item.key ? { ...i, error: e instanceof Error ? e.message : 'Upload failed.' } : i)));
+      }
+    }
+    if (ok && replacing) await api('DELETE', `/service-reports/${reportId}/photos/${replacing}`).catch(() => undefined);
+    await onChanged().catch(() => undefined);
+  };
+  const remove = async (id: number) => {
+    if (!window.confirm('Remove this photo?')) return;
+    try {
+      await api('DELETE', `/service-reports/${reportId}/photos/${id}`);
+      await onChanged();
+    } catch (e) {
+      onError(e instanceof ApiError ? e.message : 'Could not remove the photo.');
+    }
+  };
+  const busy = items.some((i) => !i.error);
+
+  return (
+    <div className="sr-photo-group">
+      <div className="sr-photo-head">
+        <div>
+          <strong>
+            {cat.label} <span className="count">{photos.length}</span>
+          </strong>
+          {required && <span className="sr-req-tag">Required</span>}
+          <div className="muted small">{cat.hint}</div>
+        </div>
+      </div>
+      <div className="sr-photo-btns">
+        <label className="btn btn-secondary">
+          📷 Camera
+          <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => void upload(e.target.files).then(() => (e.target.value = ''))} />
+        </label>
+        <label className="btn btn-secondary">
+          🖼 Gallery
+          <input type="file" accept="image/*" multiple hidden onChange={(e) => void upload(e.target.files).then(() => (e.target.value = ''))} />
+        </label>
+      </div>
+      <input
+        ref={replaceInput}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          void upload(e.target.files, replaceId.current).then(() => (e.target.value = ''));
+          replaceId.current = null;
+        }}
+      />
+      {(photos.length > 0 || items.length > 0) && (
+        <div className="sr-thumbs">
+          {photos.map((p) => (
+            <figure key={p.id}>
+              <img src={`/api/service-reports/${reportId}/photos/${p.id}`} alt={`${cat.label} photo`} loading="lazy" />
+              <button type="button" className="btn-ico" aria-label="Remove photo" onClick={() => void remove(p.id)}>
+                ✕
+              </button>
+              <button
+                type="button"
+                className="sr-replace"
+                disabled={busy}
+                onClick={() => {
+                  replaceId.current = p.id;
+                  replaceInput.current?.click();
+                }}
+              >
+                Replace
+              </button>
+            </figure>
+          ))}
+          {items.map((i) => (
+            <figure key={i.key} className={i.error ? 'up-failed' : 'uploading'}>
+              <img src={i.url} alt="Uploading photo" />
+              {i.error ? (
+                <button type="button" className="btn-ico" aria-label="Dismiss" onClick={() => setItems((l) => l.filter((x) => x.key !== i.key))}>
+                  ✕
+                </button>
+              ) : null}
+              <div className="sr-progress" aria-label={i.error ? i.error : `Uploading ${i.progress}%`}>
+                {i.error ? <span>{i.error}</span> : <i style={{ width: `${Math.max(5, i.progress)}%` }} />}
+              </div>
+            </figure>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
