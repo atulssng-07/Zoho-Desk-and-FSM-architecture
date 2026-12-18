@@ -98,14 +98,14 @@ if (so.ok && (so.data as unknown[]).length) {
 
 // A real serial number from the latest submitted Delivery Note bundle, when none was given
 console.log('\n6. Latest Delivery Note with serial numbers');
-const dnb = await list('Serial and Batch Bundle', ['name', 'voucher_no', 'posting_date', 'item_code'], [['voucher_type', '=', 'Delivery Note'], ['docstatus', '=', 1]], 1);
+const dnb = await list('Serial and Batch Bundle', ['name', 'voucher_no', 'item_code'], [['voucher_type', '=', 'Delivery Note'], ['docstatus', '=', 1]], 1);
 if (!dnb.ok) console.log(`   ✗ ${dnb.status} ${dnb.error}`);
 else if (!(dnb.data as unknown[]).length) console.log('   No submitted Delivery Note bundle.');
 else {
   const b = (dnb.data as Record<string, string>[])[0]!;
   const doc = await call(`/api/resource/Serial%20and%20Batch%20Bundle/${encodeURIComponent(b.name!)}`);
   const first = doc.ok ? ((doc.data as { entries?: { serial_no?: string }[] }).entries ?? []).map((e) => e.serial_no).filter(Boolean) : [];
-  console.log(`   ${b.voucher_no} (${b.posting_date}) · item ${b.item_code} · bundle ${b.name} · serials: ${first.slice(0, 5).join(', ') || (doc.ok ? 'none' : `✗ ${doc.status} ${doc.error}`)}`);
+  console.log(`   ${b.voucher_no} · item ${b.item_code} · bundle ${b.name} · serials: ${first.slice(0, 5).join(', ') || (doc.ok ? 'none' : `✗ ${doc.status} ${doc.error}`)}`);
   if (!serial && first[0]) {
     serial = first[0];
     console.log(`   Using "${serial}" for the next check.`);
@@ -128,7 +128,7 @@ if (serial) {
       for (const p of new Set((r.data as { parent: string }[]).map((x) => x.parent))) {
         const bd = await call(`/api/resource/Serial%20and%20Batch%20Bundle/${encodeURIComponent(p)}`);
         const x = bd.data as Record<string, unknown> | null;
-        console.log(`      ${p}: ${bd.ok && x ? `${x.voucher_type} ${x.voucher_no} · ${x.type_of_transaction} · ${x.posting_date} · docstatus ${x.docstatus}${x.is_cancelled ? ' · cancelled' : ''}` : `✗ ${bd.status} ${bd.error}`}`);
+        console.log(`      ${p}: ${bd.ok && x ? `${x.voucher_type} ${x.voucher_no} · ${x.type_of_transaction} · ${String(x.posting_datetime ?? x.posting_date ?? '').slice(0, 10)} · docstatus ${x.docstatus}${x.is_cancelled ? ' · cancelled' : ''}` : `✗ ${bd.status} ${bd.error}`}`);
         if (bd.ok && x?.voucher_type === 'Delivery Note') {
           const dn = await call(`/api/resource/Delivery%20Note/${encodeURIComponent(String(x.voucher_no))}`);
           const dd = dn.data as { customer?: string; posting_date?: string; is_return?: number; items?: Record<string, unknown>[] } | null;
