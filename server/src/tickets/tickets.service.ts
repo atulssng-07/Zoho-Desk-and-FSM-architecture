@@ -1,3 +1,4 @@
+import { checkFloor } from './history.service.js';
 import { checkSerialForCustomer, type SerialCheck, type SerialDeps } from '../serials/serials.service.js';
 import type { SerialSnapshot } from '../db/schema.js';
 /**
@@ -20,7 +21,7 @@ import type { SerialSnapshot } from '../db/schema.js';
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import {
+import { siteFloors,
   ACTIVITY_TYPES,
   amcContractSites,
   amcContracts,
@@ -418,6 +419,7 @@ export async function getTicketDetail(db: Db, id: number, timezone: string, view
     amcNo: amc?.contractNo ?? null,
     agentName: agent ? agent.fullName || agent.username : null,
     parentTicketNo: parent?.ticketNo ?? null,
+    floorName: t.floorId ? ((await db.select({ n: siteFloors.name }).from(siteFloors).where(eq(siteFloors.id, t.floorId)).limit(1))[0]?.n ?? null) : null,
     assetIds: affected.map((a) => a.id),
     assets: affected,
     timeline,
@@ -559,6 +561,7 @@ const inputSchema = z.object({
   parentTicketId: id,
   fsmWoId: z.string().default(''),
   serialNo: z.string().default(''),
+  floorId: id,
   confirmDuplicate: z.boolean().default(false),
 });
 
@@ -652,6 +655,11 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
     const [p] = await db.select({ id: tickets.id, customerId: tickets.customerId }).from(tickets).where(and(eq(tickets.id, parentTicketId), isNull(tickets.deletedAt))).limit(1);
     if (!p || p.id === current?.id) f.parentTicketId = 'Choose another work order.';
     else if (p.customerId !== customer.id) f.parentTicketId = "The related work order must be this customer's.";
+  }
+  const floorId = intId(i.floorId);
+  {
+    const bad = await checkFloor(db, site?.id ?? null, floorId, current?.floorId ?? null);
+    if (bad) f.floorId = bad;
   }
   const fsmWoId = i.fsmWoId.trim();
   if (fsmWoId.length > 60) f.fsmWoId = 'At most 60 characters.';
@@ -752,6 +760,7 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
       fsmWoId,
       serialNo,
       serialInfo: serialNo ? serialInfo : null,
+      floorId,
     },
     assetIds,
     overrideNote: [overrideNote, serialCheck ? `Serial number ${serialNo} checked in ERPNext: ${serialCheck.message} Warranty: ${serialCheck.warrantyStatus ?? 'unknown'}. Suggested coverage: ${serialCheck.suggestion}.${serialCheck.suggestion === 'Verification Required' && coverage === 'Chargeable' ? ` Verification note: ${i.coverageReason.trim()}` : ''}` : null].filter(Boolean).join(' ') || null,

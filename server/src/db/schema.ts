@@ -208,6 +208,24 @@ export const sites = pgTable(
   ],
 );
 
+/** Floors (or blocks / areas) of a site, e.g. Basement, Ground Floor, ICU Floor. Work orders can name one. */
+export const siteFloors = pgTable(
+  'site_floors',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    siteId: bigint('site_id', { mode: 'number' })
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 60 }).notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    createdBy: integer('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('site_floors_site_name_unique').on(t.siteId, sql`lower(${t.name})`), index('site_floors_site_idx').on(t.siteId, t.sortOrder)],
+);
+
 export const ASSET_CATEGORIES = ['CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other'] as const;
 export type AssetCategory = (typeof ASSET_CATEGORIES)[number];
 export const ASSET_STATUSES = ['Active', 'Under repair', 'Replaced', 'Scrapped'] as const;
@@ -587,6 +605,7 @@ export const tickets = pgTable(
     parentTicketId: bigint('parent_ticket_id', { mode: 'number' }).references((): AnyPgColumn => tickets.id, { onDelete: 'restrict' }),
     fsmWoId: varchar('fsm_wo_id', { length: 60 }).notNull().default(''),
     /** Serial number of the item the complaint is about, verified against ERPNext (copy of the check at logging time). */
+    floorId: bigint('floor_id', { mode: 'number' }).references(() => siteFloors.id, { onDelete: 'restrict' }),
     serialNo: varchar('serial_no', { length: 140 }).notNull().default(''),
     serialInfo: jsonb('serial_info').$type<SerialSnapshot | null>(),
     ...audit,

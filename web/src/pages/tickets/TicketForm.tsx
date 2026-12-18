@@ -17,6 +17,7 @@ import {
 } from '../../api';
 import { useAuth, useCan, useField, useGoWithFlash } from '../../App';
 import { SerialCheckBox, type SerialCheck } from '../serials/SerialParts';
+import { WorkOrderHistory } from './WorkOrderHistory';
 import { ADD, AddCategoryDialog, AddOptionDialog } from '../../components/QuickAdd';
 import { useValidDefault, withSaved } from '../../options';
 
@@ -43,12 +44,13 @@ type Form = {
   parentTicketId: string;
   fsmWoId: string;
   serialNo: string;
+  floorId: string;
 };
 
 const EMPTY: Form = {
   source: 'Phone', siteId: '', contactId: '', callerName: '', callerMobile: '', assetIds: [], affectedCount: '',
   categoryId: '', subcategoryId: '', subject: '', description: '', amcId: '', coverage: '', coverageReason: '',
-  priority: 'P3', agentId: '', chargeType: '', serviceCharge: '', visitNeeded: false, parentTicketId: '', fsmWoId: '', serialNo: '',
+  priority: 'P3', agentId: '', chargeType: '', serviceCharge: '', visitNeeded: false, parentTicketId: '', fsmWoId: '', serialNo: '', floorId: '',
 };
 
 type Duplicate = { id: number; ticketNo: string; subject: string; status: string; createdAt: string };
@@ -82,6 +84,11 @@ export function TicketForm() {
   const [duplicates, setDuplicates] = useState<Duplicate[] | null>(null);
   const [adding, setAdding] = useState<null | 'category' | 'subcategory' | 'chargeType'>(null);
   const canAddCategory = useCan('Ticket Category', 'create');
+  const canEditSite = useCan('Site', 'write');
+  // Floors of the chosen site
+  const [floors, setFloors] = useState<{ id: number; name: string; isActive: boolean }[] | null>(null);
+  const [newFloor, setNewFloor] = useState<string | null>(null);
+  const [floorErr, setFloorErr] = useState('');
   const canAddOption = useCan('Dropdown Option', 'write');
   const canAssignCall = useCan('Service Call', 'assign');
   const canCreateCall = useCan('Service Call', 'create');
@@ -107,7 +114,7 @@ export function TicketForm() {
             subcategoryId: String(t.subcategoryId), subject: t.subject, description: t.description, amcId: t.amcId ? String(t.amcId) : '',
             coverage: t.coverageOverridden ? t.coverage : '', coverageReason: '', priority: t.priority, agentId: t.agentId ? String(t.agentId) : '',
             chargeType: t.chargeType, serviceCharge: t.serviceCharge === null ? '' : String(t.serviceCharge), visitNeeded: t.visitNeeded,
-            parentTicketId: t.parentTicketId ? String(t.parentTicketId) : '', fsmWoId: t.fsmWoId, serialNo: t.serialNo ?? '',
+            parentTicketId: t.parentTicketId ? String(t.parentTicketId) : '', fsmWoId: t.fsmWoId, serialNo: t.serialNo ?? '', floorId: t.floorId ? String(t.floorId) : '',
           });
         })
         .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the work order.'));
@@ -131,6 +138,33 @@ export function TicketForm() {
   }, [customerId, editing]);
 
   // The site's assets
+  useEffect(() => {
+    if (!customerId || !form.siteId) return setFloors(null);
+    let live = true;
+    api<{ id: number; name: string; isActive: boolean }[]>('GET', `/customers/${customerId}/sites/${form.siteId}/floors`)
+      .then((fl) => {
+        if (!live) return;
+        setFloors(fl);
+        // A floor of another site never stays selected
+        setForm((f) => (f.floorId && !fl.some((x) => String(x.id) === f.floorId) ? { ...f, floorId: '' } : f));
+      })
+      .catch(() => live && setFloors([]));
+    return () => {
+      live = false;
+    };
+  }, [customerId, form.siteId]);
+  const addFloor = async () => {
+    if (!newFloor?.trim() || !customerId) return;
+    setFloorErr('');
+    try {
+      const f = await api<{ id: number; name: string; isActive: boolean }>('POST', `/customers/${customerId}/sites/${form.siteId}/floors`, { name: newFloor.trim() });
+      setFloors((fl) => [...(fl ?? []), f]);
+      set('floorId', String(f.id));
+      setNewFloor(null);
+    } catch (e) {
+      setFloorErr(e instanceof ApiError ? (Object.values(e.fields)[0] ?? e.message) : 'Not added.');
+    }
+  };
   useEffect(() => {
     if (!customerId || !form.siteId) return setSiteAssets([]);
     api<AssetBrief[]>('GET', `/customers/${customerId}/sites/${form.siteId}/assets`).then(setSiteAssets).catch(() => setSiteAssets([]));
@@ -334,6 +368,7 @@ export function TicketForm() {
       )}
 
       {customerId && (
+        <div className="wo-create">
         <form className="card form form-wide" onSubmit={onSubmit} noValidate>
           <div className="customer-strip">
             <div>
@@ -378,7 +413,7 @@ export function TicketForm() {
               <label htmlFor="siteId">
                 Site <span className="req">*</span>
               </label>
-              <select value={form.siteId} onChange={(e) => setForm((f) => ({ ...f, siteId: e.target.value, assetIds: [], amcId: editing ? f.amcId : '', contactId: customer?.contacts.find((c) => String(c.siteId) === e.target.value)?.id.toString() ?? f.contactId }))} {...a11y('siteId')}>
+              <select value={form.siteId} onChange={(e) => setForm((f) => ({ ...f, siteId: e.target.value, floorId: '', assetIds: [], amcId: editing ? f.amcId : '', contactId: customer?.contacts.find((c) => String(c.siteId) === e.target.value)?.id.toString() ?? f.contactId }))} {...a11y('siteId')}>
                 <option value="">Choose…</option>
                 {customer?.sites
                   .filter((s) => s.status === 'Active' || String(s.id) === String(current?.siteId))
@@ -440,7 +475,59 @@ export function TicketForm() {
             </div>
           </div>
 
-          <div className="field-row">
+          <div className="field-row three">
+            <div className="field">
+              <label htmlFor="floorId">Floor</label>
+              {newFloor === null ? (
+                <select
+                  value={form.floorId}
+                  disabled={!form.siteId}
+                  onChange={(e) => (e.target.value === ADD ? setNewFloor('') : set('floorId', e.target.value))}
+                  {...a11y('floorId')}
+                >
+                  <option value="">{!form.siteId ? 'Choose a site first' : floors?.length ? 'Choose…' : 'No floors set for this site'}</option>
+                  {floors
+                    ?.filter((f) => f.isActive || String(f.id) === form.floorId)
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                        {f.isActive ? '' : ' (off)'}
+                      </option>
+                    ))}
+                  {canEditSite && form.siteId && (
+                    <option value={ADD} className="add-option">
+                      + Add floor…
+                    </option>
+                  )}
+                </select>
+              ) : (
+                <div className="inline-add">
+                  <input
+                    autoFocus
+                    maxLength={60}
+                    placeholder="e.g. First Floor, Block B, Terrace"
+                    value={newFloor}
+                    onChange={(e) => setNewFloor(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void addFloor();
+                      }
+                      if (e.key === 'Escape') setNewFloor(null);
+                    }}
+                  />
+                  <button type="button" className="btn btn-small" onClick={() => void addFloor()} disabled={!newFloor.trim()}>
+                    Add
+                  </button>
+                  <button type="button" className="btn btn-small btn-secondary" onClick={() => setNewFloor(null)}>
+                    Cancel
+                  </button>
+                </div>
+              )}
+              {floorErr && <p className="field-error">{floorErr}</p>}
+              {form.siteId && floors?.length === 0 && !canEditSite && <p className="hint small">Ask an admin to add the floors of this site.</p>}
+              {err('floorId')}
+            </div>
             <div className="field">
               <label htmlFor="categoryId">
                 Category <span className="req">*</span>
@@ -480,6 +567,11 @@ export function TicketForm() {
               {err('subcategoryId')}
             </div>
           </div>
+          {form.siteId && (
+            <a href="#woh" className="woh-jump">
+              Previous work order history for this location ↓
+            </a>
+          )}
 
           <fieldset className="gps">
             <legend>Asset(s) Affected</legend>
@@ -675,6 +767,8 @@ export function TicketForm() {
             </Link>
           </div>
         </form>
+        <WorkOrderHistory customerId={customerId ?? null} siteId={form.siteId} floorId={form.floorId} categoryId={form.categoryId} subcategoryId={form.subcategoryId} excludeId={editing ? ticketId : undefined} />
+        </div>
       )}
     </>
   );

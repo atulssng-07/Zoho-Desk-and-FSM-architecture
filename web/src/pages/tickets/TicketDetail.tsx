@@ -319,6 +319,12 @@ function TicketDetailInner() {
               {t.site?.siteName} <span className="muted small">{t.site?.siteCode}, {t.site?.city}</span>
               {t.site?.accessNotes && <div className="muted small">Access: {t.site.accessNotes}</div>}
             </dd>
+            {t.floorName && (
+              <>
+                <dt>Floor</dt>
+                <dd>{t.floorName}</dd>
+              </>
+            )}
             <dt>Contact</dt>
             <dd>
               {t.contact?.contactName} {t.contact?.mobile && <a href={`tel:${t.contact.mobile}`}>{t.contact.mobile}</a>}

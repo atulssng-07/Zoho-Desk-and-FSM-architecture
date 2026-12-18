@@ -1,3 +1,4 @@
+import { SiteFloors } from '../components/SiteFloors';
 /** 1.3 Site: add or edit, inside its customer. */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
@@ -366,6 +367,7 @@ function SiteFormInner() {
           </Link>
         </div>
       </form>
+      {editing && customerId && siteId && <SiteFloors customerId={Number(customerId)} siteId={Number(siteId)} />}
     </>
   );
 }

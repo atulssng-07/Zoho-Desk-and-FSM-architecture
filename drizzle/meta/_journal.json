@@ -253,6 +253,13 @@
       "when": 1797576508279,
       "tag": "0035_serial_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797586454699,
+      "tag": "0036_site_floors",
+      "breakpoints": true
     }
   ]
 }

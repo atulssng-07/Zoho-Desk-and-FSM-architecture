@@ -467,6 +467,8 @@ export type Ticket = {
   parentTicketId: number | null;
   fsmWoId: string;
   serialNo?: string;
+  floorId?: number | null;
+  floorName?: string | null;
   serialInfo?: { serialNo: string; itemCode: string; itemName: string; customer: string | null; salesOrder: string | null; deliveryNote: string | null; deliveryDate: string | null; warrantyStart: string | null; warrantyExpiry: string | null; warrantyStatus: string; ownership: string; checkedAt: string } | null;
   createdAt: string;
   // detail extras

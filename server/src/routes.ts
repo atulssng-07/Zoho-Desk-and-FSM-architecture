@@ -1,3 +1,4 @@
+import { addFloor, deleteFloor, listFloors, repeatRules, saveRepeatRules, updateFloor, workOrderHistory } from './tickets/history.service.js';
 import { checkSerialForCustomer, listSerials, serialDetail, syncCustomerSerials } from './serials/serials.service.js';
 import { fieldReadFilter, fieldWriteGuard } from './auth/fields.js';
 import { addRule, audit, auditLog, deleteRule, listRules, listSnapshots, meta as permMeta, restoreDefaults, restorePreview, rollback, rollbackPreview, saveLevel, saveLevel0, setFieldLevel, takeSnapshot, updateRule, type PermCtx } from './users/permissions.service.js';
@@ -283,6 +284,8 @@ export function apiRoutes(
     [/^\/customers\/\d+\/contacts/, 'Contact', { GET: 'read', ...W }],
     [/^\/customers\/\d+\/sites\/\d+\/assets$/, 'Asset', { GET: 'read' }],
     [/^\/customers\/\d+\/sites\/\d+\/location-request$/, 'Site', { POST: 'write' }],
+    [/^\/customers\/\d+\/sites\/\d+\/floors/, 'Site', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
+    [/^\/settings\/repeat-rules$/, 'Ticket', { GET: 'read' }], // PUT: Admin, checked below
     [/^\/customers\/\d+\/(sites|sites\/\d+)$/, 'Site', { GET: 'read', ...W }],
     [/^\/customers\/\d+\/assets/, 'Asset', { GET: 'read', ...W }],
     [/^\/customers\/\d+\/amc\/\d+\/(renew|link-assets)$/, 'AMC Contract', { POST: 'write' }],
@@ -297,6 +300,7 @@ export function apiRoutes(
     [/^\/(sla-policies|sla\/)/, 'SLA Policy', { GET: 'read', ...W }],
     [/^\/(business-hours|holidays)/, 'Holiday', { GET: 'read', ...W, PUT: 'write' }],
     [/^\/tickets\/(find-customer|coverage)$/, 'Ticket', { GET: 'create', POST: 'create' }],
+    [/^\/tickets\/history$/, 'Ticket', { GET: 'read' }],
     [/^\/tickets$/, 'Ticket', { GET: 'read', POST: 'create' }],
     [/^\/tickets\/\d+/, 'Ticket', { GET: 'read' }], // record rules in the service
     [/^\/calls$/, 'Service Call', { GET: 'read', POST: 'create' }],
@@ -930,6 +934,33 @@ export function apiRoutes(
   });
 
   // What coverage, AMC and charge a new ticket would get (shown while filling the form)
+  // Previous Work Order History (Create / Edit Work Order side panel)
+  api.get('/tickets/history', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await workOrderHistory(db, req.query, viewer(req), today(), config.timezone));
+  });
+  api.get('/settings/repeat-rules', async (_req, res) => {
+    res.json(await repeatRules(db));
+  });
+  api.put('/settings/repeat-rules', async (req, res) => {
+    if (!req.access!.isAdmin) throw new HttpError(403, 'Only an Admin can change the repeat complaint rules.');
+    res.json(await saveRepeatRules(db, req.body));
+  });
+  // Floors of a site
+  const floorArgs = (req: Request) => [id(req, 'customerId', 'Customer'), id(req, 'siteId', 'Site')] as const;
+  api.get('/customers/:customerId/sites/:siteId/floors', async (req, res) => {
+    res.json(await listFloors(db, ...floorArgs(req)));
+  });
+  api.post('/customers/:customerId/sites/:siteId/floors', async (req, res) => {
+    res.status(201).json(await addFloor(db, ...floorArgs(req), req.body, req.user!.id));
+  });
+  api.put('/customers/:customerId/sites/:siteId/floors/:floorId', async (req, res) => {
+    res.json(await updateFloor(db, ...floorArgs(req), id(req, 'floorId', 'Floor'), req.body));
+  });
+  api.delete('/customers/:customerId/sites/:siteId/floors/:floorId', async (req, res) => {
+    await deleteFloor(db, ...floorArgs(req), id(req, 'floorId', 'Floor'));
+    res.status(204).end();
+  });
   api.post('/tickets/coverage', async (req, res) => {
     const b = z
       .object({ customerId: z.number().int().positive(), siteId: z.number().int().positive(), categoryId: z.number().int().positive(), assetIds: z.array(z.number().int().positive()).max(200).default([]), amcId: z.number().int().positive().nullable().optional() })
