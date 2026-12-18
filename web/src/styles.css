@@ -1350,3 +1350,5 @@ label.pm-form { margin-bottom: 12px; }
 @media print { .sn-page > :not(.print-sheet) { display: none !important; } }
 .sn-table td:last-child { white-space: nowrap; }
 .sn-table td:nth-child(2), .sn-table td:nth-child(3) { min-width: 120px; }
+.sn-table td.sn-amc { min-width: 200px; }
+.sn-table td:first-child { white-space: nowrap; }

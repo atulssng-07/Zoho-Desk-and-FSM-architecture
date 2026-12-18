@@ -291,7 +291,7 @@ export function SerialSearch() {
                       <td>
                         <WarrantyChip status={r.warrantyStatus} days={r.remainingDays} />
                       </td>
-                      <td className="small" title={r.amcStatus}>
+                      <td className="small sn-amc" title={r.amcStatus}>
                         {r.amcStatus.replace(/ \(till (\d{4}-\d{2}-\d{2})\)/, ' till $1').replace(' · customer', '')}
                       </td>
                       <td>
