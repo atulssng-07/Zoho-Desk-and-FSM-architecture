@@ -16,9 +16,15 @@ import { getCompany } from '../settings/company.service.js';
 import { reportContext } from './reports.service.js';
 
 const require = createRequire(import.meta.url);
-const fontDir = path.join(path.dirname(require.resolve('dejavu-fonts-ttf/package.json')), 'ttf');
-const FONT = path.join(fontDir, 'DejaVuSans.ttf');
-const BOLD = path.join(fontDir, 'DejaVuSans-Bold.ttf');
+/** DejaVu has ₹ ★ ✓; if the font package is missing (npm install not run), fall back to the built-in Helvetica. */
+function fonts(): { R: string; B: string; unicode: boolean } {
+  try {
+    const dir = path.join(path.dirname(require.resolve('dejavu-fonts-ttf/package.json')), 'ttf');
+    return { R: path.join(dir, 'DejaVuSans.ttf'), B: path.join(dir, 'DejaVuSans-Bold.ttf'), unicode: true };
+  } catch {
+    return { R: 'Helvetica', B: 'Helvetica-Bold', unicode: false };
+  }
+}
 
 const NAVY = '#14213d';
 const BLUE = '#1d5fbf';
@@ -49,8 +55,15 @@ export async function makeReportPdf(db: Db, reportId: number, uploadDir: string,
   const yn = (b: boolean | null | undefined) => (b == null ? '—' : b ? 'Yes' : 'No');
 
   const doc = new PDFDocument({ size: 'A4', margins: { top: 108, bottom: 56, left: 42, right: 42 }, bufferPages: true, info: { Title: `Service Report ${r.reportNo}`, Author: company.companyName, Subject: ctx.workOrder?.no ?? c!.callNo } });
-  doc.registerFont('R', FONT);
-  doc.registerFont('B', BOLD);
+  const f = fonts();
+  doc.registerFont('R', f.R);
+  doc.registerFont('B', f.B);
+  if (!f.unicode) {
+    // Helvetica has no ₹ ★ ☆ ☑: write them in plain text
+    const text = doc.text.bind(doc);
+    const plain = (v: unknown) => (typeof v === 'string' ? v.replace(/₹/g, 'Rs. ').replace(/★/g, '*').replace(/☆/g, '-').replace(/☑/g, '[x]') : v);
+    (doc as unknown as { text: (...a: unknown[]) => unknown }).text = (...a: unknown[]) => (text as (...x: unknown[]) => unknown)(...a.map((v, i) => (i === 0 ? plain(v) : v)));
+  }
   doc.font('R');
   const chunks: Buffer[] = [];
   doc.on('data', (b: Buffer) => chunks.push(b));
