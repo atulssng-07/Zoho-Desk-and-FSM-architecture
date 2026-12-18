@@ -70,7 +70,7 @@ export function homeFor(user: User | null) {
   if (!user) return '/login';
   if (user.engineerId) return '/my-jobs';
   // Dashboards: anyone who reads calls, tickets, AMC or engineers
-  if (user.perms.Ticket?.read || user.perms['Service Call']?.read || user.perms['AMC Contract']?.read || user.perms.Engineer?.read) return '/home';
+  if (user.perms.Ticket?.report || user.perms['Service Call']?.report || user.perms['AMC Contract']?.report || user.perms.Engineer?.report) return '/home';
   if (user.perms['Service Call']?.read) return '/planner';
   if (user.perms.Customer?.read) return '/customers';
   return '/account';
@@ -78,6 +78,11 @@ export function homeFor(user: User | null) {
 
 /** Do the user's roles allow this action on this document type? (The server checks again.) */
 export const useCan = (doc: Doctype, action: Action) => !!useAuth().user?.perms[doc]?.[action];
+/** Can the user see / change this protected field (permission level)? The server enforces it too. */
+export const useField = (doc: Doctype, field: string, how: 'read' | 'write' = 'read') => {
+  const u = useAuth().user;
+  return !!u && (u.isAdmin || !(how === 'read' ? u.noRead : u.noWrite)?.[doc]?.includes(field));
+};
 
 /** Shows its children only when the user's roles allow the action. */
 export function Can({ doc, action, children }: { doc: Doctype; action: Action; children: ReactNode }) {

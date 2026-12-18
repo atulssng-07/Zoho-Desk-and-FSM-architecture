@@ -22,7 +22,7 @@ export const DASHBOARDS = [
 ];
 
 export function dashboardsFor(access: Access) {
-  return DASHBOARDS.filter((d) => d.needs.some((n) => can(access, n, 'read'))).map(({ key, label }) => ({ key, label }));
+  return DASHBOARDS.filter((d) => d.needs.some((n) => can(access, n, 'report'))).map(({ key, label }) => ({ key, label }));
 }
 
 const rows = async <T>(db: Db, q: SQL) => (await db.execute(q)).rows as T[];

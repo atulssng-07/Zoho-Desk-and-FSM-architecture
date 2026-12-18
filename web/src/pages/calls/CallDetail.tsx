@@ -25,7 +25,7 @@ import { ScheduleForm } from './ScheduleForm';
 import { useValidDefault, withSaved } from '../../options';
 import { RecordShell } from '../../components/RecordShell';
 import { ADD, AddOptionDialog } from '../../components/QuickAdd';
-import { useCan } from '../../App';
+import { useCan, useField } from '../../App';
 import { ReportCard } from '../reports/ReportCard';
 
 const TABS = [
@@ -37,6 +37,9 @@ const TABS = [
 ] as const;
 
 function CallDetailInner() {
+  // Permission levels: charge figures only for users who may see them
+  const seeEstimate = useField('Service Call', 'estimate');
+  const seeBilling = useField('Service Call', 'billing');
   const { callId } = useParams();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'overview';
@@ -170,7 +173,7 @@ function CallDetailInner() {
       {move && <MoveForm c={c} to={move} onDone={done} onCancel={() => setMove(null)} />}
 
       <nav className="tabs" aria-label="Call sections">
-        {TABS.map(([k, label]) => (
+        {TABS.filter(([k]) => (k !== 'charges' || seeEstimate) && (k !== 'billing' || seeBilling)).map(([k, label]) => (
           <a key={k} href={`?tab=${k}`} className={tab === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setTab(k); }}>
             {label}
             {k === 'timeline' && <span className="count">{c.timeline.length}</span>}
@@ -204,8 +207,8 @@ function CallDetailInner() {
         </div>
       )}
       {tab === 'schedule' && <VisitHistory c={c} />}
-      {tab === 'charges' && <Charges c={c} meta={meta} onSaved={(t) => done(t)} />}
-      {tab === 'billing' && <Billing c={c} meta={meta} onSaved={() => done('Billing saved.')} />}
+      {tab === 'charges' && seeEstimate && <Charges c={c} meta={meta} onSaved={(t) => done(t)} />}
+      {tab === 'billing' && seeBilling && <Billing c={c} meta={meta} onSaved={() => done('Billing saved.')} />}
       {tab === 'timeline' && <Timeline c={c} onAdded={load} />}
     </>
   );

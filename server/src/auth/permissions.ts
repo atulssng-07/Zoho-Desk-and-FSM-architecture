@@ -13,7 +13,8 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { NextFunction, Request, Response } from 'express';
 import type { Db } from '../db/client.js';
-import { ADMIN_ROLE, docPermissions, roleProfileRoles, roles, userRoles, type Ticket, type TicketStatus, type User } from '../db/schema.js';
+import { ADMIN_ROLE, docPermissions, permissionLevelFields, roleProfileRoles, roles, userRoles, type Ticket, type TicketStatus, type User } from '../db/schema.js';
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 import { HttpError, shownName } from '../lib/errors.js';
 
 export const ACTION_LABELS = {
@@ -33,18 +34,26 @@ export const ACTION_LABELS = {
   billing: 'Invoice & payment',
   complete: 'Start / complete work',
   submit: 'Submit',
+  print: 'Print / PDF',
+  export: 'Export',
+  report: 'Report (dashboards)',
   whatsapp: 'WhatsApp',
   email: 'Send email',
   call: 'Call (dial)',
 } as const;
 export type Action = keyof typeof ACTION_LABELS;
 
+/** The standard columns of the permission grid (ERPNext order). A column shows a tick box only where the action works. */
+export const STANDARD_COLUMNS = ['select', 'read', 'write', 'create', 'delete', 'submit', 'cancel', 'amend', 'print', 'email', 'report', 'import', 'export', 'share'] as const;
+/** Grid columns HelpDesk Pro has no feature for yet (always shown as a dash). */
+export const NOT_YET = { select: 'Coming with User Permissions', amend: 'No amend feature in HelpDesk Pro', import: 'No import feature in HelpDesk Pro', share: 'No record sharing in HelpDesk Pro' } as const;
+
 /** Document types, the actions that mean something for each, and whether "Only If Creator" applies. */
 export const DOCTYPES = {
-  Ticket: { actions: ['read', 'create', 'write', 'status', 'cancel', 'close', 'reopen'], owner: true, note: 'Own = logged by or assigned to the user. Write = edit fields, notes, feedback. Change status = the normal moves.' },
+  Ticket: { actions: ['read', 'create', 'write', 'status', 'cancel', 'close', 'reopen', 'print', 'export', 'report'], owner: true, note: 'Own = logged by or assigned to the user. Write = edit fields, notes, feedback. Change status = the normal moves.' },
   Attachment: { actions: ['create', 'delete'], owner: true, note: 'Own = files the user added. Also needs the right to work on the record the file belongs to.' },
   'Service Call': {
-    actions: ['read', 'create', 'write', 'assign', 'overbook', 'charges', 'approve', 'billing', 'complete', 'cancel'],
+    actions: ['read', 'create', 'write', 'assign', 'overbook', 'charges', 'approve', 'billing', 'complete', 'cancel', 'report'],
     owner: true,
     note: 'Own = calls the user created or coordinates, or where the user is an assigned engineer. Overbook = assign beyond Max Jobs per Day.',
   },
@@ -56,12 +65,12 @@ export const DOCTYPES = {
   },
   'Live Location': { actions: ['read'], owner: false, note: 'Live map of engineers and their GPS trail.' },
   'Service Report': {
-    actions: ['read', 'write', 'submit', 'approve'],
+    actions: ['read', 'write', 'submit', 'approve', 'print'],
     owner: true,
     note: 'Engineer completion reports (one per visit). Own = reports of visits the user works on. Write = edit a draft. Submit = final submission (completes the visit). Approve here = verify or reject a submitted report.',
   },
   'Engineer Performance': {
-    actions: ['read', 'write'],
+    actions: ['read', 'write', 'export'],
     owner: true,
     note: 'Performance analytics and Lystloc visit checks. Own = the engineer linked to the user. Write = review flagged visits and link check-ins. Settings: Admin only.',
   },
@@ -75,8 +84,8 @@ export const DOCTYPES = {
   Site: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   Zone: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: 'Setup → Zones: zone name, state and the cities / areas it covers. Delete only when no site or engineer uses it.' },
   Asset: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
-  'AMC Contract': { actions: ['read', 'create', 'write', 'delete'], owner: false, note: 'Write includes renew and link assets.' },
-  Engineer: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
+  'AMC Contract': { actions: ['read', 'create', 'write', 'delete', 'report'], owner: false, note: 'Write includes renew and link assets.' },
+  Engineer: { actions: ['read', 'create', 'write', 'delete', 'report'], owner: false, note: 'Report = the Engineers dashboard.' },
   Skill: { actions: ['read', 'create', 'write'], owner: false, note: '' },
   'Ticket Category': { actions: ['read', 'create', 'write'], owner: false, note: '' },
   'SLA Policy': { actions: ['read', 'create', 'write'], owner: false, note: '' },
@@ -89,10 +98,53 @@ export const DOCTYPES = {
 export type Doctype = keyof typeof DOCTYPES;
 export const DOCTYPE_NAMES = Object.keys(DOCTYPES) as Doctype[];
 
+/** Module of each document type (filter in the permission manager). */
+export const MODULE_OF: Record<Doctype, string> = {
+  Ticket: 'Service', 'Service Call': 'Service', 'Service Report': 'Service', Attachment: 'Service', Communication: 'Service', 'Rate Card': 'Service',
+  Customer: 'Customers', Contact: 'Customers', Site: 'Customers', Asset: 'Customers', 'AMC Contract': 'Customers',
+  Engineer: 'Field', 'Engineer Performance': 'Field', 'Live Location': 'Field', 'Travel Allowance': 'Field', Skill: 'Field',
+  Zone: 'Setup', 'Ticket Category': 'Setup', 'SLA Policy': 'Setup', Holiday: 'Setup', 'Dropdown Option': 'Setup', 'Sync Log': 'Setup',
+  User: 'Administration', Role: 'Administration',
+};
+
+/**
+ * Fields that can be put on a permission level above 0. Each is a group of keys as they appear in API answers.
+ * `keys` are hidden in every answer (the names are unique to these figures); `pathKeys` only on matching addresses
+ * (names like "lines" or "value" that mean other things elsewhere).
+ */
+export type FieldDef = { key: string; label: string; keys: string[]; pathKeys?: [RegExp, string[]][] };
+export const LEVEL_FIELDS: Partial<Record<Doctype, FieldDef[]>> = {
+  Ticket: [{ key: 'serviceCharge', label: 'Service charge', keys: ['serviceCharge'] }],
+  'Service Call': [
+    {
+      key: 'estimate',
+      label: 'Estimate (charge lines, GST, total)',
+      keys: ['estimatedTotal'],
+      pathKeys: [
+        [/^\/calls\/\d+$/, ['lines', 'totals']],
+        [/^\/(service-reports(\/\d+)?|calls\/\d+\/service-report)$/, ['charges']],
+      ],
+    },
+    { key: 'approvalAmount', label: 'Customer approved amount', keys: ['approvedAmount'] },
+    { key: 'billing', label: 'Actual charge, invoice and payment', keys: ['actualCharge', 'invoiceRef', 'invoiceStatus', 'paymentStatus'] },
+  ],
+  'AMC Contract': [{ key: 'contractValue', label: 'Contract value', keys: ['contractValue'], pathKeys: [[/^\/dashboard\/amc$/, ['value']]] }],
+};
+
 /** 'all' = any record, 'own' = only own records. */
 export type Level = 'all' | 'own';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, Level>>>>;
-export type Access = { roles: string[]; isAdmin: boolean; perms: Perms };
+/** Field levels the user may read / write per document type (always includes 0 when the document can be read). */
+export type FieldAccess = Partial<Record<Doctype, { read: number[]; write: number[] }>>;
+export type Access = {
+  roles: string[];
+  isAdmin: boolean;
+  perms: Perms;
+  levels: FieldAccess;
+  /** Field groups the user may not read / may not write, per document type (keys of LEVEL_FIELDS). */
+  noRead: Partial<Record<Doctype, string[]>>;
+  noWrite: Partial<Record<Doctype, string[]>>;
+};
 
 /** Every permission (for Admin). */
 function everything(): Perms {
@@ -109,13 +161,32 @@ export async function loadAccess(db: Db, user: Pick<User, 'id' | 'roleProfileId'
     : [];
   const all = new Map([...direct, ...fromProfile].map((r) => [r.id, r.name]));
   const names = [...all.values()].sort();
-  if (names.includes(ADMIN_ROLE)) return { roles: names, isAdmin: true, perms: everything() };
+  if (names.includes(ADMIN_ROLE)) return { roles: names, isAdmin: true, perms: everything(), levels: {}, noRead: {}, noWrite: {} };
+  const rows = all.size ? await db.select().from(docPermissions).where(and(inArray(docPermissions.roleId, [...all.keys()]), eq(docPermissions.isEnabled, true))) : [];
+  return buildAccess(names, rows, await fieldLevels(db));
+}
 
-  const rows = all.size ? await db.select().from(docPermissions).where(inArray(docPermissions.roleId, [...all.keys()])) : [];
+/** Field group -> level, per document type (fields not listed are level 0). */
+export async function fieldLevels(db: Db | Tx) {
+  const out: Partial<Record<Doctype, Record<string, number>>> = {};
+  for (const f of await db.select().from(permissionLevelFields)) (out[f.doctype as Doctype] ??= {})[f.fieldName] = f.permlevel;
+  return out;
+}
+
+type Rule = { doctype: string; permlevel: number; actions: string[]; onlyIfOwner: boolean };
+/** What a set of rules allows (used for logins and for "Test Permissions"). */
+export function buildAccess(names: string[], rows: Rule[], fields: Partial<Record<Doctype, Record<string, number>>>): Access {
   const perms: Perms = {};
+  const levels: FieldAccess = {};
   for (const row of rows) {
     const d = row.doctype as Doctype;
     if (!DOCTYPES[d]) continue;
+    if (row.permlevel > 0) {
+      const l = (levels[d] ??= { read: [], write: [] });
+      if (row.actions.includes('read') || row.actions.includes('write')) l.read.push(row.permlevel);
+      if (row.actions.includes('write')) l.write.push(row.permlevel);
+      continue;
+    }
     const valid = DOCTYPES[d].actions as readonly string[];
     const level: Level = row.onlyIfOwner && DOCTYPES[d].owner ? 'own' : 'all';
     const entry = (perms[d] ??= {});
@@ -124,7 +195,31 @@ export async function loadAccess(db: Db, user: Pick<User, 'id' | 'roleProfileId'
       if (entry[a as Action] !== 'all') entry[a as Action] = level;
     }
   }
-  return { roles: names, isAdmin: false, perms };
+  const noRead: Access['noRead'] = {};
+  const noWrite: Access['noWrite'] = {};
+  for (const d of DOCTYPE_NAMES) {
+    const canRead = !!perms[d]?.read;
+    const l = levels[d] ?? { read: [], write: [] };
+    if (canRead) l.read.unshift(0);
+    // Level 0 fields are written with the document's own Write / Create rights
+    if (perms[d]?.write || perms[d]?.create) l.write.unshift(0);
+    if (l.read.length || l.write.length) levels[d] = { read: [...new Set(l.read)], write: [...new Set(l.write)] };
+    for (const f of LEVEL_FIELDS[d] ?? []) {
+      const at = fields[d]?.[f.key] ?? 0;
+      // Higher levels need Read on the document itself (ERPNext rule)
+      if (!(canRead && l.read.includes(at))) (noRead[d] ??= []).push(f.key);
+      if (!(canRead && l.write.includes(at))) (noWrite[d] ??= []).push(f.key);
+    }
+  }
+  return { roles: names, isAdmin: false, perms, levels, noRead, noWrite };
+}
+
+export const fieldReadable = (access: Access, doctype: Doctype, field: string) => access.isAdmin || !access.noRead[doctype]?.includes(field);
+export const fieldWritable = (access: Access, doctype: Doctype, field: string) => access.isAdmin || !access.noWrite[doctype]?.includes(field);
+/** "Not permitted" for a protected field. */
+export function refuseField(doctype: Doctype, field: string, how: 'read' | 'write'): never {
+  const label = LEVEL_FIELDS[doctype]?.find((f) => f.key === field)?.label ?? field;
+  throw new HttpError(403, `Not permitted: ${how === 'write' ? 'change' : 'see'} "${label}" on ${shownName(doctype)}. It is on a restricted permission level. Ask an Admin.`);
 }
 
 /** 'all', 'own' or false. */

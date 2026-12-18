@@ -93,7 +93,7 @@ export async function syncWatchers(db: Db): Promise<number[]> {
     .from(users)
     .innerJoin(userRoles, eq(userRoles.userId, users.id))
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
-    .leftJoin(docPermissions, and(eq(docPermissions.roleId, roles.id), eq(docPermissions.doctype, 'Sync Log')))
+    .leftJoin(docPermissions, and(eq(docPermissions.roleId, roles.id), eq(docPermissions.doctype, 'Sync Log'), eq(docPermissions.permlevel, 0), eq(docPermissions.isEnabled, true)))
     .where(
       and(
         eq(users.isActive, true),

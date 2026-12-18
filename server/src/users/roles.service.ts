@@ -11,8 +11,7 @@
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { ADMIN_ROLE, docPermissions, roleProfileRoles, roleProfiles, roles, userRoles, users } from '../db/schema.js';
-import { ACTION_LABELS, DOCTYPE_NAMES, DOCTYPES, type Doctype } from '../auth/permissions.js';
+import { roleProfileRoles, roleProfiles, roles, userRoles, users } from '../db/schema.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 
 const NAME_RE = /^[\p{L}\p{N} .&()'/-]+$/u;
@@ -142,58 +141,4 @@ export async function deleteProfile(db: Db, id: number) {
   await db.delete(roleProfiles).where(eq(roleProfiles.id, id));
 }
 
-// ---- Role Permission Manager ----------------------------------------------------------
-
-/** The document types and their actions, for the screen. */
-export function doctypeList() {
-  return DOCTYPE_NAMES.map((name) => ({
-    name,
-    actions: DOCTYPES[name].actions.map((a) => ({ key: a, label: ACTION_LABELS[a] })),
-    owner: DOCTYPES[name].owner,
-    note: DOCTYPES[name].note,
-  }));
-}
-
-/** Rows for one document type (all roles) or one role (all document types). */
-export async function listPermissions(db: Db, filter: { doctype?: string; roleId?: number }) {
-  const conds = [];
-  if (filter.doctype) conds.push(eq(docPermissions.doctype, filter.doctype));
-  if (filter.roleId) conds.push(eq(docPermissions.roleId, filter.roleId));
-  return db
-    .select({ roleId: docPermissions.roleId, roleName: roles.name, doctype: docPermissions.doctype, actions: docPermissions.actions, onlyIfOwner: docPermissions.onlyIfOwner })
-    .from(docPermissions)
-    .innerJoin(roles, eq(roles.id, docPermissions.roleId))
-    .where(conds.length ? and(...conds) : sql`true`)
-    .orderBy(asc(roles.name), asc(docPermissions.doctype));
-}
-
-const permSchema = z.object({ roleId: z.number().int(), doctype: z.string(), actions: z.array(z.string()).max(20).default([]), onlyIfOwner: z.boolean().default(false) });
-
-export async function savePermission(db: Db, raw: unknown, userId: number) {
-  const parsed = permSchema.safeParse(raw ?? {});
-  if (!parsed.success) throw invalid({ form: 'The form data is not valid.' });
-  const { roleId, doctype, onlyIfOwner } = parsed.data;
-  const role = await getRole(db, roleId);
-  if (role.name === ADMIN_ROLE) throw new HttpError(409, 'Admin always has every permission; there is nothing to change.');
-  const def = DOCTYPES[doctype as Doctype];
-  if (!def) throw invalid({ doctype: 'Unknown document type.' });
-  const valid = def.actions as readonly string[];
-  const bad = parsed.data.actions.filter((a) => !valid.includes(a));
-  if (bad.length) throw invalid({ actions: `${doctype} has no action "${bad[0]}".` });
-  // Writing or deleting without reading makes no sense: Read comes with them
-  const actions = [...new Set(parsed.data.actions)];
-  if (actions.some((a) => ['create', 'write', 'delete', 'status', 'cancel', 'close', 'reopen', 'sync'].includes(a)) && valid.includes('read') && !actions.includes('read')) actions.unshift('read');
-  const ordered = valid.filter((a) => actions.includes(a));
-
-  if (!ordered.length) {
-    await db.delete(docPermissions).where(and(eq(docPermissions.roleId, roleId), eq(docPermissions.doctype, doctype)));
-    return { roleId, doctype, actions: [], onlyIfOwner: false };
-  }
-  const values = { roleId, doctype, actions: [...ordered], onlyIfOwner: def.owner ? onlyIfOwner : false, updatedBy: userId, updatedAt: new Date() };
-  const [row] = await db
-    .insert(docPermissions)
-    .values(values)
-    .onConflictDoUpdate({ target: [docPermissions.roleId, docPermissions.doctype], set: { actions: values.actions, onlyIfOwner: values.onlyIfOwner, updatedBy: userId, updatedAt: values.updatedAt } })
-    .returning();
-  return row!;
-}
+// The Role Permission Manager itself: permissions.service.ts

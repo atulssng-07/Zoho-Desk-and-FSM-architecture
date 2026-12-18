@@ -15,7 +15,7 @@ import {
   type TicketCategoryRow,
   type UserOption,
 } from '../../api';
-import { useAuth, useCan, useGoWithFlash } from '../../App';
+import { useAuth, useCan, useField, useGoWithFlash } from '../../App';
 import { ADD, AddCategoryDialog, AddOptionDialog } from '../../components/QuickAdd';
 import { useValidDefault, withSaved } from '../../options';
 
@@ -52,6 +52,8 @@ const EMPTY: Form = {
 type Duplicate = { id: number; ticketNo: string; subject: string; status: string; createdAt: string };
 
 export function TicketForm() {
+  const seeCharge = useField('Ticket', 'serviceCharge');
+  const editCharge = useField('Ticket', 'serviceCharge', 'write');
   const { ticketId } = useParams();
   const editing = !!ticketId;
   const [params] = useSearchParams();
@@ -588,11 +590,13 @@ export function TicketForm() {
                 )}
                 {err('chargeType')}
               </div>
-              <div className="field">
-                <label htmlFor="serviceCharge">Service Charge (₹) {chargeable && <span className="req">*</span>}</label>
-                <input type="number" min={0} step="0.01" value={form.serviceCharge} onChange={(e) => set('serviceCharge', e.target.value)} {...a11y('serviceCharge')} />
-                {err('serviceCharge')}
-              </div>
+              {seeCharge && (
+                <div className="field">
+                  <label htmlFor="serviceCharge">Service Charge (₹) {chargeable && <span className="req">*</span>}</label>
+                  <input type="number" min={0} step="0.01" value={form.serviceCharge} readOnly={!editCharge} onChange={(e) => set('serviceCharge', e.target.value)} {...a11y('serviceCharge')} />
+                  {err('serviceCharge')}
+                </div>
+              )}
             </div>
           </fieldset>
 

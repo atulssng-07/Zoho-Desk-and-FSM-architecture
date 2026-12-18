@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { flushSync } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, formatDateTime, PRIORITY_BADGE, SLA_BADGE, STATUS_BADGE, type TicketCategoryRow, type TicketList as ListData, type TicketRow, type UserOption } from '../../api';
-import { Can, useAuth } from '../../App';
+import { Can, useAuth, useCan, useField } from '../../App';
 import { Logo, useBranding } from '../../branding';
 
 const STATUSES = ['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled'];
@@ -79,7 +79,10 @@ export function TicketList({ customerId }: { customerId?: number }) {
   const colKey = `hdp.wo.cols.${uid}`;
   const widthKey = `hdp.wo.widths.${uid}`;
   const viewsKey = `hdp.wo.views.${uid}`;
-  const allCols = COLUMNS.filter((c) => !(customerId && c.customerOnly));
+  const canExport = useCan('Ticket', 'export');
+  const canPrint = useCan('Ticket', 'print');
+  const seeCharge = useField('Ticket', 'serviceCharge');
+  const allCols = COLUMNS.filter((c) => !(customerId && c.customerOnly) && (seeCharge || c.key !== 'charge'));
   const [hidden, setHidden] = useState<string[]>(() => store.get(colKey, COLUMNS.filter((c) => c.defaultOff).map((c) => c.key)));
   const [widths, setWidths] = useState<Record<string, number>>(() => store.get(widthKey, {}));
   const [views, setViews] = useState<View[]>(() => store.get(viewsKey, []));
@@ -166,7 +169,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
     try {
       const q = new URLSearchParams(apiQuery);
       if (ids?.length) q.set('ids', ids.join(','));
-      const r = await api<ListData>('GET', `/tickets?${q}&page=1&pageSize=200`);
+      const r = await api<ListData>('GET', `/tickets?${q}&page=1&pageSize=200&print=1`);
       flushSync(() => setPrintRows(r.items));
       if (r.total > r.items.length) setMsg({ ok: true, text: `The PDF has the first ${r.items.length} of ${r.total}. Use Excel for all rows.` });
       window.print();
@@ -210,14 +213,20 @@ export function TicketList({ customerId }: { customerId?: number }) {
           <button type="button" className="btn btn-secondary btn-small btn-ico" onClick={() => void load()} title="Refresh" aria-label="Refresh" disabled={busy}>
             <RefreshCw size={15} className={busy ? 'spin' : ''} />
           </button>
-          <Menu label={<><Download size={15} aria-hidden="true" /> Export</>}>
-            <a href={exportHref()} download>
-              Excel (.xlsx) — all {data?.total ?? ''} matching
-            </a>
-            <button type="button" onClick={() => void printPdf()}>
-              PDF (print) — up to 200 rows
-            </button>
-          </Menu>
+          {(canExport || canPrint) && (
+            <Menu label={<><Download size={15} aria-hidden="true" /> Export</>}>
+              {canExport && (
+                <a href={exportHref()} download>
+                  Excel (.xlsx) — all {data?.total ?? ''} matching
+                </a>
+              )}
+              {canPrint && (
+                <button type="button" onClick={() => void printPdf()}>
+                  PDF (print) — up to 200 rows
+                </button>
+              )}
+            </Menu>
+          )}
           <Can doc="Ticket" action="create">
             <Link to={newUrl} className="btn btn-small btn-ico">
               <Plus size={15} aria-hidden="true" /> New work order
@@ -355,10 +364,12 @@ export function TicketList({ customerId }: { customerId?: number }) {
               </select>
             </label>
           )}
-          <a className="btn btn-secondary btn-small" href={exportHref([...selected])} download>
-            Excel
-          </a>
-          <button type="button" className="btn btn-secondary btn-small" onClick={() => void printPdf([...selected])}>
+          {canExport && (
+            <a className="btn btn-secondary btn-small" href={exportHref([...selected])} download>
+              Excel
+            </a>
+          )}
+          <button type="button" className="btn btn-secondary btn-small" hidden={!canPrint} onClick={() => void printPdf([...selected])}>
             PDF
           </button>
           <button type="button" className="link-btn small" onClick={() => setSelected(new Set())}>

@@ -35,12 +35,13 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 export type Doctype =
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
   | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location' | 'Communication' | 'Engineer Performance' | 'Service Report';
-export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call' | 'submit';
+export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call' | 'submit' | 'print' | 'export' | 'report';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
 /** On screen the Ticket module is called Work Orders (permission keys stay the same). */
 export const docLabel = (d: string) => ({ Ticket: 'Work Order', 'Ticket Category': 'Work Order Category' } as Record<string, string>)[d] ?? d;
 
-export type User = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms; engineerId?: number | null };
+/** noRead / noWrite: protected field groups (permission levels) per document type the user can't see / change. */
+export type User = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms; engineerId?: number | null; noRead?: Partial<Record<Doctype, string[]>>; noWrite?: Partial<Record<Doctype, string[]>> };
 
 export type CustomerRow = {
   id: number;

@@ -21,7 +21,7 @@ declare global {
   }
 }
 
-export type PublicUser = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms };
+export type PublicUser = { id: number; username: string; fullName: string; email: string | null; roles: string[]; isAdmin: boolean; perms: Perms; noRead: Access['noRead']; noWrite: Access['noWrite'] };
 
 export const toPublicUser = (u: User, access: Access): PublicUser => ({
   id: u.id,
@@ -31,6 +31,9 @@ export const toPublicUser = (u: User, access: Access): PublicUser => ({
   roles: access.roles,
   isAdmin: access.isAdmin,
   perms: access.perms,
+  // Protected fields (permission levels) the user can't see / can't change: the screens hide or lock them
+  noRead: access.noRead,
+  noWrite: access.noWrite,
 });
 
 export const hashPassword = (password: string) => bcrypt.hash(password, 12);

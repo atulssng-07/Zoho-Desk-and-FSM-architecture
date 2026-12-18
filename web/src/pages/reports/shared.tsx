@@ -90,7 +90,8 @@ export type Context = {
   amc: { no: string; endDate: string } | null;
   assets: { code: string; category: string; brand: string | null; model: string | null; serial: string | null; location: string | null; warrantyEnd: string | null }[];
   team: { id: number; name: string; isLead: boolean }[];
-  charges: { coverage: string; chargeType: string; estimated: number | null; approved: number | null; approvalStatus: string; actual: number | null; taxRate: number; invoiceStatus: string; paymentStatus: string; kind: string };
+  /** null when the user may not see charge figures (permission level). */
+  charges: null | { coverage: string; chargeType: string; estimated: number | null; approved: number | null; approvalStatus: string; actual: number | null; taxRate: number; invoiceStatus: string; paymentStatus: string; kind: string };
 };
 
 export const STATUS_CLASS: Record<string, string> = { Draft: 'st-draft', Submitted: 'st-submitted', Verified: 'st-verified', Rejected: 'st-rejected' };
@@ -108,7 +109,7 @@ export function toLocalInput(v: string | null) {
 }
 export const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : null);
 
-export function Charges({ c }: { c: Context['charges'] }) {
+export function Charges({ c }: { c: NonNullable<Context['charges']> }) {
   const free = c.coverage !== 'Chargeable';
   return (
     <div className="sr-charges">

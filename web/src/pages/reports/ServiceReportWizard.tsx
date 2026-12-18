@@ -328,7 +328,7 @@ export function ServiceReportWizard() {
                 <strong>Assets:</strong> {ctx.assets.map((a) => `${a.code} ${[a.brand, a.model].filter(Boolean).join(' ')}${a.serial ? ` (S/N ${a.serial})` : ''}`).join('; ')}
               </div>
             )}
-            <Charges c={ctx.charges} />
+            {ctx.charges && <Charges c={ctx.charges} />}
             <h3 className="sub-title">Different person at site today? (optional)</h3>
             <div className="grid-3">
               {text('altContactName', 'Name')}

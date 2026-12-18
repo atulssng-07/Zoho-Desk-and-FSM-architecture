@@ -1,3 +1,5 @@
+import { fieldReadFilter, fieldWriteGuard } from './auth/fields.js';
+import { addRule, audit, auditLog, deleteRule, listRules, listSnapshots, meta as permMeta, restoreDefaults, restorePreview, rollback, rollbackPreview, saveLevel, saveLevel0, setFieldLevel, takeSnapshot, updateRule, type PermCtx } from './users/permissions.service.js';
 import { addPhoto, approveReport, listReports, photoFile, rejectReport, removePhoto, reportDetail, reportForCall, saveReport, saveSignature as saveReportSignature, signatureFile, startReport, submitReport, type SrCtx } from './service-reports/reports.service.js';
 import { makeReportPdf } from './service-reports/pdf.js';
 import { ticketsWorkbook } from './tickets/export.js';
@@ -18,16 +20,16 @@ import { parseLocationText, resolveMapLink, SHORT_MAP_LINK } from './maps/geo.js
 import { createLocationRequest, publicLocationRequest, saveLocationFromDevice, submitPublicLocation } from './maps/site-location.service.js';
 import { apiKeyMatches, ingestPushedLocations, jobMap, liveBoard, publicTrack, recordMyLocations, resetTrackToken, routeBetween, trackShare, trail, tripAction } from './maps/tracking.service.js';
 import { adjustClaim, claimsCsv, claimsForCompletedCall, decideClaims, getTravelSettings, listClaims, recalculateClaim, saveTravelSettings } from './maps/travel.service.js';
-import { loadAccess } from './auth/permissions.js';
+import { fieldReadable, loadAccess } from './auth/permissions.js';
 import { can, level, refuse, type Action, type Doctype } from './auth/permissions.js';
 import { assertAdminLeft, changeOwnPassword, createUser, listUsers, resetPassword, updateUser } from './users/users.service.js';
-import { createRole, deleteProfile, deleteRole, doctypeList, listPermissions, listProfiles, listRoles, savePermission, saveProfile, updateRole } from './users/roles.service.js';
+import { createRole, deleteProfile, deleteRole, listProfiles, listRoles, saveProfile, updateRole } from './users/roles.service.js';
 import type { Config } from './config.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { appSettings, engineers, selectOptions, users } from './db/schema.js';
+import { appSettings, engineers, roles, selectOptions, userRoles, users } from './db/schema.js';
 import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, PRIORITIES, SITE_STATUSES } from './db/schema.js';
 import { syncHolidays } from './sla/holiday-sync.js';
 import {
@@ -322,6 +324,10 @@ export function apiRoutes(
     next();
   });
 
+  // Permission levels: blank protected fields in answers, refuse changes to them
+  api.use(fieldReadFilter());
+  api.use(fieldWriteGuard(db));
+
   // Activity log (form sidebar): every successful change to a record, field by field
   api.use(auditMiddleware(db));
 
@@ -388,48 +394,115 @@ export function apiRoutes(
     res.json(await listUsers(db));
   });
   api.post('/users', async (req, res) => {
-    res.status(201).json(await createUser(db, req.body, req.user!));
+    const u = await createUser(db, req.body, req.user!);
+    await audit(db, pctx(req), { action: 'User access changed', targetType: 'User', target: u.username, previous: null, next: { roles: await roleNames(u.id), isActive: u.isActive } });
+    res.status(201).json(u);
   });
   api.put('/users/:userId', async (req, res) => {
-    res.json(await updateUser(db, id(req, 'userId', 'User'), req.body, req.user!));
+    const uid = id(req, 'userId', 'User');
+    const [b] = await db.select({ isActive: users.isActive, profile: users.roleProfileId }).from(users).where(eq(users.id, uid)).limit(1);
+    const before = { roles: await roleNames(uid), isActive: b?.isActive, roleProfileId: b?.profile ?? null };
+    const u = await updateUser(db, uid, req.body, req.user!);
+    const [a] = await db.select({ isActive: users.isActive, profile: users.roleProfileId }).from(users).where(eq(users.id, uid)).limit(1);
+    const after = { roles: await roleNames(uid), isActive: a?.isActive, roleProfileId: a?.profile ?? null };
+    if (JSON.stringify(before) !== JSON.stringify(after)) await audit(db, pctx(req), { action: 'User access changed', targetType: 'User', target: u.username, previous: before, next: after });
+    res.json(u);
   });
-  // Roles, role profiles, Role Permission Manager
+  // Roles, role profiles, Role Permission Manager (changes go to the permission audit log)
+  const pctx = (req: Request): PermCtx => ({ userId: req.user!.id, access: req.access!, ip: req.ip ?? '' });
+  const roleNames = async (userId: number) =>
+    (await db.select({ n: roles.name }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(eq(userRoles.userId, userId))).map((r) => r.n).sort();
   api.get('/roles', async (_req, res) => {
     res.json(await listRoles(db));
   });
   api.post('/roles', async (req, res) => {
-    res.status(201).json(await createRole(db, req.body));
+    const r = await createRole(db, req.body);
+    await audit(db, pctx(req), { action: 'Role created', targetType: 'Role', target: r.name, next: { name: r.name, description: r.description, isActive: r.isActive } });
+    res.status(201).json(r);
   });
   api.put('/roles/:roleId', async (req, res) => {
-    res.json(await updateRole(db, id(req, 'roleId', 'Role'), req.body));
+    const before = (await listRoles(db)).find((r) => r.id === id(req, 'roleId', 'Role'));
+    const r = await updateRole(db, id(req, 'roleId', 'Role'), req.body);
+    await audit(db, pctx(req), { action: 'Role modified', targetType: 'Role', target: r.name, previous: before ? { name: before.name, description: before.description, isActive: before.isActive } : null, next: { name: r.name, description: r.description, isActive: r.isActive } });
+    res.json(r);
   });
   api.delete('/roles/:roleId', async (req, res) => {
+    const before = (await listRoles(db)).find((r) => r.id === id(req, 'roleId', 'Role'));
     await deleteRole(db, id(req, 'roleId', 'Role'));
+    await audit(db, pctx(req), { action: 'Role deleted', targetType: 'Role', target: before?.name ?? '', previous: before ? { name: before.name } : null });
     res.status(204).end();
   });
   api.get('/role-profiles', async (_req, res) => {
     res.json(await listProfiles(db));
   });
   api.post('/role-profiles', async (req, res) => {
-    res.status(201).json(await saveProfile(db, req.body));
+    const p = await saveProfile(db, req.body);
+    await audit(db, pctx(req), { action: 'Role profile created', targetType: 'Role profile', target: p.name, next: { roleIds: p.roleIds } });
+    res.status(201).json(p);
   });
   api.put('/role-profiles/:profileId', async (req, res) => {
+    const before = (await listProfiles(db)).find((p) => p.id === id(req, 'profileId', 'Role profile'));
     // Editing a profile must not leave the app without an Admin
-    res.json(await saveProfile(db, req.body, id(req, 'profileId', 'Role profile'), () => assertAdminLeft(db)));
+    const p = await saveProfile(db, req.body, id(req, 'profileId', 'Role profile'), () => assertAdminLeft(db));
+    await audit(db, pctx(req), { action: 'Role profile modified', targetType: 'Role profile', target: p.name, previous: before ? { roleIds: before.roleIds } : null, next: { roleIds: p.roleIds } });
+    res.json(p);
   });
   api.delete('/role-profiles/:profileId', async (req, res) => {
     await deleteProfile(db, id(req, 'profileId', 'Role profile'));
+    await audit(db, pctx(req), { action: 'Role profile deleted', targetType: 'Role profile', target: String(req.params.profileId) });
     res.status(204).end();
   });
-  api.get('/permissions/doctypes', (_req, res) => {
-    res.json(doctypeList());
+  api.get('/permissions/doctypes', async (_req, res) => {
+    res.json((await permMeta(db)).doctypes.map((d) => ({ name: d.name, actions: [...d.standard.map((k) => ({ key: k })), ...d.workflow], owner: d.owner, note: d.note })));
+  });
+  api.get('/permissions/meta', async (_req, res) => {
+    res.json(await permMeta(db));
+  });
+  api.get('/permissions/audit', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await auditLog(db, req.query));
+  });
+  api.get('/permissions/restore-preview', async (req, res) => {
+    res.json(await restorePreview(db, req.query));
+  });
+  api.post('/permissions/restore', async (req, res) => {
+    res.json(await restoreDefaults(db, req.body, pctx(req)));
+  });
+  api.get('/permissions/snapshots', async (_req, res) => {
+    res.json(await listSnapshots(db));
+  });
+  api.post('/permissions/snapshots', async (req, res) => {
+    res.status(201).json(await takeSnapshot(db, req.body, pctx(req)));
+  });
+  api.get('/permissions/snapshots/:snapshotId/preview', async (req, res) => {
+    res.json(await rollbackPreview(db, id(req, 'snapshotId', 'Snapshot')));
+  });
+  api.post('/permissions/snapshots/:snapshotId/rollback', async (req, res) => {
+    res.json(await rollback(db, id(req, 'snapshotId', 'Snapshot'), req.body, pctx(req)));
+  });
+  api.put('/permissions/levels', async (req, res) => {
+    res.json(await saveLevel(db, req.body, pctx(req)));
+  });
+  api.put('/permissions/fields', async (req, res) => {
+    res.json(await setFieldLevel(db, req.body, pctx(req)));
   });
   api.get('/permissions', async (req, res) => {
     const roleId = req.query.roleId ? Number(req.query.roleId) : undefined;
-    res.json(await listPermissions(db, { doctype: typeof req.query.doctype === 'string' ? req.query.doctype : undefined, roleId: Number.isInteger(roleId) ? roleId : undefined }));
+    const str = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? String(req.query[k]) : undefined);
+    res.json(await listRules(db, { doctype: str('doctype'), module: str('module'), roleId: Number.isInteger(roleId) ? roleId : undefined }));
   });
   api.put('/permissions', async (req, res) => {
-    res.json(await savePermission(db, req.body, req.user!.id));
+    res.json(await saveLevel0(db, req.body, pctx(req)));
+  });
+  api.post('/permissions/rules', async (req, res) => {
+    res.status(201).json(await addRule(db, req.body, pctx(req)));
+  });
+  api.put('/permissions/rules/:ruleId', async (req, res) => {
+    res.json(await updateRule(db, id(req, 'ruleId', 'Permission rule'), req.body, pctx(req)));
+  });
+  api.delete('/permissions/rules/:ruleId', async (req, res) => {
+    await deleteRule(db, id(req, 'ruleId', 'Permission rule'), req.body, pctx(req));
+    res.status(204).end();
   });
 
   api.post('/users/:userId/password', async (req, res) => {
@@ -822,20 +895,22 @@ export function apiRoutes(
   const tid = (req: Request) => id(req, 'ticketId', 'Ticket');
 
   api.get('/tickets', async (req, res) => {
+    // The list's "PDF (print)" asks with print=1
+    if (req.query.print && !can(req.access!, 'Ticket', 'print')) refuse(req.access!, 'Ticket', 'print');
     const parsed = ticketListSchema.safeParse(req.query);
     if (!parsed.success) throw badQuery(parsed.error);
     res.json(await listTickets(db, parsed.data, config.timezone, viewer(req)));
   });
   // Excel export: same filters and sort as the list, or ?ids= for selected rows (max 10,000)
   api.get('/tickets/export.xlsx', async (req, res) => {
-    if (!can(req.access!, 'Ticket', 'read')) refuse(req.access!, 'Ticket', 'read');
+    if (!can(req.access!, 'Ticket', 'export')) refuse(req.access!, 'Ticket', 'export');
     const parsed = ticketListSchema.safeParse(req.query);
     if (!parsed.success) throw badQuery(parsed.error);
     const { items, total } = await listTickets(db, { ...parsed.data, page: 1, pageSize: 10_000, withCounts: false }, config.timezone, viewer(req));
     const company = (await getCompany(db)).companyName;
     const f = parsed.data;
     const filters = [f.q && `search "${f.q}"`, f.status && `status ${f.status}`, f.priority, f.sla && `SLA ${f.sla}`, f.coverage, f.from && `from ${f.from}`, f.to && `to ${f.to}`, f.overdue && 'overdue', f.ids && `${f.ids.length} selected`].filter(Boolean).join(', ');
-    const buf = await ticketsWorkbook(items, { company, by: req.user!.fullName || req.user!.username, filters: total > items.length ? `${filters} (first ${items.length} of ${total})` : String(filters), timezone: config.timezone });
+    const buf = await ticketsWorkbook(items, { hideCharge: !fieldReadable(req.access!, 'Ticket', 'serviceCharge'), company, by: req.user!.fullName || req.user!.username, filters: total > items.length ? `${filters} (first ${items.length} of ${total})` : String(filters), timezone: config.timezone });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="work-orders-${today()}.xlsx"`);
     res.setHeader('Cache-Control', 'no-store');
@@ -1087,16 +1162,30 @@ export function apiRoutes(
   api.post('/service-reports/:reportId/reject', async (req, res) => {
     res.json(await rejectReport(db, srId(req), req.body, srCtx(req)));
   });
+  const mayPrint = (req: Request) => {
+    if (!can(req.access!, 'Service Report', 'print')) refuse(req.access!, 'Service Report', 'print');
+  };
+  // Charges on the PDF only for users who may see them (others get a copy made without them)
+  const pdfCharges = (req: Request) => ['estimate', 'approvalAmount', 'billing'].every((f) => fieldReadable(req.access!, 'Service Call', f));
   api.post('/service-reports/:reportId/pdf', async (req, res) => {
+    mayPrint(req);
     const d = await reportDetail(db, srId(req), srCtx(req));
     if (d.report.status === 'Draft') throw new HttpError(409, 'Submit the report first; the PDF is made on submission.');
     await pdfFor(d.report.id);
     res.json((await reportDetail(db, srId(req), srCtx(req))).report);
   });
   api.get('/service-reports/:reportId/pdf', async (req, res) => {
+    mayPrint(req);
     const d = await reportDetail(db, srId(req), srCtx(req));
     if (!d.report.pdf) throw notFound('PDF');
     const a = await getAttachment(db, d.report.pdf.id);
+    if (!pdfCharges(req)) {
+      const buf = await makeReportPdf(db, d.report.id, config.uploadDir, config.timezone, { charges: false, store: false });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${a.fileName}"`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return void res.send(buf);
+    }
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${a.fileName}"`);
     res.setHeader('Cache-Control', 'private, no-cache');
@@ -1114,6 +1203,7 @@ export function apiRoutes(
     res.json(await performanceVisits(db, pq(req), viewer(req), config.timezone));
   });
   api.get('/performance/export.csv', async (req, res) => {
+    if (!can(req.access!, 'Engineer Performance', 'export')) refuse(req.access!, 'Engineer Performance', 'export');
     const csv = await performanceCsv(db, pq(req), viewer(req), config.timezone);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${csv.filename}"`);

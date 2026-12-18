@@ -8,6 +8,7 @@
  *  - WhatsApp opens wa.me and Call opens the phone dialer (tel:); both are only noted here
  *  - Everything sent is kept in the customer's communication history
  */
+import { fieldReadable } from '../auth/permissions.js';
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { readFile } from 'node:fs/promises';
 import nodemailer from 'nodemailer';
@@ -232,7 +233,7 @@ export async function sendEmail(db: Db, uploadDir: string, customerId: number, r
 
   const files: MailMessage['attachments'] = [];
   for (const p of picked) files.push({ filename: p!.name, content: await readFile(storedPath(uploadDir, p!.filePath)), contentType: p!.mimeType });
-  if (i.printFormat) files.push({ filename: `${customer.customerName.replace(/[^\w\- ]+/g, '').trim() || 'Customer'} - Summary.pdf`, content: await customerSummaryPdf(db, customerId), contentType: 'application/pdf' });
+  if (i.printFormat) files.push({ filename: `${customer.customerName.replace(/[^\w\- ]+/g, '').trim() || 'Customer'} - Summary.pdf`, content: await customerSummaryPdf(db, customerId, { contractValue: fieldReadable(v.access, 'AMC Contract', 'contractValue') }), contentType: 'application/pdf' });
   const total = files.reduce((s, x) => s + x.content.length, 0);
   if (total > MAX_TOTAL_BYTES) throw invalid({ attachments: `Attachments are ${Math.round(total / 1024 / 1024)} MB; the limit is 20 MB.` });
 

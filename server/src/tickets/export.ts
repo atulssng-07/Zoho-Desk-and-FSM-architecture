@@ -4,7 +4,7 @@ import type { listTickets } from './tickets.service.js';
 
 type Items = Awaited<ReturnType<typeof listTickets>>['items'];
 
-export async function ticketsWorkbook(items: Items, o: { company: string; by: string; filters: string; timezone: string }) {
+export async function ticketsWorkbook(items: Items, o: { company: string; by: string; filters: string; timezone: string; hideCharge?: boolean }) {
   const wb = new ExcelJS.Workbook();
   wb.creator = o.company;
   wb.created = new Date();
@@ -30,7 +30,7 @@ export async function ticketsWorkbook(items: Items, o: { company: string; by: st
     { header: 'SLA', key: 'slaStatus', width: 11 },
     { header: 'Agent', key: 'agentName', width: 18 },
     { header: 'Last updated', key: 'updatedAt', width: 19 },
-  ];
+  ].filter((c) => !(o.hideCharge && c.key === 'serviceCharge')); // permission level: not for this user
   ws.columns = cols.map((c) => ({ key: c.key, width: c.width }));
   ws.mergeCells(1, 1, 1, cols.length);
   ws.getCell(1, 1).value = `${o.company} — Work Orders`;
@@ -59,7 +59,7 @@ export async function ticketsWorkbook(items: Items, o: { company: string; by: st
       contactMobile: it.contactMobile ?? '',
       scheduledDate: it.scheduledDate ?? '',
     });
-    row.getCell('serviceCharge').numFmt = '₹#,##,##0.00';
+    if (!o.hideCharge) row.getCell('serviceCharge').numFmt = '₹#,##,##0.00';
   }
   ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: cols.length } };
   return Buffer.from(await wb.xlsx.writeBuffer());

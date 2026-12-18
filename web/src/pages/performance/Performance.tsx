@@ -296,6 +296,7 @@ const PAGE = 20;
 export function PerformanceView() {
   const [params, setParams] = useSearchParams();
   const canReview = useCan('Engineer Performance', 'write');
+  const canExport = useCan('Engineer Performance', 'export');
   const [f, setF] = useState<Filters>(() => ({
     mode: (params.get('pmode') as Filters['mode']) || 'this-month',
     month: params.get('pmonth') || todayIST().slice(0, 7),
@@ -404,9 +405,11 @@ export function PerformanceView() {
                 </h2>
                 <div className="head-actions">
                   <input type="search" placeholder="Search engineer or category" value={search} onChange={(e) => (setSearch(e.target.value), setPage(1))} aria-label="Search the table" />
-                  <a className="btn btn-secondary btn-small" href={`/api/performance/export.csv?${q}`} download>
-                    Export CSV
-                  </a>
+                  {canExport && (
+                    <a className="btn btn-secondary btn-small" href={`/api/performance/export.csv?${q}`} download>
+                      Export CSV
+                    </a>
+                  )}
                 </div>
               </div>
               <div className="table-wrap">

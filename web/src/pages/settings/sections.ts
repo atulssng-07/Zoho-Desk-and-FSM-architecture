@@ -30,7 +30,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     title: 'Users & access',
     links: [
       { to: '/users', label: 'Users', hint: 'Logins, roles, active / inactive', doc: 'User' },
-      { to: '/permissions', label: 'Roles & Permissions', hint: 'What each role can see and do', doc: 'Role' },
+    ],
+  },
+  {
+    title: 'Security',
+    links: [
+      { to: '/permissions', label: 'Role Permissions Manager', hint: 'Rules per role and document, levels, audit log, restore', doc: 'Role' },
+      { to: '/permissions?tab=roles', label: 'Roles & Role Profiles', hint: 'Create roles and bundles of roles', doc: 'Role' },
     ],
   },
   {

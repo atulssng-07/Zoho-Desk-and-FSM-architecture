@@ -718,10 +718,84 @@ export const docPermissions = pgTable(
     actions: text('actions').array().notNull().default(sql`'{}'::text[]`),
     // ERPNext "Only If Creator": only records the user created (tickets: or is assigned to)
     onlyIfOwner: boolean('only_if_owner').notNull().default(false),
+    /** Permission level: 0 = the document; 1, 2 ... = groups of sensitive fields (read / write only). */
+    permlevel: integer('permlevel').notNull().default(0),
+    isEnabled: boolean('is_enabled').notNull().default(true),
+    /** Added by an administrator (not part of the original setup). */
+    isCustom: boolean('is_custom').notNull().default(false),
+    createdBy: integer('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedBy: integer('updated_by'), // who changed it last (no link, so it survives user clean-ups)
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('doc_permissions_role_doctype_unique').on(t.roleId, t.doctype)],
+  (t) => [uniqueIndex('doc_permissions_role_doctype_level_unique').on(t.roleId, t.doctype, t.permlevel), index('doc_permissions_doctype_idx').on(t.doctype), check('doc_permissions_level_check', sql`${t.permlevel} between 0 and 9`)],
+);
+
+/** Names of permission levels per document type (level 0 is always "Document"). */
+export const permissionLevels = pgTable(
+  'permission_levels',
+  {
+    id: serial('id').primaryKey(),
+    doctype: varchar('doctype', { length: 40 }).notNull(),
+    level: integer('level').notNull(),
+    name: varchar('name', { length: 60 }).notNull(),
+    description: varchar('description', { length: 300 }).notNull().default(''),
+  },
+  (t) => [uniqueIndex('permission_levels_unique').on(t.doctype, t.level), check('permission_levels_level_check', sql`${t.level} between 1 and 9`)],
+);
+
+/** Which permission level a protected field belongs to (fields not listed are level 0). */
+export const permissionLevelFields = pgTable(
+  'permission_level_fields',
+  {
+    id: serial('id').primaryKey(),
+    doctype: varchar('doctype', { length: 40 }).notNull(),
+    fieldName: varchar('field_name', { length: 60 }).notNull(),
+    permlevel: integer('permlevel').notNull(),
+  },
+  (t) => [uniqueIndex('permission_level_fields_unique').on(t.doctype, t.fieldName), check('permission_level_fields_level_check', sql`${t.permlevel} between 0 and 9`)],
+);
+
+/** The original permission setup ("Restore Original Permissions" goes back to this). Stored by role name. */
+export const permissionDefaults = pgTable(
+  'permission_defaults',
+  {
+    id: serial('id').primaryKey(),
+    roleName: varchar('role_name', { length: 60 }).notNull(),
+    doctype: varchar('doctype', { length: 40 }).notNull(),
+    permlevel: integer('permlevel').notNull().default(0),
+    actions: text('actions').array().notNull().default(sql`'{}'::text[]`),
+    onlyIfOwner: boolean('only_if_owner').notNull().default(false),
+  },
+  (t) => [uniqueIndex('permission_defaults_unique').on(t.roleName, t.doctype, t.permlevel)],
+);
+
+/** Full copy of the permission rules taken before a restore (and on request): the way back. */
+export const permissionSnapshots = pgTable('permission_snapshots', {
+  id: serial('id').primaryKey(),
+  reason: varchar('reason', { length: 300 }).notNull().default(''),
+  data: jsonb('data').$type<{ roleName: string; doctype: string; permlevel: number; actions: string[]; onlyIfOwner: boolean; isEnabled: boolean; isCustom: boolean }[]>().notNull(),
+  takenBy: integer('taken_by'),
+  takenAt: timestamp('taken_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Every change to roles, permission rules, levels, user roles and restores. */
+export const permissionAuditLogs = pgTable(
+  'permission_audit_logs',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    changedBy: integer('changed_by'),
+    action: varchar('action', { length: 40 }).notNull(),
+    targetType: varchar('target_type', { length: 30 }).notNull(),
+    target: varchar('target', { length: 200 }).notNull().default(''),
+    doctype: varchar('doctype', { length: 40 }),
+    previousValues: jsonb('previous_values'),
+    newValues: jsonb('new_values'),
+    remarks: varchar('remarks', { length: 500 }).notNull().default(''),
+    ip: varchar('ip', { length: 60 }).notNull().default(''),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('permission_audit_logs_at_idx').on(t.changedAt), index('permission_audit_logs_doctype_idx').on(t.doctype)],
 );
 
 // ---- Phase 2: Call Planner ------------------------------------------------------

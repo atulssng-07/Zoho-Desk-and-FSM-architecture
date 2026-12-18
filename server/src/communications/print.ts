@@ -10,7 +10,7 @@ const LINE = '#d5dbe3';
 const d = (v: string | Date | null) => (v ? new Date(typeof v === 'string' ? `${v.slice(0, 10)}T00:00:00` : v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 
 /** Customer Summary: contacts, sites, AMC contracts and open tickets. */
-export async function customerSummaryPdf(db: Db, customerId: number): Promise<Buffer> {
+export async function customerSummaryPdf(db: Db, customerId: number, opts: { contractValue?: boolean } = {}): Promise<Buffer> {
   const [c] = await db.select().from(customers).where(eq(customers.id, customerId)).limit(1);
   const people = await db.select().from(contacts).where(and(eq(contacts.customerId, customerId), isNull(contacts.deletedAt))).orderBy(desc(contacts.isPrimary), asc(contacts.contactName));
   const places = await db.select().from(sites).where(and(eq(sites.customerId, customerId), isNull(sites.deletedAt))).orderBy(asc(sites.siteName));
@@ -83,7 +83,8 @@ export async function customerSummaryPdf(db: Db, customerId: number): Promise<Bu
   section('AMC contracts');
   table(
     [{ h: 'Contract', w: 0.17 }, { h: 'Type', w: 0.18 }, { h: 'Period', w: 0.27 }, { h: 'Covers', w: 0.26 }, { h: 'Value (Rs)', w: 0.12 }],
-    amcs.map((a) => [a.contractNo, a.contractType, `${d(a.startDate)} – ${d(a.endDate)}`, a.categories.join(', '), Number(a.contractValue ?? 0).toLocaleString('en-IN')]),
+    // Contract value only when the sender may see it (permission level)
+    amcs.map((a) => [a.contractNo, a.contractType, `${d(a.startDate)} – ${d(a.endDate)}`, a.categories.join(', '), opts.contractValue === false ? '—' : Number(a.contractValue ?? 0).toLocaleString('en-IN')]),
   );
   section('Open work orders');
   table(

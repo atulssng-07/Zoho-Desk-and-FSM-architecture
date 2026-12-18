@@ -170,6 +170,7 @@ export function ServiceReportList() {
 }
 
 export function ServiceReportView() {
+  const canPrint = useCan('Service Report', 'print');
   const { reportId } = useParams();
   const [sp] = useSearchParams();
   const navigate = useNavigate();
@@ -230,7 +231,7 @@ export function ServiceReportView() {
           </div>
         </div>
         <div className="page-actions">
-          {r.pdf && (
+          {r.pdf && canPrint && (
             <>
               <a className="btn btn-secondary btn-small" href={`/api/service-reports/${r.id}/pdf`} target="_blank" rel="noreferrer">
                 View PDF
@@ -240,7 +241,7 @@ export function ServiceReportView() {
               </a>
             </>
           )}
-          {r.status !== 'Draft' && (r.canApprove || r.pdfError) && (
+          {r.status !== 'Draft' && canPrint && (r.canApprove || r.pdfError) && (
             <button type="button" className="btn btn-secondary btn-small" disabled={busy} onClick={() => void act('pdf')}>
               Remake PDF
             </button>
@@ -307,8 +308,12 @@ export function ServiceReportView() {
         <section className="card">
           <h2 className="section-title">Checklist</h2>
           <Checklist items={r.checklist} />
-          <h2 className="section-title">Charges</h2>
-          <Charges c={c.charges} />
+          {c.charges && (
+            <>
+              <h2 className="section-title">Charges</h2>
+              <Charges c={c.charges} />
+            </>
+          )}
         </section>
       </div>
 
@@ -440,7 +445,7 @@ export function ServiceReportView() {
             {r.reviewRemarks && r.status === 'Verified' ? ` – ${r.reviewRemarks}` : ''}
           </p>
         )}
-        <p className="small muted">Approved charge on the visit: {inr(c.charges.approved)}</p>
+        {c.charges && <p className="small muted">Approved charge on the visit: {inr(c.charges.approved)}</p>}
       </section>
     </div>
   );

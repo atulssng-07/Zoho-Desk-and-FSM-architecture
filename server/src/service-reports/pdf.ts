@@ -32,7 +32,8 @@ const MUTED = '#5b6575';
 const LINE = '#d5dbe3';
 const SOFT = '#f3f6fa';
 
-export async function makeReportPdf(db: Db, reportId: number, uploadDir: string, timezone: string) {
+/** opts.charges=false: leave the charges out (user without the Commercial level); opts.store=false: only return the file. */
+export async function makeReportPdf(db: Db, reportId: number, uploadDir: string, timezone: string, opts: { charges?: boolean; store?: boolean } = {}) {
   const [r] = await db.select().from(serviceReports).where(eq(serviceReports.id, reportId)).limit(1);
   if (!r) throw new Error('Report not found');
   const [c] = await db.select().from(serviceCalls).where(eq(serviceCalls.id, r.callId)).limit(1);
@@ -251,6 +252,7 @@ export async function makeReportPdf(db: Db, reportId: number, uploadDir: string,
     ['Travel time', r.travelMinutes == null ? '—' : `${r.travelMinutes} min`],
     ['Technicians', String(r.technicians)],
   ]);
+  if (opts.charges !== false) {
   title('Service charges');
   const ch = ctx.charges;
   facts([
@@ -263,6 +265,7 @@ export async function makeReportPdf(db: Db, reportId: number, uploadDir: string,
   ]);
   doc.font('R').fontSize(7.5).fillColor(MUTED).text('Charges are as recorded and approved in the work order. The customer\u2019s signature on this report confirms the work performed; it is not a receipt of payment or an acceptance of additional charges.', L, doc.y + 2, { width: W });
   doc.fillColor('#000').moveDown(0.5);
+  }
 
   // ---- Feedback, signatures, verification
   title('Customer feedback');
@@ -340,6 +343,7 @@ export async function makeReportPdf(db: Db, reportId: number, uploadDir: string,
   }
   doc.end();
   const pdf = await done;
+  if (opts.store === false) return pdf;
 
   // ---- Store as an attachment of the work order (or the visit) and link it
   const module = r.ticketId ? ('Ticket' as const) : ('Call' as const);
