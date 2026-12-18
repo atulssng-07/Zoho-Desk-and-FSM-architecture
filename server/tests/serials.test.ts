@@ -192,8 +192,16 @@ describe('Serial Number & Warranty Verification', () => {
     expect(st.error).toMatch(/ERPNext connection failed/);
     expect((await coord.get('/api/serials/lookup?serial=CAM1002').expect(502)).body.error).toMatch(/ERPNext connection failed/);
     erp.state.status = 200;
-    erp.state.forbidden = ['Serial No'];
-    expect((await coord.get('/api/serials/lookup?serial=CAM1002').expect(403)).body.error).toMatch(/permission denied for Serial No/);
+    // Like Dreamzcraft's ERPNext today: no Read on Serial No, Sales Invoice, Warranty Claim -> traced through the bundle, checks skipped are listed
+    erp.state.forbidden = ['Serial No', 'Sales Invoice', 'Warranty Claim'];
+    const soft = (await coord.get('/api/serials/lookup?serial=CAM1002&refresh=1').expect(200)).body.serial;
+    expect(soft).toMatchObject({ deliveryNote: 'DN-001', salesOrder: 'SO-001', existsInErpnext: false });
+    expect(soft.issues.join(' ')).toMatch(/no Read on Serial No, Sales Invoice Item, Warranty Claim/);
+    // Not found while Serial No is closed: say so instead of "not found"
+    expect((await coord.get('/api/serials/lookup?serial=NOPE1').expect(403)).body.error).toMatch(/did not let HelpDesk Pro read: Serial No/);
+    // Delivery Note itself is needed
+    erp.state.forbidden = ['Delivery Note'];
+    expect((await coord.get('/api/serials/lookup?serial=CAMX').expect(403)).body.error).toMatch(/permission denied for Delivery Note/);
     // v14 (no bundles): the row text path still works
     erp.state.forbidden = [];
     erp.state.missing = ['Serial and Batch Bundle'];

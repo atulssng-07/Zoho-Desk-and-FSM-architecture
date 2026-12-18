@@ -20,7 +20,8 @@ export class ErpnextClient {
   }
 
   /** Every record of a DocType matching the filters, page by page. */
-  async *list(doctype: string, fields: string[], filters: unknown[] = [], orderBy = 'modified asc'): AsyncGenerator<Row> {
+  /** parentDoctype: list a child table (e.g. Delivery Note Item) directly; ERPNext v15 needs the parent's name for that. */
+  async *list(doctype: string, fields: string[], filters: unknown[] = [], orderBy = 'modified asc', parentDoctype?: string): AsyncGenerator<Row> {
     if (!this.isConfigured()) {
       throw new ErpnextError('ERPNext is not configured. Set ERPNEXT_URL, ERPNEXT_API_KEY and ERPNEXT_API_SECRET in .env.');
     }
@@ -34,6 +35,7 @@ export class ErpnextClient {
         limit_start: String(start),
         limit_page_length: String(pageSize),
       });
+      if (parentDoctype) params.set('parent', parentDoctype);
       const body = await this.get(`${this.settings.url}/api/resource/${encodeURIComponent(doctype)}?${params}`, doctype);
 
       const rows = (body as { data?: unknown })?.data;

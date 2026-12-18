@@ -69,8 +69,13 @@ export type Trace = {
 };
 
 /** A cached reader for one lookup (or one customer fetch): each document is read once. */
+/** DocTypes that only add detail: no Read permission on them skips that check (shown as an issue) instead of failing. */
+const SOFT = ['Serial No', 'Sales Invoice', 'Sales Invoice Item', 'Warranty Claim'];
+
 export class SerialReader {
   private docs = new Map<string, Promise<Row | null>>();
+  /** DocTypes the API user may not read (checks skipped). */
+  readonly denied = new Set<string>();
   constructor(private erp: ErpnextClient) {}
 
   private wrap(err: unknown, what: string): never {
@@ -88,6 +93,10 @@ export class SerialReader {
         k,
         this.erp.getDoc(doctype, name).catch((e) => {
           if (e instanceof ErpnextError && /HTTP 404/.test(e.message)) return null;
+          if (e instanceof ErpnextError && /HTTP 403/.test(e.message) && SOFT.includes(doctype)) {
+            this.denied.add(doctype);
+            return null;
+          }
           return this.wrap(e, doctype);
         }),
       );
@@ -95,17 +104,21 @@ export class SerialReader {
   }
 
   /** A list; a DocType or field this ERPNext does not have gives an empty list (older / newer versions). */
-  async list(doctype: string, fields: string[], filters: unknown[], optional = false): Promise<Row[]> {
+  async list(doctype: string, fields: string[], filters: unknown[], optional = false, parentDoctype?: string): Promise<Row[]> {
     const out: Row[] = [];
     try {
-      for await (const r of this.erp.list(doctype, fields, filters, 'modified desc')) {
+      for await (const r of this.erp.list(doctype, fields, filters, 'modified desc', parentDoctype)) {
         out.push(r);
         if (out.length >= 500) break;
       }
     } catch (e) {
       const m = e instanceof Error ? e.message : '';
+      if (/HTTP 403/.test(m) && (SOFT.includes(doctype) || (parentDoctype && SOFT.includes(parentDoctype)))) {
+        this.denied.add(doctype);
+        return [];
+      }
       if (optional && /HTTP (404|417|422)|DoesNotExist|not permitted in query|Unknown column|DataError/i.test(m)) return [];
-      this.wrap(e, doctype);
+      this.wrap(e, parentDoctype ?? doctype);
     }
     return out;
   }
@@ -149,10 +162,14 @@ export async function traceSerial(rd: SerialReader, serialRaw: string): Promise<
   const issues: string[] = [];
   const sn = await rd.doc('Serial No', serial);
 
-  // Bundles (v15). Cancelled ones are left out.
-  const bundles = (await rd.list('Serial and Batch Bundle', ['name', 'voucher_type', 'voucher_no', 'voucher_detail_no', 'type_of_transaction', 'posting_date', 'is_cancelled'], [['Serial and Batch Entry', 'serial_no', '=', serial], ['docstatus', '=', 1]], true)).filter(
-    (b) => !Number(b.is_cancelled),
-  );
+  // Bundles (v15): the bundle rows (Serial and Batch Entry) that hold this serial, then their bundles.
+  // Child tables are read directly with their parent DocType: ERPNext 15.12x refuses filters on child rows inside a parent query.
+  const entryParents = [...new Set((await rd.list('Serial and Batch Entry', ['parent'], [['serial_no', '=', serial]], true, 'Serial and Batch Bundle')).map((e) => str(e.parent)).filter(Boolean))];
+  const bundles: Row[] = [];
+  for (const p of entryParents) {
+    const b = await rd.doc('Serial and Batch Bundle', p);
+    if (b && Number(b.docstatus) === 1 && !Number(b.is_cancelled)) bundles.push(b); // drafts and cancelled bundles prove nothing
+  }
   const events: Event[] = [];
   const seen = new Set<string>();
   const add = async (doctype: 'Delivery Note' | 'Sales Invoice', name: string, via: string, bundle?: { name: string; detail: string }) => {
@@ -184,8 +201,8 @@ export async function traceSerial(rd: SerialReader, serialRaw: string): Promise<
   }
   // Serial no text on sales rows (checked token by token)
   for (const [dt, child] of [['Delivery Note', 'Delivery Note Item'], ['Sales Invoice', 'Sales Invoice Item']] as const) {
-    const hits = await rd.list(dt, ['name'], [[child, 'serial_no', 'like', `%${serial}%`], ['docstatus', '=', 1]], true);
-    for (const h of hits) await add(dt, str(h.name), 'serial no on the item row');
+    const hits = await rd.list(child, ['parent'], [['serial_no', 'like', `%${serial}%`]], true, dt);
+    for (const p of new Set(hits.map((h) => str(h.parent)).filter(Boolean))) await add(dt, p, 'serial no on the item row');
   }
   // Older ERPNext keeps the delivery on the Serial No itself
   if (sn) {
@@ -193,7 +210,10 @@ export async function traceSerial(rd: SerialReader, serialRaw: string): Promise<
     if ((dType === 'Delivery Note' || dType === 'Sales Invoice') && sn.delivery_document_no) await add(dType, str(sn.delivery_document_no), 'Serial No delivery document');
     if (sn.sales_invoice) await add('Sales Invoice', str(sn.sales_invoice), 'Serial No sales invoice');
   }
-  if (!sn && !events.length) return null;
+  if (!sn && !events.length) {
+    if (rd.denied.size) throw new SerialErpError(`Not found, but ERPNext did not let HelpDesk Pro read: ${[...rd.denied].join(', ')}. Give the API user Read on them and search again.`, 'permission');
+    return null;
+  }
 
   events.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.name.localeCompare(b.name));
   const dns = events.filter((e) => e.doctype === 'Delivery Note');
@@ -270,6 +290,7 @@ export async function traceSerial(rd: SerialReader, serialRaw: string): Promise<
   for (const w of await rd.list('Warranty Claim', ['name', 'complaint_date', 'status', 'customer', 'warranty_amc_status'], [['serial_no', '=', serial]], true))
     evidence.push({ doctype: 'Warranty Claim', name: str(w.name), date: day(w.complaint_date), customer: str(w.customer) || null, status: [str(w.status), str(w.warranty_amc_status)].filter(Boolean).join(' · '), via: 'Warranty Claim serial no' });
 
+  if (rd.denied.size) issues.push(`Some checks were skipped: the ERPNext API user has no Read on ${[...rd.denied].join(', ')}.`);
   return {
     serialNo: str(sn?.name) || canonical(events, serial),
     existsInErpnext: !!sn,

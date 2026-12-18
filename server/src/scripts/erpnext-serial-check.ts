@@ -14,7 +14,7 @@ if (!apiKey || !apiSecret) {
   console.log('ERPNEXT_API_KEY / ERPNEXT_API_SECRET are not set in .env');
   process.exit(1);
 }
-const serial = (process.argv[2] ?? '').trim();
+let serial = (process.argv[2] ?? '').trim();
 const hide = (t: string) => t.replaceAll(apiKey, '***').replaceAll(apiSecret, '***');
 
 async function call(path: string): Promise<{ ok: boolean; status: number; data: unknown; error: string }> {
@@ -27,7 +27,7 @@ async function call(path: string): Promise<{ ok: boolean; status: number; data: 
     } catch {
       /* not JSON */
     }
-    const err = r.ok ? '' : String(body.exc_type ?? body.exception ?? body._server_messages ?? text).replace(/\s+/g, ' ').slice(0, 160);
+    const err = r.ok ? '' : `${String(body.exc_type ?? '')} ${String(body.exception ?? body._server_messages ?? text).split('\n').filter(Boolean).at(-1) ?? ''}`.replace(/\s+/g, ' ').trim().slice(0, 220);
     return { ok: r.ok, status: r.status, data: body.data ?? body.message, error: hide(err) };
   } catch (e) {
     return { ok: false, status: 0, data: null, error: (e as Error).message };
@@ -38,7 +38,7 @@ const count = async (doctype: string, filters: unknown[] = []) => {
   const r = await call(`/api/method/frappe.client.get_count?${q({ doctype, filters })}`);
   return r.ok ? String(r.data) : `✗ ${r.status} ${r.error}`;
 };
-const list = (doctype: string, fields: string[], filters: unknown[] = [], limit = 5) => call(`/api/resource/${encodeURIComponent(doctype)}?${q({ fields, filters, limit_page_length: String(limit), order_by: 'modified desc' })}`);
+const list = (doctype: string, fields: string[], filters: unknown[] = [], limit = 5, parent?: string) => call(`/api/resource/${encodeURIComponent(doctype)}?${q({ fields, filters, limit_page_length: String(limit), order_by: 'modified desc', ...(parent ? { parent } : {}) })}`);
 const filled = (doc: Record<string, unknown>) =>
   Object.entries(doc)
     .filter(([k, v]) => v !== null && v !== '' && v !== 0 && !Array.isArray(v) && !['doctype', 'owner', 'modified_by', 'idx', 'docstatus', 'creation', 'modified'].includes(k))
@@ -96,22 +96,49 @@ if (so.ok && (so.data as unknown[]).length) {
   } else console.log(`   ✗ ${d.status} ${d.error}`);
 } else console.log(`   ${so.ok ? 'No submitted Sales Order.' : `✗ ${so.status} ${so.error}`}`);
 
+// A real serial number from the latest submitted Delivery Note bundle, when none was given
+console.log('\n6. Latest Delivery Note with serial numbers');
+const dnb = await list('Serial and Batch Bundle', ['name', 'voucher_no', 'posting_date', 'item_code'], [['voucher_type', '=', 'Delivery Note'], ['docstatus', '=', 1]], 1);
+if (!dnb.ok) console.log(`   ✗ ${dnb.status} ${dnb.error}`);
+else if (!(dnb.data as unknown[]).length) console.log('   No submitted Delivery Note bundle.');
+else {
+  const b = (dnb.data as Record<string, string>[])[0]!;
+  const doc = await call(`/api/resource/Serial%20and%20Batch%20Bundle/${encodeURIComponent(b.name!)}`);
+  const first = doc.ok ? ((doc.data as { entries?: { serial_no?: string }[] }).entries ?? []).map((e) => e.serial_no).filter(Boolean) : [];
+  console.log(`   ${b.voucher_no} (${b.posting_date}) · item ${b.item_code} · bundle ${b.name} · serials: ${first.slice(0, 5).join(', ') || (doc.ok ? 'none' : `✗ ${doc.status} ${doc.error}`)}`);
+  if (!serial && first[0]) {
+    serial = first[0];
+    console.log(`   Using "${serial}" for the next check.`);
+  }
+}
+
 if (serial) {
-  console.log(`\n6. Where "${serial}" appears`);
-  const like = `%${serial}%`;
-  const tries: [string, string, string[], unknown[]][] = [
+  console.log(`\n7. Where "${serial}" appears (the way HelpDesk Pro searches)`);
+  const tries: [string, string, string[], unknown[], string?][] = [
     ['Serial No (exact)', 'Serial No', ['name', 'item_code', 'status', 'customer', 'warranty_expiry_date', 'amc_expiry_date', 'warranty_period'], [['name', '=', serial]]],
-    ['Serial and Batch Bundle (v15)', 'Serial and Batch Bundle', ['name', 'voucher_type', 'voucher_no', 'type_of_transaction', 'posting_date', 'docstatus'], [['Serial and Batch Entry', 'serial_no', '=', serial]]],
-    ['Delivery Note items', 'Delivery Note', ['name', 'customer', 'posting_date', 'docstatus'], [['Delivery Note Item', 'serial_no', 'like', like]]],
-    ['Sales Invoice items', 'Sales Invoice', ['name', 'customer', 'posting_date', 'docstatus'], [['Sales Invoice Item', 'serial_no', 'like', like]]],
-    ['Sales Order item description', 'Sales Order', ['name', 'customer', 'transaction_date', 'docstatus'], [['Sales Order Item', 'description', 'like', like]]],
-    ['Purchase Receipt items', 'Purchase Receipt', ['name', 'supplier', 'posting_date', 'docstatus'], [['Purchase Receipt Item', 'serial_no', 'like', like]]],
-    ['Installation Note items', 'Installation Note', ['name', 'customer', 'inst_date', 'docstatus'], [['Installation Note Item', 'serial_no', 'like', like]]],
+    ['Bundle rows (Serial and Batch Entry)', 'Serial and Batch Entry', ['parent', 'serial_no'], [['serial_no', '=', serial]], 'Serial and Batch Bundle'],
+    ['Delivery Note rows (serial no text)', 'Delivery Note Item', ['parent', 'item_code', 'against_sales_order'], [['serial_no', 'like', `%${serial}%`]], 'Delivery Note'],
+    ['Sales Invoice rows (serial no text)', 'Sales Invoice Item', ['parent', 'item_code', 'sales_order'], [['serial_no', 'like', `%${serial}%`]], 'Sales Invoice'],
     ['Warranty Claim', 'Warranty Claim', ['name', 'customer', 'complaint_date', 'status', 'warranty_amc_status'], [['serial_no', '=', serial]]],
   ];
-  for (const [label, d, f, filt] of tries) {
-    const r = await list(d, f, filt, 10);
+  for (const [label, d, f, filt, parent] of tries) {
+    const r = await list(d, f, filt, 10, parent);
     console.log(`   ${label}: ${r.ok ? ((r.data as unknown[]).length ? JSON.stringify(r.data) : 'not found') : `✗ ${r.status} ${r.error}`}`);
+    if (label.startsWith('Bundle') && r.ok) {
+      for (const p of new Set((r.data as { parent: string }[]).map((x) => x.parent))) {
+        const bd = await call(`/api/resource/Serial%20and%20Batch%20Bundle/${encodeURIComponent(p)}`);
+        const x = bd.data as Record<string, unknown> | null;
+        console.log(`      ${p}: ${bd.ok && x ? `${x.voucher_type} ${x.voucher_no} · ${x.type_of_transaction} · ${x.posting_date} · docstatus ${x.docstatus}${x.is_cancelled ? ' · cancelled' : ''}` : `✗ ${bd.status} ${bd.error}`}`);
+        if (bd.ok && x?.voucher_type === 'Delivery Note') {
+          const dn = await call(`/api/resource/Delivery%20Note/${encodeURIComponent(String(x.voucher_no))}`);
+          const dd = dn.data as { customer?: string; posting_date?: string; is_return?: number; items?: Record<string, unknown>[] } | null;
+          const row = dd?.items?.find((i) => i.name === x.voucher_detail_no || i.serial_and_batch_bundle === p);
+          console.log(`      → Delivery Note ${x.voucher_no}: ${dn.ok && dd ? `customer ${dd.customer} · ${dd.posting_date}${dd.is_return ? ' · RETURN' : ''} · against Sales Order: ${row?.against_sales_order || '(none on the row)'}` : `✗ ${dn.status} ${dn.error}`}`);
+        }
+      }
+    }
   }
+  const it = await call(`/api/resource/Item?${q({ fields: ['name', 'item_name', 'warranty_period', 'has_serial_no'], filters: [['has_serial_no', '=', 1]], limit_page_length: '5' })}`);
+  console.log(`\n8. Items with serial numbers (warranty period, days): ${it.ok ? (it.data as Record<string, unknown>[]).map((x) => `${x.name} = ${x.warranty_period || 'not set'}`).join(' · ') : `✗ ${it.status} ${it.error}`}`);
 }
 console.log('\nDone. Nothing was changed in ERPNext.');

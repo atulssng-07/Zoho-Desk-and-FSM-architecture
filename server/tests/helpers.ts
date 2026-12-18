@@ -77,6 +77,15 @@ export function fakeErpnext() {
   const generic = (doctype: string, u: URL, name: string | null) => {
     if (state.missing.includes(doctype)) return new Response('{"exc_type":"DoesNotExistError"}', { status: 404 });
     if (state.forbidden.includes(doctype)) return new Response('{"exc_type":"PermissionError"}', { status: 403 });
+    // A child table read directly (ERPNext v15: ?parent=<parent DocType>)
+    const parent = u.searchParams.get('parent');
+    if (CHILD[doctype]) {
+      if (!parent) return new Response('{"exc_type":"PermissionError"}', { status: 403 });
+      if (state.forbidden.includes(parent)) return new Response('{"exc_type":"PermissionError"}', { status: 403 });
+      const filters = JSON.parse(u.searchParams.get('filters') ?? '[]') as unknown[][];
+      const rows = Object.entries(state.docs[parent] ?? {}).flatMap(([n, d]) => ((d[CHILD[doctype]!] as Record<string, unknown>[] | undefined) ?? []).map((r) => ({ ...r, parent: n }) as Record<string, unknown>));
+      return Response.json({ data: rows.filter((r) => filters.every((f) => test(r[f[0] as string], f[1] as string, f[2]))) });
+    }
     const all = state.docs[doctype] ?? {};
     if (name !== null) {
       // MariaDB compares names without case, like ERPNext
@@ -84,11 +93,12 @@ export function fakeErpnext() {
       return key ? Response.json({ data: { name: key, ...all[key] } }) : new Response('{"exc_type":"DoesNotExistError"}', { status: 404 });
     }
     const filters = JSON.parse(u.searchParams.get('filters') ?? '[]') as unknown[][];
+    if ((JSON.parse(u.searchParams.get('filters') ?? '[]') as unknown[][]).some((f) => f.length === 4)) return new Response('{"exc_type":"OperationalError"}', { status: 500 });
     const rows = Object.entries(all)
       .map(([n, d]) => ({ name: n, ...d }) as Record<string, unknown>)
       .filter((d) =>
         filters.every((f) => {
-          if (f.length === 4) return (((d[CHILD[f[0] as string] ?? 'items'] as Record<string, unknown>[]) ?? []).some((r) => test(r[f[1] as string], f[2] as string, f[3])));
+          if (f.length === 4) throw new Error('child filter'); // like ERPNext 15.12x: refused (see below)
           return test(d[f[0] as string], f[1] as string, f[2]);
         }),
       );
