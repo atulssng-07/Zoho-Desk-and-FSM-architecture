@@ -100,10 +100,10 @@ describe('add engineer', () => {
     await add({ erpnextEmployeeId: 'HR-EMP-2', lystlocEmployeeId: '', mobile: '9000000002' }).expect(201);
   });
 
-  it('skills: no duplicates, level 1-3, active engineer needs one, switched-off skill not allowed', async () => {
+  it('skills: no duplicates, level 1-4, active engineer needs one, switched-off skill not allowed', async () => {
     const { api, add, cctv, fire } = await setup();
-    const res = await add({ skills: [{ skillId: cctv.id, level: 2 }, { skillId: cctv.id, level: 4 }] }).expect(422);
-    expect(res.body.fields).toMatchObject({ 'skills.1.skillId': '"CCTV installation" is listed twice.', 'skills.1.level': 'Level must be 1, 2 or 3.' });
+    const res = await add({ skills: [{ skillId: cctv.id, level: 2 }, { skillId: cctv.id, level: 5 }] }).expect(422);
+    expect(res.body.fields).toMatchObject({ 'skills.1.skillId': '"CCTV installation" is listed twice.', 'skills.1.level': 'Choose Beginner, Intermediate, Advanced or Expert.' });
 
     const none = await add({ skills: [] }).expect(422);
     expect(none.body.fields.skills).toMatch(/at least one skill/);
@@ -145,7 +145,7 @@ describe('edit and list engineers', () => {
     const created = await add().expect(201);
     await api.put(`/api/engineers/${created.body.id}`, valid({ skills: [{ skillId: fire.id, level: 2 }] })).expect(200);
     const rows = await db.select().from(engineerSkills).where(eq(engineerSkills.engineerId, created.body.id));
-    expect(rows).toEqual([{ engineerId: created.body.id, skillId: fire.id, level: 2 }]);
+    expect(rows).toMatchObject([{ engineerId: created.body.id, skillId: fire.id, level: 2, isActive: true, isCertified: false }]);
   });
 
   it('list filters by search, zone, status, skill and lead', async () => {
@@ -163,7 +163,7 @@ describe('edit and list engineers', () => {
 
     const all = await api.get('/api/engineers').expect(200);
     expect(all.body.total).toBe(2);
-    expect(all.body.items[1]).toMatchObject({ engineerName: 'Rahul Negi', zone: 'Dehradun', skills: ['CCTV installation (L3)', 'Fire alarm panel (L1)'] });
+    expect(all.body.items[1]).toMatchObject({ engineerName: 'Rahul Negi', zone: 'Dehradun', skills: ['CCTV installation (Advanced)', 'Fire alarm panel (Beginner)'] });
 
     const q = (s: string) => api.get(`/api/engineers?${s}`).expect(200).then((r) => r.body.items.map((e: { engineerName: string }) => e.engineerName));
     expect(await q('q=00020')).toEqual(['Amit Rawat']);

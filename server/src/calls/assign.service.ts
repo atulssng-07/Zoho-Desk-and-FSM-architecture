@@ -6,6 +6,7 @@
  * The first engineer leads; the others help. Every engineer on the team gets the job on
  * their phone, and any one of them can complete it with the work done.
  */
+import { recommend } from './recommend.service.js';
 import { and, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
@@ -13,7 +14,7 @@ import { callEngineers, customers, engineers, serviceCalls, sites, ticketCategor
 import { level, type Access } from '../auth/permissions.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isOption } from '../options/options.service.js';
-import { addCallNote, createCall, scheduleCall, suggestFor, type CallCtx } from './calls.service.js';
+import { addCallNote, createCall, scheduleCall, type CallCtx } from './calls.service.js';
 
 const CLOSED_TICKET = ['Resolved', 'Closed', 'Cancelled'];
 const DONE_CALL = ['Completed', 'Cancelled'];
@@ -44,7 +45,7 @@ async function openCallOf(db: Db, ticketId: number) {
 }
 
 /** What the Assign Engineer screen shows: the ticket, its open visit and ranked engineers for the date. */
-export async function assignView(db: Db, ticketId: number, date: string, ctx: CallCtx) {
+export async function assignView(db: Db, ticketId: number, date: string, ctx: CallCtx, slot: { slotStart?: string | null; slotEnd?: string | null } = {}) {
   if (!mayAssign(ctx.access)) throw refuse(ctx.access);
   const t = await loadTicket(db, ticketId, ctx.access);
   const [site] = await db
@@ -90,7 +91,10 @@ export async function assignView(db: Db, ticketId: number, date: string, ctx: Ca
     closed: CLOSED_TICKET.includes(t.status),
     call: call ? { id: call.id, callNo: call.callNo, status: call.status, callType: call.callType, scheduledDate: call.scheduledDate, slotStart: call.slotStart, slotEnd: call.slotEnd, engineers: team } : null,
     date: day,
-    engineers: await suggestFor(db, { siteId: t.siteId, categoryId: t.categoryId, date: day, exceptCallId: call?.id }),
+    ...(await (async () => {
+      const r = await recommend(db, { siteId: t.siteId, categoryId: t.categoryId, subcategoryId: t.subcategoryId, date: day, exceptCallId: call?.id, today: ctx.today, slotStart: slot.slotStart, slotEnd: slot.slotEnd });
+      return { engineers: r.engineers, recommendation: { enabled: r.enabled, required: r.required, settings: { minScore: r.settings.minScore, allowOverride: r.settings.allowOverride, requireReason: r.settings.requireReason, allowCategoryOnly: r.settings.allowCategoryOnly } } };
+    })()),
   };
 }
 
@@ -103,6 +107,7 @@ const assignSchema = z.object({
   callType: z.string().default('Complaint'),
   note: z.string().max(5000).default(''),
   overbookReason: z.string().default(''),
+  skillOverrideReason: z.string().default(''),
   confirmWarnings: z.boolean().default(false),
   requestedBy: z.string().default(''),
   reason: z.string().default(''),
@@ -144,6 +149,7 @@ export async function assignEngineers(db: Db, ticketId: number, raw: unknown, ct
         leadEngineerId: leadId,
         helperIds: ids.filter((x) => x !== leadId),
         overbookReason: i.overbookReason,
+        skillOverrideReason: i.skillOverrideReason,
         confirmWarnings: i.confirmWarnings,
         requestedBy: i.requestedBy,
         reason: i.reason,

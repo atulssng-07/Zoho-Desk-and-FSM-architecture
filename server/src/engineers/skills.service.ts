@@ -24,6 +24,8 @@ export async function listSkills(db: Db) {
       isActive: skills.isActive,
       engineersCount: sql<number>`(select count(*)::int from engineer_skills es join engineers e on e.id = es.engineer_id
         where es.skill_id = "skills"."id" and e.deleted_at is null)`,
+      relatedIds: sql<number[]>`coalesce((select array_agg(case when r.skill_id = "skills"."id" then r.related_skill_id else r.skill_id end)
+        from skill_relations r where r.skill_id = "skills"."id" or r.related_skill_id = "skills"."id"), '{}')`,
     })
     .from(skills)
     .where(isNull(skills.deletedAt))

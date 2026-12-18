@@ -60,6 +60,7 @@ const ServiceReportView = lazy(() => import('./pages/reports/ServiceReports').th
 const SerialSearch = lazy(() => import('./pages/serials/Serials').then((m) => ({ default: m.SerialSearch })));
 const SerialPage = lazy(() => import('./pages/serials/Serials').then((m) => ({ default: m.SerialPage })));
 const HistorySettings = lazy(() => import('./pages/settings/HistorySettings').then((m) => ({ default: m.HistorySettings })));
+const RecommendationSettings = lazy(() => import('./pages/settings/RecommendationSettings').then((m) => ({ default: m.RecommendationSettings })));
 const SiteList = lazy(() => import('./pages/SiteList').then((m) => ({ default: m.SiteList })));
 
 // ---- Logged-in user ------------------------------------------------------
@@ -215,6 +216,7 @@ export function App() {
           <Route path="/settings" element={page(<SettingsHub />)} />
           <Route path="/settings/company" element={page(<CompanySettings />)} />
           <Route path="/settings/history" element={page(<HistorySettings />)} />
+          <Route path="/settings/recommendation" element={page(<RecommendationSettings />)} />
           <Route path="/tickets/:ticketId/assign" element={page(<AssignEngineer />)} />
           <Route path="/zones" element={page(<ZoneList />)} />
           <Route path="/travel" element={page(<TravelAllowance />)} />

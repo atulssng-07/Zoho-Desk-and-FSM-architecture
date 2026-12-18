@@ -422,13 +422,33 @@ export const engineerSkills = pgTable(
     skillId: bigint('skill_id', { mode: 'number' })
       .notNull()
       .references(() => skills.id, { onDelete: 'restrict' }),
+    /** 1 Beginner · 2 Intermediate · 3 Advanced · 4 Expert */
     level: integer('level').notNull(),
+    yearsExperience: numeric('years_experience', { precision: 4, scale: 1, mode: 'number' }),
+    isCertified: boolean('is_certified').notNull().default(false),
+    isActive: boolean('is_active').notNull().default(true),
+    remarks: varchar('remarks', { length: 300 }).notNull().default(''),
   },
   (t) => [
     primaryKey({ columns: [t.engineerId, t.skillId] }),
     index('engineer_skills_skill_idx').on(t.skillId),
-    check('engineer_skills_level_check', sql`${t.level} between 1 and 3`),
+    check('engineer_skills_level_check', sql`${t.level} between 1 and 4`),
+    check('engineer_skills_years_check', sql`${t.yearsExperience} is null or ${t.yearsExperience} between 0 and 60`),
   ],
+);
+
+/** Skills an administrator marked as related / equivalent (both ways), e.g. Projector ~ Display Systems. */
+export const skillRelations = pgTable(
+  'skill_relations',
+  {
+    skillId: bigint('skill_id', { mode: 'number' })
+      .notNull()
+      .references(() => skills.id, { onDelete: 'cascade' }),
+    relatedSkillId: bigint('related_skill_id', { mode: 'number' })
+      .notNull()
+      .references(() => skills.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.skillId, t.relatedSkillId] }), check('skill_relations_not_self', sql`${t.skillId} <> ${t.relatedSkillId}`)],
 );
 
 export const PRIORITIES = ['P1', 'P2', 'P3', 'P4'] as const;
@@ -1764,3 +1784,29 @@ export const erpSerialSyncs = pgTable('erp_serial_syncs', {
   error: text('error').notNull().default(''),
   byUser: integer('by_user'),
 });
+
+
+/** Who was assigned to a visit, how they were ranked by the recommendation engine at that moment, and any override. */
+export const assignmentAudits = pgTable(
+  'assignment_audits',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    callId: bigint('call_id', { mode: 'number' })
+      .notNull()
+      .references(() => serviceCalls.id, { onDelete: 'cascade' }),
+    ticketId: bigint('ticket_id', { mode: 'number' }),
+    engineerId: bigint('engineer_id', { mode: 'number' })
+      .notNull()
+      .references(() => engineers.id, { onDelete: 'cascade' }),
+    isLead: boolean('is_lead').notNull().default(false),
+    rank: integer('rank'),
+    score: integer('score'),
+    match: varchar('match', { length: 20 }).notNull().default(''),
+    availability: varchar('availability', { length: 30 }).notNull().default(''),
+    reasons: jsonb('reasons').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    overrideReason: text('override_reason').notNull().default(''),
+    assignedBy: integer('assigned_by'),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('assignment_audits_call_idx').on(t.callId), index('assignment_audits_engineer_idx').on(t.engineerId)],
+);

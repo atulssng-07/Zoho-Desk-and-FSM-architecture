@@ -14,6 +14,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     links: [
       { to: '/ticket-categories', label: 'Work Order Categories', hint: 'Categories, sub-categories, default priority and skill', doc: 'Ticket Category' },
       { to: '/sla', label: 'SLA Policies', hint: 'Response and resolution times, business hours, holidays', doc: 'SLA Policy' },
+      { to: '/settings/recommendation', label: 'Engineer Recommendation', hint: 'Skill-based ranking weights and override rules', adminOnly: true },
       { to: '/settings/history', label: 'Repeat Complaint Rules', hint: 'When the work order history says “Repeated Complaint”', adminOnly: true },
       { to: '/rate-card', label: 'Rate Card', hint: 'Visit and service charge rates', doc: 'Rate Card' },
       { to: '/zones', label: 'Service Zones', hint: 'Zones, states and the places in each', doc: 'Zone' },

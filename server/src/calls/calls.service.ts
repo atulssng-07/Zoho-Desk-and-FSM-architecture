@@ -1,3 +1,4 @@
+import { recommend } from './recommend.service.js';
 /**
  * Phase 2: Service calls (site visits), scheduling and dispatch, charges, approval, billing.
  *
@@ -19,7 +20,7 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import {
+import { assignmentAudits,
   APPROVAL_METHODS,
   appSettings,
   callActivities,
@@ -700,6 +701,8 @@ const scheduleSchema = z.object({
   leadEngineerId: id,
   helperIds: z.array(z.union([z.number(), z.string()])).max(10).default([]),
   overbookReason: z.string().default(''),
+  /** Why an engineer the recommendation does not qualify (no skill match) is assigned anyway. */
+  skillOverrideReason: z.string().default(''),
   confirmWarnings: z.boolean().default(false),
   // Needed when a visit that already had a date moves (who asked, why)
   requestedBy: z.string().default(''),
@@ -709,7 +712,7 @@ const scheduleSchema = z.object({
 type Warning = { kind: 'conflict' | 'holiday' | 'leave'; message: string };
 
 /** How many calls each engineer has on a date (not cancelled), leaving out one call. */
-async function loads(db: Db | Tx, date: string, engineerIds: number[], exceptCallId?: number) {
+export async function loads(db: Db | Tx, date: string, engineerIds: number[], exceptCallId?: number) {
   if (!engineerIds.length) return new Map<number, { n: number; slots: { callNo: string; start: string | null; end: string | null }[] }>();
   const rows = await db
     .select({ engineerId: callEngineers.engineerId, callNo: serviceCalls.callNo, start: serviceCalls.slotStart, end: serviceCalls.slotEnd })
@@ -790,6 +793,22 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
     overbookNote = ` Overbooked (${text}). Reason: ${i.overbookReason.trim()}`;
   }
 
+  // Skills: an engineer the recommendation does not qualify (no matching skill) needs the Override right, and a reason
+  // (Settings → Engineer Recommendation). Categories with no skill linked can't be checked and don't block.
+  const subcategoryId = c.ticketId ? ((await db.select({ s: tickets.subcategoryId }).from(tickets).where(eq(tickets.id, c.ticketId)).limit(1))[0]?.s ?? null) : null;
+  const rec = await recommend(db, { siteId: c.siteId, categoryId: c.categoryId, subcategoryId, date, slotStart: start, slotEnd: end, exceptCallId: callId, today: ctx.today });
+  const recOf = (id: number) => rec.engineers.find((r) => r.id === id);
+  const alreadyOn = new Set((await engineersOf(db, [callId])).map((e) => e.engineerId));
+  const unqualified = rec.enabled ? team.filter((e) => !alreadyOn.has(e.id) && recOf(e.id) && !recOf(e.id)!.qualified && recOf(e.id)!.match !== 'Unknown') : [];
+  let skillNote = '';
+  if (unqualified.length) {
+    const text = unqualified.map((e) => `${e.engineerName}: ${recOf(e.id)!.cautions.find((x) => /skill/i.test(x)) ?? recOf(e.id)!.matchLabel}`).join(' ');
+    if (!rec.settings.allowOverride) throw new HttpError(409, `${text} Assigning engineers without the skill is switched off (Settings → Engineer Recommendation).`, { skillOverride: text });
+    if (!(await canOnCall(db, ctx, c, 'override'))) throw new HttpError(409, `${text} Choose a qualified engineer, or ask someone with the "Override skill recommendation" permission.`, { skillOverride: text });
+    if (rec.settings.requireReason && i.skillOverrideReason.trim().length < 5) throw invalid({ skillOverrideReason: `${text} Give a reason to assign anyway.` });
+    skillNote = ` Skill recommendation overridden (${unqualified.map((e) => e.engineerName).join(', ')})${i.skillOverrideReason.trim() ? `. Reason: ${i.skillOverrideReason.trim()}` : ''}.`;
+  }
+
   // Warnings the coordinator must confirm
   const warnings: Warning[] = [];
   if (start) {
@@ -829,7 +848,28 @@ export async function scheduleCall(db: Db, callId: number, raw: unknown, ctx: Ca
     const message = !wasPlanned
       ? `Scheduled for ${after}, ${names}.`
       : `${isReschedule ? `Rescheduled from ${before} to ${after} (asked by ${i.requestedBy}: ${reason}). ` : ''}${teamChanged ? `Engineers: ${names}.` : ''}`.trim();
-    await log(tx, c, 'Scheduling', `${message || 'Schedule saved (no change).'}${overbookNote}${warnings.length ? ` Confirmed: ${warnings.map((w) => w.message).join(' ')}` : ''}`, ctx.userId, true);
+    // Assignment audit: how each engineer ranked at this moment
+    const fresh = allIds.filter((x) => !alreadyOn.has(x) || !oldTeam.length || teamChanged);
+    if (fresh.length)
+      await tx.insert(assignmentAudits).values(
+        fresh.map((engineerId) => {
+          const r = recOf(engineerId);
+          return {
+            callId,
+            ticketId: c.ticketId,
+            engineerId,
+            isLead: engineerId === leadId,
+            rank: r?.rank ?? null,
+            score: rec.enabled ? (r?.score ?? null) : null,
+            match: r?.match ?? '',
+            availability: r?.availability ?? '',
+            reasons: [...(r?.reasons ?? []), ...(r?.cautions ?? [])],
+            overrideReason: unqualified.some((u) => u.id === engineerId) ? i.skillOverrideReason.trim() || '(no reason required)' : '',
+            assignedBy: ctx.userId,
+          };
+        }),
+      );
+    await log(tx, c, 'Scheduling', `${message || 'Schedule saved (no change).'}${overbookNote}${skillNote}${warnings.length ? ` Confirmed: ${warnings.map((w) => w.message).join(' ')}` : ''}`, ctx.userId, true);
     return row!;
   });
 
@@ -928,37 +968,19 @@ export async function leaveCall(db: Db, callId: number, raw: unknown, ctx: CallC
   return row;
 }
 
-/** Engineers ranked for a call on a date: skill, zone, load, leave. */
-export async function suggestEngineers(db: Db, callId: number, date: string, ctx: CallCtx) {
+/** Engineers ranked for a call on a date (Call Planner / visit page): the recommendation engine. */
+export async function suggestEngineers(db: Db, callId: number, date: string, ctx: CallCtx, slot: { slotStart?: string | null; slotEnd?: string | null } = {}) {
   const c = await getCall(db, callId);
   await guard(db, ctx, c, 'read');
   if (!validDate(date)) throw invalid({ date: 'Choose a date.' });
-  return suggestFor(db, { siteId: c.siteId, categoryId: c.categoryId, date, exceptCallId: callId });
+  const subcategoryId = c.ticketId ? ((await db.select({ s: tickets.subcategoryId }).from(tickets).where(eq(tickets.id, c.ticketId)).limit(1))[0]?.s ?? null) : null;
+  return suggestFor(db, { siteId: c.siteId, categoryId: c.categoryId, subcategoryId, date, exceptCallId: callId, today: ctx.today, ...slot });
 }
 
-/** Engineers ranked for a site + category on a date: free, skilled, same zone, light day first. */
-export async function suggestFor(db: Db, p: { siteId: number; categoryId: number; date: string; exceptCallId?: number }) {
-  const callId = p.exceptCallId;
-  const date = p.date;
-  const [site] = await db.select({ zoneId: sites.zoneId }).from(sites).where(eq(sites.id, p.siteId)).limit(1);
-  const [cat] = await db.select({ skillId: ticketCategories.skillId }).from(ticketCategories).where(eq(ticketCategories.id, p.categoryId)).limit(1);
-  const list = await db
-    .select({ id: engineers.id, name: engineers.engineerName, status: engineers.status, zoneId: engineers.baseZoneId, zone: zones.name, maxJobsPerDay: engineers.maxJobsPerDay, canLead: engineers.canLead, designation: engineers.designation, lystlocId: engineers.lystlocEmployeeId, erpnextEmployeeId: engineers.erpnextEmployeeId })
-    .from(engineers)
-    .innerJoin(zones, eq(zones.id, engineers.baseZoneId))
-    .where(and(isNull(engineers.deletedAt), ne(engineers.status, 'Left')));
-  const skillRows = cat?.skillId ? await db.select().from(engineerSkills).where(eq(engineerSkills.skillId, cat.skillId)) : [];
-  const load = await loads(db, date, list.map((e) => e.id), callId);
-  return list
-    .map((e) => {
-      const skillLevel = skillRows.find((s) => s.engineerId === e.id)?.level ?? 0;
-      const jobs = load.get(e.id)?.n ?? 0;
-      const sameZone = e.zoneId === site?.zoneId;
-      const available = e.status === 'Active';
-      const score = (available ? 100 : 0) + skillLevel * 10 + (sameZone ? 8 : 0) - jobs * 3 - (jobs >= e.maxJobsPerDay ? 20 : 0);
-      return { ...e, skillLevel, sameZone, jobs, full: jobs >= e.maxJobsPerDay, available, slots: load.get(e.id)?.slots ?? [], score };
-    })
-    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+/** Ranked engineers (see recommend.service.ts). */
+export async function suggestFor(db: Db, p: { siteId: number; categoryId: number; subcategoryId?: number | null; date: string; exceptCallId?: number; today?: string; slotStart?: string | null; slotEnd?: string | null }) {
+  const r = await recommend(db, { ...p, today: p.today ?? p.date });
+  return r.engineers;
 }
 
 // ---- Status --------------------------------------------------------------------------------

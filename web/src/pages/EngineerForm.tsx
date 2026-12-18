@@ -26,7 +26,8 @@ type Form = {
   baseLongitude: string;
 };
 
-type SkillRow = { skillId: string; level: string };
+type SkillRow = { skillId: string; level: string; years: string; certified: boolean; active: boolean; remarks: string };
+const blankRow = (): SkillRow => ({ skillId: '', level: '2', years: '', certified: false, active: true, remarks: '' });
 
 const EMPTY: Form = {
   engineerName: '', erpnextEmployeeId: '', lystlocEmployeeId: '', mobile: '', whatsapp: '', designation: '',
@@ -35,9 +36,10 @@ const EMPTY: Form = {
 };
 
 const LEVELS = [
-  { value: '1', label: '1 – Basic (can assist)' },
-  { value: '2', label: '2 – Independent' },
-  { value: '3', label: '3 – Expert (can train others)' },
+  { value: '1', label: 'Beginner' },
+  { value: '2', label: 'Intermediate' },
+  { value: '3', label: 'Advanced' },
+  { value: '4', label: 'Expert' },
 ];
 
 function EngineerFormInner() {
@@ -53,7 +55,7 @@ function EngineerFormInner() {
   const [users, setUsers] = useState<UserOption[]>([]);
   const [current, setCurrent] = useState<Engineer | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
-  const [rows, setRows] = useState<SkillRow[]>([{ skillId: '', level: '2' }]);
+  const [rows, setRows] = useState<SkillRow[]>([blankRow()]);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,7 @@ function EngineerFormInner() {
             baseLabel: eng.baseLabel ?? '', baseLatitude: eng.baseLatitude == null ? '' : String(eng.baseLatitude), baseLongitude: eng.baseLongitude == null ? '' : String(eng.baseLongitude),
           });
           setShowBase(eng.baseLatitude != null);
-          setRows(eng.skills.map((s) => ({ skillId: String(s.skillId), level: String(s.level) })));
+          setRows(eng.skills.map((s) => ({ skillId: String(s.skillId), level: String(s.level), years: s.yearsExperience == null ? '' : String(Number(s.yearsExperience)), certified: s.isCertified, active: s.skillActive !== false, remarks: s.remarks ?? '' })));
         }
         setLoaded(true);
       })
@@ -100,7 +102,7 @@ function EngineerFormInner() {
       ...form,
       baseZoneId: form.baseZoneId ? Number(form.baseZoneId) : null,
       userId: form.userId ? Number(form.userId) : null,
-      skills: rows.filter((r) => r.skillId).map((r) => ({ skillId: Number(r.skillId), level: Number(r.level) })),
+      skills: rows.filter((r) => r.skillId).map((r) => ({ skillId: Number(r.skillId), level: Number(r.level), yearsExperience: r.years.trim() === '' ? null : Number(r.years), isCertified: r.certified, skillActive: r.active, remarks: r.remarks.trim() })),
     };
     try {
       if (editing) await api('PUT', `/engineers/${engineerId}`, body);
@@ -318,11 +320,16 @@ function EngineerFormInner() {
             .
           </p>
           {err('skills')}
+          <div className="table-wrap">
           <table className="child-table">
             <thead>
               <tr>
                 <th>Skill</th>
                 <th>Level</th>
+                <th>Years</th>
+                <th>Certified</th>
+                <th>Active</th>
+                <th>Remarks</th>
                 <th aria-label="Remove" />
               </tr>
             </thead>
@@ -358,6 +365,20 @@ function EngineerFormInner() {
                     {err(`skills.${n}.level`)}
                   </td>
                   <td>
+                    <input type="number" min={0} max={60} step={0.5} style={{ width: 70 }} value={r.years} onChange={(e) => setRow(n, { years: e.target.value })} aria-label={`Years of experience ${n + 1}`} />
+                    {err(`skills.${n}.yearsExperience`)}
+                  </td>
+                  <td>
+                    <input type="checkbox" checked={r.certified} onChange={(e) => setRow(n, { certified: e.target.checked })} aria-label={`Certified ${n + 1}`} />
+                  </td>
+                  <td>
+                    <input type="checkbox" checked={r.active} onChange={(e) => setRow(n, { active: e.target.checked })} aria-label={`Skill active ${n + 1}`} />
+                  </td>
+                  <td>
+                    <input type="text" maxLength={300} value={r.remarks} onChange={(e) => setRow(n, { remarks: e.target.value })} aria-label={`Remarks ${n + 1}`} placeholder="e.g. Hikvision certified" />
+                    {err(`skills.${n}.remarks`)}
+                  </td>
+                  <td>
                     <button type="button" className="link-btn text-error" onClick={() => setRows((rs) => rs.filter((_, i) => i !== n))} aria-label={`Remove skill ${n + 1}`}>
                       ✕
                     </button>
@@ -366,7 +387,8 @@ function EngineerFormInner() {
               ))}
             </tbody>
           </table>
-          <button type="button" className="link-btn add-inline" onClick={() => setRows((rs) => [...rs, { skillId: '', level: '2' }])}>
+          </div>
+          <button type="button" className="link-btn add-inline" onClick={() => setRows((rs) => [...rs, blankRow()])}>
             + Add skill
           </button>
         </fieldset>

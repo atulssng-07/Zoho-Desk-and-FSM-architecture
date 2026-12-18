@@ -29,6 +29,7 @@ export const ACTION_LABELS = {
   sync: 'Sync from ERPNext',
   assign: 'Schedule / assign',
   overbook: 'Overbook engineer',
+  override: 'Override skill recommendation',
   charges: 'Edit charges',
   approve: 'Record customer approval',
   billing: 'Invoice & payment',
@@ -53,7 +54,7 @@ export const DOCTYPES = {
   Ticket: { actions: ['read', 'create', 'write', 'status', 'cancel', 'close', 'reopen', 'print', 'export', 'report'], owner: true, note: 'Own = logged by or assigned to the user. Write = edit fields, notes, feedback. Change status = the normal moves.' },
   Attachment: { actions: ['create', 'delete'], owner: true, note: 'Own = files the user added. Also needs the right to work on the record the file belongs to.' },
   'Service Call': {
-    actions: ['read', 'create', 'write', 'assign', 'overbook', 'charges', 'approve', 'billing', 'complete', 'cancel', 'report'],
+    actions: ['read', 'create', 'write', 'assign', 'overbook', 'override', 'charges', 'approve', 'billing', 'complete', 'cancel', 'report'],
     owner: true,
     note: 'Own = calls the user created or coordinates, or where the user is an assigned engineer. Overbook = assign beyond Max Jobs per Day.',
   },

@@ -4,16 +4,16 @@ import { Link } from 'react-router';
 import { api, ApiError, getMeta, type Skill } from '../api';
 import { Can, useCan } from '../App';
 
-type Draft = { name: string; category: string; isActive: boolean };
+type Draft = { name: string; category: string; isActive: boolean; relatedIds: number[] };
 
 export function SkillList() {
   const canEdit = useCan('Skill', 'write');
   const [skills, setSkills] = useState<Skill[] | null>(null);
   const [categories, setCategories] = useState<string[]>([]);
-  const [add, setAdd] = useState<Draft>({ name: '', category: '', isActive: true });
+  const [add, setAdd] = useState<Omit<Draft, 'relatedIds'>>({ name: '', category: '', isActive: true });
   const [addFields, setAddFields] = useState<Record<string, string>>({});
   const [editId, setEditId] = useState<number | null>(null);
-  const [edit, setEdit] = useState<Draft>({ name: '', category: '', isActive: true });
+  const [edit, setEdit] = useState<Draft>({ name: '', category: '', isActive: true, relatedIds: [] });
   const [editFields, setEditFields] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -47,7 +47,9 @@ export function SkillList() {
     setEditFields({});
     setMessage('');
     try {
-      await api('PUT', `/skills/${editId}`, edit);
+      const { relatedIds, ...rest } = edit;
+      await api('PUT', `/skills/${editId}`, rest);
+      await api('PUT', `/skills/${editId}/related`, { relatedIds });
       setEditId(null);
       setMessage('Skill updated.');
       await load();
@@ -108,6 +110,7 @@ export function SkillList() {
             <tr>
               <th>Skill</th>
               <th>Category</th>
+              <th>Related skills</th>
               <th>Engineers</th>
               <th>Status</th>
               <th aria-label="Actions" />
@@ -116,14 +119,14 @@ export function SkillList() {
           <tbody>
             {!skills && (
               <tr>
-                <td colSpan={5} className="empty">
+                <td colSpan={6} className="empty">
                   Loading…
                 </td>
               </tr>
             )}
             {skills?.length === 0 && (
               <tr>
-                <td colSpan={5} className="empty">
+                <td colSpan={6} className="empty">
                   No skills yet. Add the first one above.
                 </td>
               </tr>
@@ -138,6 +141,22 @@ export function SkillList() {
                   <td>
                     {categorySelect(edit.category, (v) => setEdit({ ...edit, category: v }), 'Skill category', !!editFields.category)}
                     {editFields.category && <p className="error">{editFields.category}</p>}
+                  </td>
+                  <td>
+                    <details className="related-pick">
+                      <summary>{edit.relatedIds.length ? `${edit.relatedIds.length} chosen` : 'Choose…'}</summary>
+                      <div className="related-opts">
+                        {skills
+                          .filter((o) => o.id !== s.id)
+                          .map((o) => (
+                            <label key={o.id} className="check-item small">
+                              <input type="checkbox" checked={edit.relatedIds.includes(o.id)} onChange={(e) => setEdit({ ...edit, relatedIds: e.target.checked ? [...edit.relatedIds, o.id] : edit.relatedIds.filter((x) => x !== o.id) })} /> {o.name} <span className="muted">({o.category})</span>
+                            </label>
+                          ))}
+                      </div>
+                    </details>
+                    <p className="hint">Engineers with a related skill can be suggested when no one has this one.</p>
+                    {editFields.relatedIds && <p className="error">{editFields.relatedIds}</p>}
                   </td>
                   <td>{s.engineersCount}</td>
                   <td>
@@ -160,6 +179,7 @@ export function SkillList() {
                 <tr key={s.id}>
                   <td>{s.name}</td>
                   <td>{s.category}</td>
+                  <td className="small">{s.relatedIds?.length ? s.relatedIds.map((r) => skills.find((o) => o.id === r)?.name).filter(Boolean).join(', ') : <span className="muted">—</span>}</td>
                   <td>
                     {s.engineersCount ? <Link to={`/engineers?skillId=${s.id}`}>{s.engineersCount}</Link> : <span className="muted">0</span>}
                   </td>
@@ -173,7 +193,7 @@ export function SkillList() {
                       hidden={!canEdit}
                       onClick={() => {
                         setEditId(s.id);
-                        setEdit({ name: s.name, category: s.category, isActive: s.isActive });
+                        setEdit({ name: s.name, category: s.category, isActive: s.isActive, relatedIds: s.relatedIds ?? [] });
                         setEditFields({});
                       }}
                     >

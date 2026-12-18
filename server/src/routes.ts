@@ -1,3 +1,4 @@
+import { recommendationFor, recSettings, relatedSkills, saveRecSettings, setRelatedSkills } from './calls/recommend.service.js';
 import { addFloor, deleteFloor, listFloors, repeatRules, saveRepeatRules, updateFloor, workOrderHistory } from './tickets/history.service.js';
 import { checkSerialForCustomer, listSerials, serialDetail, syncCustomerSerials } from './serials/serials.service.js';
 import { fieldReadFilter, fieldWriteGuard } from './auth/fields.js';
@@ -301,6 +302,8 @@ export function apiRoutes(
     [/^\/(business-hours|holidays)/, 'Holiday', { GET: 'read', ...W, PUT: 'write' }],
     [/^\/tickets\/(find-customer|coverage)$/, 'Ticket', { GET: 'create', POST: 'create' }],
     [/^\/tickets\/history$/, 'Ticket', { GET: 'read' }],
+    [/^\/recommendations\/engineers$/, 'Service Call', { GET: 'assign' }],
+    [/^\/settings\/recommendation$/, 'Service Call', { GET: 'assign' }], // PUT: Admin, checked below
     [/^\/tickets$/, 'Ticket', { GET: 'read', POST: 'create' }],
     [/^\/tickets\/\d+/, 'Ticket', { GET: 'read' }], // record rules in the service
     [/^\/calls$/, 'Service Call', { GET: 'read', POST: 'create' }],
@@ -899,6 +902,7 @@ export function apiRoutes(
     pageSize: z.coerce.number().int().min(10).max(200).default(25),
   });
   const ctx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, today: today(), serial: serialDeps() });
+  const slotQ = (req: Request) => ({ slotStart: typeof req.query.slotStart === 'string' && /^\d{2}:\d{2}$/.test(req.query.slotStart) ? req.query.slotStart : null, slotEnd: typeof req.query.slotEnd === 'string' && /^\d{2}:\d{2}$/.test(req.query.slotEnd) ? req.query.slotEnd : null });
   const viewer = (req: Request) => ({ userId: req.user!.id, access: req.access! });
   const tid = (req: Request) => id(req, 'ticketId', 'Ticket');
 
@@ -1429,13 +1433,31 @@ export function apiRoutes(
   // Assign Engineer (after a ticket is logged): one or more engineers, any of them can complete
   api.get('/tickets/:ticketId/assign', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(await assignView(db, tid(req), String(req.query.date ?? ''), ctx(req)));
+    res.json(await assignView(db, tid(req), String(req.query.date ?? ''), ctx(req), slotQ(req)));
   });
   api.post('/tickets/:ticketId/assign', async (req, res) => {
     res.json(await assignEngineers(db, tid(req), req.body, ctx(req)));
   });
   api.get('/calls/:callId/suggest', async (req, res) => {
-    res.json(await suggestEngineers(db, callIdOf(req), String(req.query.date ?? ''), ctx(req)));
+    res.json(await suggestEngineers(db, callIdOf(req), String(req.query.date ?? ''), ctx(req), slotQ(req)));
+  });
+  // Smart Engineer Recommendation: the full answer (required skills, settings, ranked engineers with reasons)
+  api.get('/recommendations/engineers', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await recommendationFor(db, req.query, ctx(req)));
+  });
+  api.get('/settings/recommendation', async (_req, res) => {
+    res.json(await recSettings(db));
+  });
+  api.put('/settings/recommendation', async (req, res) => {
+    if (!req.access!.isAdmin) throw new HttpError(403, 'Only an Admin can change the recommendation settings.');
+    res.json(await saveRecSettings(db, req.body));
+  });
+  api.get('/skills/:skillId/related', async (req, res) => {
+    res.json(await relatedSkills(db, id(req, 'skillId', 'Skill')));
+  });
+  api.put('/skills/:skillId/related', async (req, res) => {
+    res.json(await setRelatedSkills(db, id(req, 'skillId', 'Skill'), req.body));
   });
   api.post('/calls', async (req, res) => {
     res.status(201).json(await createCall(db, req.body, ctx(req)));

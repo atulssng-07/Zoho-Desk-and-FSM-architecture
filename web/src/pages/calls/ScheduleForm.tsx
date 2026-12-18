@@ -15,13 +15,14 @@ type Props = {
 type Warning = { kind: string; message: string };
 
 /** Sends a schedule; returns null when saved, or what needs the user's answer. */
-export async function sendSchedule(callId: number, body: object): Promise<{ warnings?: Warning[]; overbook?: string; error?: string; fields?: Record<string, string> } | null> {
+export async function sendSchedule(callId: number, body: object): Promise<{ warnings?: Warning[]; overbook?: string; skillOverride?: string; error?: string; fields?: Record<string, string> } | null> {
   try {
     await api('PUT', `/calls/${callId}/schedule`, body);
     return null;
   } catch (err) {
     if (err instanceof ApiError) {
       if (Array.isArray(err.data.warnings)) return { warnings: err.data.warnings as Warning[] };
+      if (err.status === 409 && err.data.skillOverride) return { skillOverride: err.message };
       if (err.fields.overbookReason) return { overbook: err.fields.overbookReason };
       return { error: Object.keys(err.fields).length ? undefined : err.message, fields: err.fields };
     }
@@ -40,6 +41,8 @@ export function ScheduleForm({ callId, initial, canOverbook, status, onDone, onC
   const [warnings, setWarnings] = useState<Warning[] | null>(null);
   const [overbook, setOverbook] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const [skillReason, setSkillReason] = useState('');
+  const [skillBlock, setSkillBlock] = useState<string | null>(null);
   const [requestedBy, setRequestedBy] = useState('');
   const [why, setWhy] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -48,8 +51,14 @@ export function ScheduleForm({ callId, initial, canOverbook, status, onDone, onC
 
   useEffect(() => {
     if (!date) return;
-    api<Suggestion[]>('GET', `/calls/${callId}/suggest?date=${date}`).then(setList).catch(() => setList([]));
-  }, [callId, date]);
+    const slot = wholeDay ? '' : `&slotStart=${start}&slotEnd=${end}`;
+    const t = setTimeout(() => {
+      api<Suggestion[]>('GET', `/calls/${callId}/suggest?date=${date}${slot}`).then(setList).catch(() => setList([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [callId, date, wholeDay, start, end]);
+  const picked = [lead, ...helpers].filter((x): x is number => x != null);
+  const unqualified = list.filter((e) => picked.includes(e.id) && !e.qualified && e.match !== 'Unknown');
 
   const submit = async (e?: FormEvent, confirmWarnings = false) => {
     e?.preventDefault();
@@ -63,13 +72,16 @@ export function ScheduleForm({ callId, initial, canOverbook, status, onDone, onC
       leadEngineerId: lead,
       helperIds: helpers,
       overbookReason: reason,
+      skillOverrideReason: skillReason,
       confirmWarnings,
       requestedBy,
       reason: why,
     });
     setBusy(false);
     if (!res) return onDone();
+    setSkillBlock(null);
     if (res.warnings) setWarnings(res.warnings);
+    else if (res.skillOverride) setSkillBlock(res.skillOverride);
     else if (res.overbook) setOverbook(res.overbook);
     else {
       setFields(res.fields ?? {});
@@ -149,14 +161,15 @@ export function ScheduleForm({ callId, initial, canOverbook, status, onDone, onC
             <th>Lead</th>
             <th>Helper</th>
             <th>Engineer</th>
-            <th>Skill</th>
+            <th>Skill match</th>
+            <th>Score</th>
             <th>Zone</th>
             <th>Jobs that day</th>
           </tr>
         </thead>
         <tbody>
           {list.map((e) => (
-            <tr key={e.id} className={!e.available ? 'muted-row' : e.full ? 'warn-row' : ''}>
+            <tr key={e.id} className={!e.available ? 'muted-row' : e.full ? 'warn-row' : ''} title={[...e.reasons, ...e.cautions].join('\n')}>
               <td>
                 <input type="radio" name="lead" aria-label={`Lead: ${e.name}`} checked={lead === e.id} disabled={!e.available} onChange={() => { setLead(e.id); setHelpers((h) => h.filter((x) => x !== e.id)); }} />
               </td>
@@ -166,9 +179,18 @@ export function ScheduleForm({ callId, initial, canOverbook, status, onDone, onC
               <td>
                 <b>{e.name}</b> {!e.available && <span className="badge badge-grey">{e.status}</span>}
                 {e.canLead && <span className="badge badge-blue" style={{ marginLeft: 4 }}>Lead</span>}
+                {e.recommended && <span className="rec-badge" style={{ marginLeft: 4 }}>★ Recommended</span>}
                 {e.designation && <div className="muted small">{e.designation}</div>}
               </td>
-              <td>{e.skillLevel ? `Level ${e.skillLevel}` : <span className="muted">—</span>}</td>
+              <td>
+                {e.matchedSkill ? `${e.matchedSkill.name} – ${e.matchedSkill.levelLabel}` : <span className={e.match === 'None' ? 'text-error' : 'muted'}>{e.matchLabel}</span>}
+                {e.matchedSkill && e.match !== 'Exact' && <div className="muted small">{e.matchLabel}</div>}
+              </td>
+              <td>
+                <b>{e.score}</b>
+                <span className="muted small">/100</span>
+                {e.availability !== 'Available' && <div className="muted small">{e.availability}</div>}
+              </td>
               <td>{e.sameZone ? <b>{e.zone} ✓</b> : e.zone}</td>
               <td>
                 {e.jobs} / {e.maxJobsPerDay} {e.full && <span className="badge badge-amber">Full</span>}
@@ -182,7 +204,19 @@ export function ScheduleForm({ callId, initial, canOverbook, status, onDone, onC
           ))}
         </tbody>
       </table>
-      <p className="hint">Sorted by: available, skill for this category, same zone, fewest jobs that day.</p>
+      <p className="hint">Sorted by recommendation: available first, then exact skill, related skill, category skill, then score. Hover a row to see why.</p>
+      {unqualified.length > 0 && (
+        <div className="alert alert-warn" role="alert">
+          {unqualified.map((e) => (
+            <div key={e.id}>
+              <b>{e.name}</b>: {e.cautions.find((x) => /skill/i.test(x)) ?? e.matchLabel}
+            </div>
+          ))}
+          <input type="text" style={{ marginTop: 8, width: '100%' }} maxLength={300} placeholder="Reason to assign without the skill" aria-label="Reason to assign without the skill" value={skillReason} onChange={(ev) => setSkillReason(ev.target.value)} className={fields.skillOverrideReason ? 'invalid' : undefined} />
+          {err('skillOverrideReason')}
+        </div>
+      )}
+      {skillBlock && <div className="alert alert-error">{skillBlock}</div>}
       {err('leadEngineerId')}
       {error && <p className="error" role="alert">{error}</p>}
 

@@ -3,9 +3,10 @@
  * "+ Assign" one or more engineers (the ★ one leads), pick the day and time, send.
  * Every assigned engineer gets the job on their phone; any one of them can complete it.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useRef, useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { addDays, api, ApiError, CALL_STATUS_BADGE, getMeta, PRIORITY_BADGE, shortDay, todayIST, weekday, type Meta, type Suggestion } from '../../api';
+import { addDays, api, ApiError, CALL_STATUS_BADGE, getMeta, PRIORITY_BADGE, shortDay, todayIST, weekday, type Meta, type RecommendationInfo, type Suggestion } from '../../api';
+import { RecCard, RecHeader } from '../../components/EngineerRec';
 import { useGoWithFlash } from '../../App';
 
 type View = {
@@ -33,6 +34,7 @@ type View = {
   call: { id: number; callNo: string; status: string; callType: string; scheduledDate: string | null; slotStart: string | null; slotEnd: string | null; engineers: { id: number; name: string; isLead: boolean }[] } | null;
   date: string;
   engineers: Suggestion[];
+  recommendation?: RecommendationInfo;
 };
 type Warning = { kind: string; message: string };
 const SLOTS = [
@@ -68,13 +70,22 @@ export function AssignEngineer() {
   const [warnings, setWarnings] = useState<Warning[] | null>(null);
   const [overbook, setOverbook] = useState<string | null>(null);
   const [overbookReason, setOverbookReason] = useState('');
+  const [skillOverride, setSkillOverride] = useState<string | null>(null);
+  const [skillOverrideReason, setSkillOverrideReason] = useState('');
+  const [tab, setTab] = useState<'rec' | 'all'>('rec');
   const [resched, setResched] = useState({ requestedBy: '', reason: '' });
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
-    async (d?: string) => {
+    async (d?: string, slot?: { start: string; end: string }) => {
       try {
-        const v = await api<View>('GET', `/tickets/${ticketId}/assign${d ? `?date=${d}` : ''}`);
+        const q = new URLSearchParams();
+        if (d) q.set('date', d);
+        if (slot?.start && slot.end) {
+          q.set('slotStart', slot.start);
+          q.set('slotEnd', slot.end);
+        }
+        const v = await api<View>('GET', `/tickets/${ticketId}/assign${q.size ? `?${q}` : ''}`);
         setView(v);
         if (!d) {
           // First load: keep what the visit already has
@@ -96,6 +107,18 @@ export function AssignEngineer() {
     void load();
     getMeta().then(setMeta).catch(() => undefined);
   }, [load]);
+  // A new time slot: recommendations re-checked for clashes (debounced)
+  const slotKey = `${start}|${end}`;
+  const firstSlot = useRef(true);
+  useEffect(() => {
+    if (firstSlot.current) {
+      firstSlot.current = false;
+      return;
+    }
+    if (!date) return;
+    const t = setTimeout(() => void load(date, { start, end }), 300);
+    return () => clearTimeout(t);
+  }, [slotKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loadError) return <div className="alert alert-error">{loadError}</div>;
   if (!view) return <p className="muted">Loading…</p>;
@@ -108,7 +131,7 @@ export function AssignEngineer() {
     setDate(d);
     setWarnings(null);
     setOverbook(null);
-    if (d) void load(d);
+    if (d) void load(d, { start, end });
   };
   const add = (id: number) => {
     setTeam((x) => (x.includes(id) ? x : [...x, id]));
@@ -116,8 +139,13 @@ export function AssignEngineer() {
     setOverbook(null);
   };
   const remove = (id: number) => setTeam((x) => x.filter((y) => y !== id));
-  const list = view.engineers.filter((e) => !team.includes(e.id) && e.status !== 'Left' && (!search || `${e.name} ${e.zone} ${e.designation}`.toLowerCase().includes(search.toLowerCase())));
-  const shown = showAll || search ? list : list.slice(0, 6);
+  const recOn = view.recommendation?.enabled !== false;
+  const matching = (e: Suggestion) => !search || `${e.name} ${e.zone} ${e.designation} ${e.matchedSkill?.name ?? ''}`.toLowerCase().includes(search.toLowerCase());
+  const list = view.engineers.filter((e) => !team.includes(e.id) && e.status !== 'Left' && matching(e));
+  const recList = list.filter((e) => e.recommended);
+  const pool = recOn && tab === 'rec' && !search ? recList : list;
+  const shown = showAll || search ? pool : pool.slice(0, 6);
+  const unqualified = team.map((id) => byId.get(id)).filter((e): e is Suggestion => !!e && recOn && !e.qualified && e.match !== 'Unknown');
   const finish = (text: string) => go(isNew ? `/tickets/${t.id}?wa=created` : `/tickets/${t.id}`, { type: 'success', text });
 
   const send = async (confirm = false) => {
@@ -134,6 +162,7 @@ export function AssignEngineer() {
         callType,
         note,
         overbookReason,
+        skillOverrideReason,
         confirmWarnings: confirm,
         ...(needsReschedule ? resched : {}),
       });
@@ -141,8 +170,10 @@ export function AssignEngineer() {
       finish(`${t.ticketNo} sent to ${names.join(' and ')} (visit ${r.call.callNo}, ${shortDay(date)}${start ? ` ${start}–${end}` : ''}).`);
     } catch (err) {
       if (err instanceof ApiError) {
-        const data = err.data as { warnings?: Warning[]; overbook?: string } | undefined;
+        const data = err.data as { warnings?: Warning[]; overbook?: string; skillOverride?: string } | undefined;
+        setSkillOverride(null);
         if (err.status === 409 && data?.warnings) setWarnings(data.warnings);
+        else if (err.status === 409 && data?.skillOverride) setSkillOverride(err.message);
         else if (err.status === 409 && data?.overbook) setOverbook(String(data.overbook));
         else if (Object.keys(err.fields).length) {
           setFields(err.fields);
@@ -321,43 +352,63 @@ export function AssignEngineer() {
                 <input id="as-note" type="text" maxLength={500} placeholder="e.g. Carry a spare HDMI cable; call Mr Rawat on arrival" value={note} onChange={(e) => setNote(e.target.value)} />
               </div>
 
+              <RecHeader info={view.recommendation} />
               <div className="section-head assign-pick-head">
-                <h3 className="small">+ Assign — engineers for {date ? shortDay(date) : 'the day'}</h3>
-                <input type="search" placeholder="Search name or zone" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search engineers" />
-              </div>
-              <ul className="pick-list">
-                {shown.map((e) => (
-                  <li key={e.id} className={e.available ? '' : 'off'}>
-                    <div>
-                      <b>{e.name}</b> {e.designation && <span className="muted small">{e.designation}</span>}
-                      <div className="small muted">
-                        {e.zone}
-                        {e.sameZone && <span className="tag-good"> · same zone</span>}
-                        {' · '}skill {'●'.repeat(e.skillLevel)}
-                        {'○'.repeat(Math.max(0, 3 - e.skillLevel))}
-                        {' · '}
-                        <span className={e.full ? 'tone-bad' : ''}>
-                          {e.jobs}/{e.maxJobsPerDay} jobs
-                        </span>
-                        {e.slots.length > 0 && ` (${e.slots.map((s) => (s.start ? `${s.start}–${s.end}` : 'all day')).join(', ')})`}
-                        {!e.available && ` · ${e.status}`}
-                        {!e.canLead && ' · helper only'}
-                        {' · '}
-                        {e.lystlocId ? <span className="tone-good" title="Lystloc ID on the engineer">Lystloc ✓ {e.lystlocId}</span> : <span className="tone-warn" title="Set the Lystloc ID (Live Map → Attendance → Staff link) so check-ins verify this visit">no Lystloc ID</span>}
-                      </div>
-                    </div>
-                    <button type="button" className="btn btn-small btn-secondary" disabled={!e.available} onClick={() => add(e.id)}>
-                      + Assign
+                <div className="seg" role="tablist">
+                  {recOn && (
+                    <button type="button" role="tab" aria-selected={tab === 'rec'} className={tab === 'rec' ? 'on' : ''} onClick={() => (setTab('rec'), setShowAll(false))}>
+                      Recommended ({recList.length})
                     </button>
-                  </li>
+                  )}
+                  <button type="button" role="tab" aria-selected={tab === 'all' || !recOn} className={tab === 'all' || !recOn ? 'on' : ''} onClick={() => (setTab('all'), setShowAll(false))}>
+                    All engineers ({list.length})
+                  </button>
+                </div>
+                <span className="small muted">for {date ? shortDay(date) : 'the day'}{start && end ? `, ${start}–${end}` : ''}</span>
+                <input type="search" placeholder="Search name, zone or skill" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search engineers" />
+              </div>
+              {recOn && tab === 'rec' && !search && recList.length === 0 && (
+                <p className="small muted">
+                  {view.recommendation?.required.missing ? 'Skill information missing for this category, so no one can be recommended. ' : list.some((e) => e.qualified) ? 'No engineers available: the qualified ones are busy, full or away that day. ' : 'No qualified engineers found for this skill. '}
+                  <button type="button" className="link-btn small" onClick={() => setTab('all')}>
+                    See all engineers
+                  </button>
+                </p>
+              )}
+              <ul className="rec-list">
+                {shown.map((e) => (
+                  <RecCard key={e.id} e={e} enabled={recOn} disabled={!e.available} onPick={() => add(e.id)} />
                 ))}
-                {shown.length === 0 && <li className="muted small">No more engineers{search ? ' for this search' : ''}.</li>}
               </ul>
-              {!showAll && !search && list.length > 6 && (
+              {!showAll && !search && pool.length > 6 && (
                 <button type="button" className="link-btn small" onClick={() => setShowAll(true)}>
-                  Show all {list.length}
+                  Show all {pool.length}
                 </button>
               )}
+              {unqualified.length > 0 && (
+                <div className="alert alert-warning">
+                  {unqualified.map((e) => (
+                    <div key={e.id}>
+                      <b>{e.name}</b>: {e.cautions.find((x) => /skill/i.test(x)) ?? e.matchLabel}
+                    </div>
+                  ))}
+                  {view.recommendation?.settings.allowOverride ? (
+                    <>
+                      <div className="small">Do you want to continue with this assignment?</div>
+                      {view.recommendation.settings.requireReason && (
+                        <div className="field" style={{ marginTop: 8 }}>
+                          <label htmlFor="as-skill">Reason to assign without the skill</label>
+                          <input id="as-skill" type="text" maxLength={300} value={skillOverrideReason} onChange={(ev) => setSkillOverrideReason(ev.target.value)} className={fields.skillOverrideReason ? 'invalid' : undefined} />
+                          {fields.skillOverrideReason && <p className="error">{fields.skillOverrideReason}</p>}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="small">Assigning engineers without the skill is switched off. Choose a qualified engineer.</div>
+                  )}
+                </div>
+              )}
+              {skillOverride && <div className="alert alert-error">{skillOverride}</div>}
 
               {warnings && (
                 <div className="alert alert-warning">

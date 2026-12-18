@@ -9,7 +9,8 @@
  *  - base zone: an active zone (an engineer may keep a zone switched off later)
  *  - max jobs per day 1-20, default 4
  *  - app user: an active login, linked to only one engineer
- *  - skills: no skill twice, level 1-3, only active skills can be added;
+ *  - skills: no skill twice, level 1-4 (Beginner, Intermediate, Advanced, Expert), years of experience (optional),
+ *    certified, active, remarks; only active skills can be added;
  *    an Active engineer needs at least one skill (dispatch matches on it)
  *  - remove = soft delete; usually mark "Left" instead so history stays
  */
@@ -75,7 +76,7 @@ export async function listEngineers(db: Db, query: EngineerListQuery) {
       canLead: engineers.canLead,
       maxJobsPerDay: engineers.maxJobsPerDay,
       status: engineers.status,
-      skills: sql<string[]>`coalesce((select array_agg(s.name || ' (L' || es.level || ')' order by es.level desc, s.name)
+      skills: sql<string[]>`coalesce((select array_agg(s.name || ' (' || (array['Beginner','Intermediate','Advanced','Expert'])[es.level] || ')' order by es.level desc, s.name)
         from engineer_skills es join skills s on s.id = es.skill_id where es.engineer_id = "engineers"."id"), '{}')`,
     })
     .from(engineers)
@@ -96,7 +97,7 @@ export async function getEngineer(db: Db, id: number): Promise<Engineer> {
 
 async function skillsOf(db: Db, engineerId: number) {
   return db
-    .select({ skillId: engineerSkills.skillId, level: engineerSkills.level, name: skills.name, category: skills.category, isActive: skills.isActive })
+    .select({ skillId: engineerSkills.skillId, level: engineerSkills.level, yearsExperience: engineerSkills.yearsExperience, isCertified: engineerSkills.isCertified, skillActive: engineerSkills.isActive, remarks: engineerSkills.remarks, name: skills.name, category: skills.category, isActive: skills.isActive })
     .from(engineerSkills)
     .innerJoin(skills, eq(skills.id, engineerSkills.skillId))
     .where(eq(engineerSkills.engineerId, engineerId))
@@ -141,7 +142,16 @@ const inputSchema = z.object({
   baseLatitude: z.union([z.number(), z.string()]).nullable().optional(),
   baseLongitude: z.union([z.number(), z.string()]).nullable().optional(),
   skills: z
-    .array(z.object({ skillId: z.union([z.number(), z.string()]).nullable().optional(), level: z.union([z.number(), z.string()]).optional() }))
+    .array(
+      z.object({
+        skillId: z.union([z.number(), z.string()]).nullable().optional(),
+        level: z.union([z.number(), z.string()]).optional(),
+        yearsExperience: z.union([z.number(), z.string()]).nullable().optional(),
+        isCertified: z.boolean().default(false),
+        skillActive: z.boolean().default(true),
+        remarks: z.string().default(''),
+      }),
+    )
     .max(50)
     .default([]),
 });
@@ -221,7 +231,7 @@ async function validate(db: Db, raw: unknown, current?: Engineer) {
   }
 
   // Skills child table
-  const rows: { skillId: number; level: number }[] = [];
+  const rows: { skillId: number; level: number; yearsExperience: number | null; isCertified: boolean; isActive: boolean; remarks: string }[] = [];
   const currentSkillIds = new Set(ownId ? (await skillsOf(db, ownId)).map((s) => s.skillId) : []);
   const wanted = i.skills.filter((r) => r.skillId !== null && r.skillId !== undefined && r.skillId !== '');
   const ids = wanted.map((r) => Number(r.skillId)).filter((n) => Number.isInteger(n) && n > 0);
@@ -240,9 +250,13 @@ async function validate(db: Db, raw: unknown, current?: Engineer) {
     if (!skill) fields[`skills.${n}.skillId`] = 'Choose a skill from the list.';
     else if (!skill.isActive && !currentSkillIds.has(skillId)) fields[`skills.${n}.skillId`] = `"${skill.name}" is switched off.`;
     else if (seen.has(skillId)) fields[`skills.${n}.skillId`] = `"${skill.name}" is listed twice.`;
-    if (![1, 2, 3].includes(level)) fields[`skills.${n}.level`] = 'Level must be 1, 2 or 3.';
+    if (![1, 2, 3, 4].includes(level)) fields[`skills.${n}.level`] = 'Choose Beginner, Intermediate, Advanced or Expert.';
+    const yRaw = r.yearsExperience;
+    const years = yRaw === null || yRaw === undefined || yRaw === '' ? null : Number(yRaw);
+    if (years !== null && (!Number.isFinite(years) || years < 0 || years > 60)) fields[`skills.${n}.yearsExperience`] = 'Years: 0 to 60, or leave blank.';
+    if (r.remarks.length > 300) fields[`skills.${n}.remarks`] = 'At most 300 characters.';
     seen.add(skillId);
-    rows.push({ skillId, level });
+    rows.push({ skillId, level, yearsExperience: years === null || Number.isNaN(years) ? null : Math.round(years * 10) / 10, isCertified: r.isCertified, isActive: r.skillActive, remarks: r.remarks.trim() });
   });
   if (i.status === 'Active' && rows.length === 0) fields.skills = 'Add at least one skill for an Active engineer.';
 

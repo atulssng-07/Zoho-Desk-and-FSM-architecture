@@ -317,7 +317,7 @@ export const formatDateTime = (iso: string) =>
 
 export type EngineerStatus = string;
 
-export type Skill = { id: number; name: string; category: string; isActive: boolean; engineersCount?: number };
+export type Skill = { id: number; name: string; category: string; isActive: boolean; engineersCount?: number; relatedIds?: number[] };
 export const getSkills = () => api<Skill[]>('GET', '/skills');
 
 export type EngineerRow = {
@@ -351,7 +351,7 @@ export type Engineer = {
   baseLabel?: string;
   baseLatitude?: number | null;
   baseLongitude?: number | null;
-  skills: { skillId: number; level: number; name: string; category: string; isActive: boolean }[];
+  skills: { skillId: number; level: number; yearsExperience: number | string | null; isCertified: boolean; skillActive: boolean; remarks: string; name: string; category: string; isActive: boolean }[];
 };
 
 export type UserOption = { id: number; username: string; fullName: string; isActive: boolean; engineerId: number | null };
@@ -631,6 +631,26 @@ export type Suggestion = {
   id: number; name: string; status: string; zone: string; designation: string; maxJobsPerDay: number; canLead: boolean;
   skillLevel: number; sameZone: boolean; jobs: number; full: boolean; available: boolean; slots: { callNo: string; start: string | null; end: string | null }[];
   lystlocId?: string; erpnextEmployeeId?: string;
+  // Smart Engineer Recommendation (worked out on the server)
+  match: 'Exact' | 'Related' | 'Category' | 'None' | 'Unknown';
+  matchLabel: string;
+  matchedSkill: { name: string; level: number; levelLabel: string; years: number | null; certified: boolean; remarks: string } | null;
+  similarJobs: number;
+  availability: 'Available' | 'Limited Availability' | 'Busy' | 'Fully Assigned' | 'On Leave' | 'Not Available';
+  conflict: string | null;
+  points: { skill: number; level: number; experience: number; availability: number; workload: number; zone: number };
+  score: number;
+  qualified: boolean;
+  eligible: boolean;
+  recommended: boolean;
+  rank: number;
+  reasons: string[];
+  cautions: string[];
+};
+export type RecommendationInfo = {
+  enabled: boolean;
+  required: { category: string; subcategory: string | null; categorySkill: string | null; subSkill: string | null; related: string[]; missing: boolean; siteZone: string | null };
+  settings: { minScore: number; allowOverride: boolean; requireReason: boolean; allowCategoryOnly: boolean };
 };
 export type Rate = { id: number; lineType: string; name: string; unit: string; rate: number; isActive: boolean };
 
