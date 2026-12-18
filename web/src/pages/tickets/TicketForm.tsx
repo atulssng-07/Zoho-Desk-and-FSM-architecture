@@ -16,6 +16,7 @@ import {
   type UserOption,
 } from '../../api';
 import { useAuth, useCan, useField, useGoWithFlash } from '../../App';
+import { SerialCheckBox, type SerialCheck } from '../serials/SerialParts';
 import { ADD, AddCategoryDialog, AddOptionDialog } from '../../components/QuickAdd';
 import { useValidDefault, withSaved } from '../../options';
 
@@ -41,12 +42,13 @@ type Form = {
   visitNeeded: boolean;
   parentTicketId: string;
   fsmWoId: string;
+  serialNo: string;
 };
 
 const EMPTY: Form = {
   source: 'Phone', siteId: '', contactId: '', callerName: '', callerMobile: '', assetIds: [], affectedCount: '',
   categoryId: '', subcategoryId: '', subject: '', description: '', amcId: '', coverage: '', coverageReason: '',
-  priority: 'P3', agentId: '', chargeType: '', serviceCharge: '', visitNeeded: false, parentTicketId: '', fsmWoId: '',
+  priority: 'P3', agentId: '', chargeType: '', serviceCharge: '', visitNeeded: false, parentTicketId: '', fsmWoId: '', serialNo: '',
 };
 
 type Duplicate = { id: number; ticketNo: string; subject: string; status: string; createdAt: string };
@@ -69,6 +71,8 @@ export function TicketForm() {
   const [customer, setCustomer] = useState<CustomerDetailData | null>(null);
   const [siteAssets, setSiteAssets] = useState<AssetBrief[]>([]);
   const [coverage, setCoverage] = useState<CoverageInfo | null>(null);
+  const [serialCheck, setSerialCheck] = useState<SerialCheck | null>(null);
+  const canSerials = useCan('Serial Number', 'read');
   const [search, setSearch] = useState('');
   const [hits, setHits] = useState<CustomerHit[] | null>(null);
   const [form, setForm] = useState<Form>({ ...EMPTY, agentId: user ? String(user.id) : '' });
@@ -103,7 +107,7 @@ export function TicketForm() {
             subcategoryId: String(t.subcategoryId), subject: t.subject, description: t.description, amcId: t.amcId ? String(t.amcId) : '',
             coverage: t.coverageOverridden ? t.coverage : '', coverageReason: '', priority: t.priority, agentId: t.agentId ? String(t.agentId) : '',
             chargeType: t.chargeType, serviceCharge: t.serviceCharge === null ? '' : String(t.serviceCharge), visitNeeded: t.visitNeeded,
-            parentTicketId: t.parentTicketId ? String(t.parentTicketId) : '', fsmWoId: t.fsmWoId,
+            parentTicketId: t.parentTicketId ? String(t.parentTicketId) : '', fsmWoId: t.fsmWoId, serialNo: t.serialNo ?? '',
           });
         })
         .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the work order.'));
@@ -171,7 +175,11 @@ export function TicketForm() {
     setForm((f) => ({ ...f, categoryId: value, subcategoryId: '', amcId: editing ? f.amcId : '', priority: !editing && cat ? cat.defaultPriority : f.priority }));
   };
 
-  const effective = form.coverage || coverage?.autoCoverage || '';
+  // A verified serial number in warranty makes it Warranty (the server decides the same way)
+  const serialWarranty = serialCheck?.suggestion === 'Warranty';
+  const autoCov = serialWarranty ? 'Warranty' : coverage?.autoCoverage || '';
+  const effective = form.coverage || autoCov;
+  const needsVerification = serialCheck?.suggestion === 'Verification Required' && effective === 'Chargeable';
   const chargeable = effective === 'Chargeable';
 
   const submit = async (confirmDuplicate = false) => {
@@ -513,6 +521,23 @@ export function TicketForm() {
 
           <fieldset className="gps">
             <legend>Coverage and charges</legend>
+            {canSerials && (
+              <SerialCheckBox
+                value={form.serialNo}
+                onChange={(v) => set('serialNo', v)}
+                customerId={customerId ?? null}
+                siteId={form.siteId}
+                categoryId={form.categoryId}
+                onResult={setSerialCheck}
+                error={err('serialNo')}
+              />
+            )}
+            {editing && current?.serialInfo && !serialCheck && form.serialNo === current.serialNo && (
+              <p className="hint">
+                Checked {new Date(current.serialInfo.checkedAt).toLocaleDateString('en-IN')}: {current.serialInfo.warrantyStatus}, ownership {current.serialInfo.ownership.toLowerCase()}.
+              </p>
+            )}
+            {serialWarranty && <p className="hint">Coverage: <b>Warranty</b> from the verified serial number.</p>}
             {!coverage && <p className="hint">Choose site and category to work out coverage.</p>}
             {coverage && (
               <p className="hint">
@@ -561,11 +586,12 @@ export function TicketForm() {
                 {err('priority')}
               </div>
             </div>
-            {form.coverage && form.coverage !== coverage?.autoCoverage && !(current?.coverageOverridden && current.coverage === form.coverage) && (
+            {((form.coverage && form.coverage !== autoCov && !(current?.coverageOverridden && current.coverage === form.coverage)) || needsVerification) && (
               <div className="field">
                 <label htmlFor="coverageReason">
-                  Reason for changing coverage <span className="req">*</span>
+                  {needsVerification ? 'Coverage verification note (who checked, how)' : 'Reason for changing coverage'} <span className="req">*</span>
                 </label>
+                {needsVerification && <p className="hint">Coverage Verification Required: {serialCheck?.reason}</p>}
                 <input type="text" maxLength={300} value={form.coverageReason} onChange={(e) => set('coverageReason', e.target.value)} {...a11y('coverageReason')} />
                 {err('coverageReason')}
               </div>

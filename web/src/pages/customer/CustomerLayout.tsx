@@ -26,6 +26,7 @@ export function CustomerLayout() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const canHistory = useCan('Communication', 'read');
+  const canSerials = useCan('Serial Number', 'read');
 
   const reload = useCallback(() => {
     api<CustomerDetailData>('GET', `/customers/${customerId}`)
@@ -123,6 +124,7 @@ export function CustomerLayout() {
           Tickets {counts.openTickets > 0 && <span className="count">{counts.openTickets} open</span>}
         </NavLink>
         {canHistory && <NavLink to={`${base}/communications`}>Communication</NavLink>}
+        {canSerials && <Link to={`/serials?customerId=${customer.id}`}>Serial Numbers ↗</Link>}
       </nav>
 
       <Outlet context={{ data, reload, act, busy } satisfies CustomerContext} />

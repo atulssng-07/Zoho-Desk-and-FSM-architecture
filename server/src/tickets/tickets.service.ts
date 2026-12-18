@@ -1,3 +1,5 @@
+import { checkSerialForCustomer, type SerialCheck, type SerialDeps } from '../serials/serials.service.js';
+import type { SerialSnapshot } from '../db/schema.js';
 /**
  * 1.9 Ticket and 1.11 Ticket Activity (timeline).
  *
@@ -61,7 +63,8 @@ import { engineerRatings, ticketEngineers } from './feedback.service.js';
 import { closeCheck } from '../service-reports/reports.service.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
-type Ctx = { userId: number; access?: Access; timezone: string; today: string; now?: Date };
+/** serial: how to reach ERPNext for the serial number check (routes pass it; tests too). */
+type Ctx = { userId: number; access?: Access; timezone: string; today: string; now?: Date; serial?: SerialDeps };
 
 export const OPEN_STATUSES: TicketStatus[] = ['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material'];
 const WORKING: TicketStatus[] = ['Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material'];
@@ -155,7 +158,7 @@ function ticketConditions(query: TicketListQuery, timezone: string, viewer?: { u
   const q = query.q?.trim();
   if (q) {
     const p = likePattern(q);
-    conditions.push(or(ilike(tickets.ticketNo, p), ilike(tickets.subject, p), ilike(customers.customerName, p), ilike(sites.siteName, p), ilike(tickets.callerMobile, p), ilike(tickets.callerName, p))!);
+    conditions.push(or(ilike(tickets.ticketNo, p), ilike(tickets.subject, p), ilike(customers.customerName, p), ilike(sites.siteName, p), ilike(tickets.callerMobile, p), ilike(tickets.callerName, p), ilike(tickets.serialNo, p))!);
   }
   if (withStatus) {
     if (query.status === 'open') conditions.push(inArray(tickets.status, OPEN_STATUSES));
@@ -555,6 +558,7 @@ const inputSchema = z.object({
   visitNeeded: z.boolean().default(false),
   parentTicketId: id,
   fsmWoId: z.string().default(''),
+  serialNo: z.string().default(''),
   confirmDuplicate: z.boolean().default(false),
 });
 
@@ -667,6 +671,25 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
   const amcId = noAmc ? null : amcIdIn ?? cov?.amcId ?? null;
 
   let coverage: Coverage = cov?.autoCoverage ?? 'Chargeable';
+
+  // Serial number: verified in ERPNext (ownership, warranty). A valid warranty makes the work order Warranty;
+  // an unclear check (other customer, not found, warranty dates missing) needs a written verification note to go Chargeable.
+  const serialNo = i.serialNo.trim();
+  let serialInfo: SerialSnapshot | null = current?.serialNo === serialNo ? (current?.serialInfo ?? null) : null;
+  let serialCheck: SerialCheck | null = null;
+  if (serialNo && current?.serialNo !== serialNo) {
+    if (!ctx.serial) f.serialNo = 'The serial number can only be checked with ERPNext available.';
+    else {
+      try {
+        serialCheck = await checkSerialForCustomer(db, { serial: serialNo, customerId: customer.id, amcCovers: !!cov?.amcOptions.find((c) => c.id === (cov?.amcId ?? -2))?.covers }, ctx.serial);
+        serialInfo = serialCheck.snapshot;
+      } catch (e) {
+        if (e instanceof HttpError && e.fields) f.serialNo = Object.values(e.fields)[0]!;
+        else throw e;
+      }
+    }
+  }
+  if (serialCheck?.suggestion === 'Warranty' && coverage !== 'Warranty') coverage = 'Warranty';
   let coverageOverridden = false;
   let overrideNote: string | null = null;
   const wanted = i.coverage ?? null;
@@ -680,6 +703,10 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
       coverage = wanted as Coverage;
       coverageOverridden = true;
     }
+  }
+
+  if (serialCheck?.suggestion === 'Verification Required' && coverage === 'Chargeable' && i.coverageReason.trim().length < 5) {
+    f.coverageReason = `Coverage verification required: ${serialCheck.reason} Write who verified the coverage and how (at least 5 characters).`;
   }
 
   let chargeType: ChargeType;
@@ -723,9 +750,11 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
       visitNeeded: i.visitNeeded,
       parentTicketId,
       fsmWoId,
+      serialNo,
+      serialInfo: serialNo ? serialInfo : null,
     },
     assetIds,
-    overrideNote,
+    overrideNote: [overrideNote, serialCheck ? `Serial number ${serialNo} checked in ERPNext: ${serialCheck.message} Warranty: ${serialCheck.warrantyStatus ?? 'unknown'}. Suggested coverage: ${serialCheck.suggestion}.${serialCheck.suggestion === 'Verification Required' && coverage === 'Chargeable' ? ` Verification note: ${i.coverageReason.trim()}` : ''}` : null].filter(Boolean).join(' ') || null,
     amcPolicy,
     confirmDuplicate: i.confirmDuplicate,
   };

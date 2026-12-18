@@ -21,7 +21,7 @@ export const { db, pool } = createDatabase(TEST_DATABASE_URL);
 export const ZONE = { dehradun: 1, rishikesh: 2, kumaon: 3, delhi: 4, mumbai: 5, gujarat: 6, other: 7 } as const;
 
 export async function resetDb() {
-  await pool.query('truncate permission_audit_logs, permission_snapshots, permission_levels, permission_level_fields, service_report_approvals, service_report_revisions, service_report_signatures, service_report_materials, service_report_photos, service_reports, lystloc_customer_contacts, lystloc_customers, lystloc_employees, lystloc_attendance, visit_verifications, lystloc_events, email_templates, communications, ticket_engineer_ratings, record_activity, record_comments, record_assignments, call_reschedules, call_visit_days, travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
+  await pool.query('truncate erp_serial_syncs, erp_serials, permission_audit_logs, permission_snapshots, permission_levels, permission_level_fields, service_report_approvals, service_report_revisions, service_report_signatures, service_report_materials, service_report_photos, service_reports, lystloc_customer_contacts, lystloc_customers, lystloc_employees, lystloc_attendance, visit_verifications, lystloc_events, email_templates, communications, ticket_engineer_ratings, record_activity, record_comments, record_assignments, call_reschedules, call_visit_days, travel_claims, engineer_locations, location_requests, route_cache, notifications, push_subscriptions, call_activities, service_charge_lines, call_engineers, service_calls, charge_rates, attachments, ticket_activities, ticket_assets, tickets, holidays, sla_policy_rules, sla_policies, ticket_categories, engineer_skills, engineers, skills, amc_contract_sites, amc_contracts, doc_counters, assets, sites, contacts, customers, zones, sync_logs, select_options, users, role_profiles, roles restart identity cascade');
   await pool.query('insert into roles select * from seed.roles; insert into doc_permissions select * from seed.doc_permissions; insert into permission_levels select * from seed.permission_levels; insert into permission_level_fields select * from seed.permission_level_fields; insert into select_options select * from seed.select_options; delete from app_settings; insert into app_settings select * from seed.app_settings; insert into email_templates (name, subject, body, is_shared) select name, subject, body, is_shared from seed.email_templates order by id;');
   await pool.query("select setval('roles_id_seq', (select max(id) from roles)), setval('doc_permissions_id_seq', (select max(id) from doc_permissions)), setval('select_options_id_seq', (select max(id) from select_options)), setval('permission_levels_id_seq', greatest(1, (select max(id) from permission_levels))), setval('permission_level_fields_id_seq', greatest(1, (select max(id) from permission_level_fields)))");
   await pool.query('alter sequence site_code_seq restart with 1');
@@ -59,6 +59,42 @@ export function fakeErpnext() {
     checkinNoGps: false, // an older HRMS without latitude/longitude on Employee Checkin
     status: 200,
     calls: [] as { url: URL; headers: Record<string, string> }[],
+    /** Any other DocType: docs[doctype][name] = document (child rows in items / entries / sales_team). */
+    docs: {} as Record<string, Record<string, Record<string, unknown>>>,
+    /** DocTypes this ERPNext does not have (e.g. 'Serial and Batch Bundle' on v14). */
+    missing: [] as string[],
+    /** DocTypes the API user may not read. */
+    forbidden: [] as string[],
+  };
+  const CHILD: Record<string, string> = { 'Delivery Note Item': 'items', 'Sales Invoice Item': 'items', 'Sales Order Item': 'items', 'Serial and Batch Entry': 'entries' };
+  const test = (v: unknown, op: string, want: unknown) => {
+    const a = String(v ?? '').toLowerCase();
+    const b = String(want ?? '').toLowerCase();
+    if (op === '=') return v === want || (typeof want !== 'number' && a === b);
+    if (op === 'like') return new RegExp(`^${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*')}$`, 's').test(a);
+    return false;
+  };
+  const generic = (doctype: string, u: URL, name: string | null) => {
+    if (state.missing.includes(doctype)) return new Response('{"exc_type":"DoesNotExistError"}', { status: 404 });
+    if (state.forbidden.includes(doctype)) return new Response('{"exc_type":"PermissionError"}', { status: 403 });
+    const all = state.docs[doctype] ?? {};
+    if (name !== null) {
+      // MariaDB compares names without case, like ERPNext
+      const key = Object.keys(all).find((k) => k.toLowerCase() === name.toLowerCase());
+      return key ? Response.json({ data: { name: key, ...all[key] } }) : new Response('{"exc_type":"DoesNotExistError"}', { status: 404 });
+    }
+    const filters = JSON.parse(u.searchParams.get('filters') ?? '[]') as unknown[][];
+    const rows = Object.entries(all)
+      .map(([n, d]) => ({ name: n, ...d }) as Record<string, unknown>)
+      .filter((d) =>
+        filters.every((f) => {
+          if (f.length === 4) return (((d[CHILD[f[0] as string] ?? 'items'] as Record<string, unknown>[]) ?? []).some((r) => test(r[f[1] as string], f[2] as string, f[3])));
+          return test(d[f[0] as string], f[1] as string, f[2]);
+        }),
+      );
+    const start = Number(u.searchParams.get('limit_start'));
+    const size = Number(u.searchParams.get('limit_page_length'));
+    return Response.json({ data: rows.slice(start, start + size) });
   };
   const fetch: FetchFn = async (url, init) => {
     const u = new URL(url);
@@ -83,6 +119,8 @@ export function fakeErpnext() {
       const size = Number(u.searchParams.get('limit_page_length'));
       return Response.json({ data: state.addresses.slice(start, start + size) });
     }
+    const gm = decodeURIComponent(u.pathname).match(/\/api\/resource\/([^/]+)(?:\/(.+))?$/);
+    if (gm && !['Customer', 'Contact'].includes(gm[1]!)) return generic(gm[1]!, u, gm[2] ?? null);
     const all = u.pathname.endsWith('/Customer') ? state.customers : u.pathname.endsWith('/Contact') ? state.contacts : null;
     if (!all) return new Response('{}', { status: 404 });
     const start = Number(u.searchParams.get('limit_start'));

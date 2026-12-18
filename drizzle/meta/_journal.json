@@ -246,6 +246,13 @@
       "when": 1797571709059,
       "tag": "0034_permission_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797576508279,
+      "tag": "0035_serial_numbers",
+      "breakpoints": true
     }
   ]
 }

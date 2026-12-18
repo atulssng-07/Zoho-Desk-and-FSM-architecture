@@ -1313,3 +1313,40 @@ label.pm-form { margin-bottom: 12px; }
     .record-main .tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
     .record-main .tabs a { white-space: nowrap; }
 }
+
+/* ---- Serial Number & Warranty Verification ---- */
+.ws-chip { display: inline-block; padding: 2px 9px; border-radius: 12px; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.ws-ok { background: var(--green-light); color: var(--green); border-color: #bfe3ca; }
+.ws-bad { background: var(--red-light); color: var(--red); border-color: #f5c2bd; }
+.ws-warn { background: var(--amber-light); color: var(--amber); border-color: #f2d6a8; }
+.ws-info { background: var(--teal-light); color: var(--teal); border-color: var(--brand-soft); }
+.ws-muted { background: #eef1f4; color: var(--muted); }
+.text-warn { color: var(--amber); font-weight: 600; }
+.sn-page .card { margin-bottom: 16px; }
+.sn-search label { display: block; font-weight: 700; margin-bottom: 6px; }
+.sn-search-row, .sn-check-row { display: flex; gap: 8px; }
+.sn-search-row input { flex: 1; min-width: 0; font-size: 18px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-family: ui-monospace, monospace; }
+.sn-check-row input { flex: 1; min-width: 0; }
+.sn-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
+.sn-filters label { display: flex; flex-direction: column; gap: 4px; }
+.sn-filters input, .sn-filters select { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; min-width: 0; }
+.sn-cust { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 240px; }
+.sn-cust input { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.sn-cust-picked { display: flex; gap: 8px; align-items: center; padding: 7px 0; font-weight: 600; }
+.sn-hits { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; list-style: none; margin: 2px 0 0; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(20,33,61,.15); }
+.sn-hits button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; }
+.sn-hits button:hover { background: var(--teal-light); }
+.sn-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.sn-table td { vertical-align: top; }
+.sn-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.sn-head-r { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.sn-no { font-size: 22px; margin: 2px 0 4px; overflow-wrap: anywhere; }
+.sn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.sn-grid > .card { margin-bottom: 0; min-width: 0; }
+.sn-detail .sub-title { margin: 0 0 10px; font-size: 15px; color: var(--navy); }
+.sn-result { border: 1px solid #bfe3ca; background: #f4fbf6; border-radius: 8px; padding: 10px 12px; margin-top: 8px; display: grid; gap: 4px; }
+.sn-result.warn { border-color: #f2d6a8; background: #fffaf2; }
+@media (max-width: 900px) { .sn-grid { grid-template-columns: 1fr; } .sn-head-r { align-items: flex-start; } }
+@media print { .sn-page > :not(.print-sheet) { display: none !important; } }
+.sn-table td:last-child { white-space: nowrap; }
+.sn-table td:nth-child(2), .sn-table td:nth-child(3) { min-width: 120px; }

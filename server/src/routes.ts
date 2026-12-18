@@ -1,3 +1,4 @@
+import { checkSerialForCustomer, listSerials, serialDetail, syncCustomerSerials } from './serials/serials.service.js';
 import { fieldReadFilter, fieldWriteGuard } from './auth/fields.js';
 import { addRule, audit, auditLog, deleteRule, listRules, listSnapshots, meta as permMeta, restoreDefaults, restorePreview, rollback, rollbackPreview, saveLevel, saveLevel0, setFieldLevel, takeSnapshot, updateRule, type PermCtx } from './users/permissions.service.js';
 import { addPhoto, approveReport, listReports, photoFile, rejectReport, removePhoto, reportDetail, reportForCall, saveReport, saveSignature as saveReportSignature, signatureFile, startReport, submitReport, type SrCtx } from './service-reports/reports.service.js';
@@ -268,11 +269,14 @@ export function apiRoutes(
     res.json({ ok: true });
   });
 
+  const serialDeps = () => ({ erp: config.erpnext, fetchFn: erpnextFetch, sleep: erpnextSleep, today: today() });
+
   // 1.13 Permissions: every route maps to a document type and an action (Role Permission Manager).
   // Ticket and file rules that depend on the record (own / assigned) are checked in the services.
   const W = { POST: 'create', PUT: 'write', DELETE: 'delete' } as const;
   const RULES: [RegExp, Doctype, Partial<Record<string, Action>>][] = [
     [/^\/sync\/(logs|summary|run)/, 'Sync Log', { GET: 'read', POST: 'sync' }],
+    [/^\/serials/, 'Serial Number', { GET: 'read', POST: 'sync' }], // export / print / refresh: checked below
     [/^\/sync\//, 'Customer', { GET: 'read', POST: 'sync' }],
     [/^\/holidays\/sync-erpnext$/, 'Holiday', { POST: 'sync' }],
     [/^\/customers\/\d+\/contacts\/\d+\/primary$/, 'Contact', { POST: 'write' }],
@@ -890,7 +894,7 @@ export function apiRoutes(
     page: z.coerce.number().int().min(1).max(100_000).default(1),
     pageSize: z.coerce.number().int().min(10).max(200).default(25),
   });
-  const ctx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, today: today() });
+  const ctx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, today: today(), serial: serialDeps() });
   const viewer = (req: Request) => ({ userId: req.user!.id, access: req.access! });
   const tid = (req: Request) => id(req, 'ticketId', 'Ticket');
 
@@ -1190,6 +1194,88 @@ export function apiRoutes(
     res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${a.fileName}"`);
     res.setHeader('Cache-Control', 'private, no-cache');
     res.sendFile(storedPath(config.uploadDir, a.filePath));
+  });
+
+  // Serial Number & Warranty Verification (ERPNext, same API key, backend only)
+  const seeSales = (req: Request) => fieldReadable(req.access!, 'Serial Number', 'salesDetails');
+  /** Without the Sales details level: no Sales Order / Invoice documents or names anywhere in the answer. */
+  const redact = <T extends { serial?: { evidence: { doctype: string }[]; issues: string[] } | null }>(req: Request, d: T): T => {
+    if (seeSales(req) || !d.serial) return d;
+    return { ...d, serial: { ...d.serial, evidence: d.serial.evidence.filter((e) => e.doctype !== 'Sales Order' && e.doctype !== 'Sales Invoice'), issues: d.serial.issues.map((i) => (/Sales Order|Sales Invoice/.test(i) ? 'Sales document details are restricted for your role.' : i)) } };
+  };
+  api.get('/serials', async (req, res) => {
+    if (req.query.print && !can(req.access!, 'Serial Number', 'print')) refuse(req.access!, 'Serial Number', 'print');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await listSerials(db, req.query, today()));
+  });
+  api.get('/serials/lookup', async (req, res) => {
+    const refresh = req.query.refresh === '1';
+    if (refresh && !can(req.access!, 'Serial Number', 'sync')) refuse(req.access!, 'Serial Number', 'sync');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(redact(req, await serialDetail(db, req.query.serial, serialDeps(), { refresh })));
+  });
+  api.get('/serials/check', async (req, res) => {
+    const customerId = Number(req.query.customerId);
+    if (!Number.isInteger(customerId) || customerId <= 0) throw invalid({ customerId: 'Choose the customer first.' });
+    let amcCovers = false;
+    const siteId = Number(req.query.siteId);
+    const categoryId = Number(req.query.categoryId);
+    if (siteId > 0 && categoryId > 0) amcCovers = !!(await coverageFor(db, { customerId, siteId, categoryId, assetIds: [] }, today())).amcOptions.find((c) => c.covers);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(redact(req, await checkSerialForCustomer(db, { serial: req.query.serial, customerId, amcCovers }, serialDeps())));
+  });
+  api.post('/serials/customers/:customerId/sync', async (req, res) => {
+    res.json(await syncCustomerSerials(db, id(req, 'customerId', 'Customer'), serialDeps(), req.user!.id));
+  });
+  const serialExport = async (req: Request) => {
+    if (!can(req.access!, 'Serial Number', 'export')) refuse(req.access!, 'Serial Number', 'export');
+    const data = await listSerials(db, { ...req.query, page: 1, pageSize: 10_000 }, today());
+    const sales = seeSales(req);
+    const cols: [string, (r: (typeof data.items)[number]) => string | number | null][] = [
+      ['Customer', (r) => r.customerName ?? ''],
+      ['Item Code', (r) => r.itemCode],
+      ['Item Name', (r) => r.itemName],
+      ['Serial Number', (r) => r.serialNo],
+      ...(sales ? ([['Sales Order', (r) => r.salesOrder ?? ''], ['Sales Order Date', (r) => r.salesOrderDate ?? '']] as typeof cols) : []),
+      ['Delivery Note', (r) => r.deliveryNote ?? ''],
+      ['Delivery Date', (r) => r.deliveryDate ?? ''],
+      ['Warranty Start', (r) => r.warrantyStart ?? ''],
+      ['Warranty Expiry', (r) => r.warrantyExpiry ?? ''],
+      ['Warranty Status', (r) => r.warrantyStatus],
+      ['Remaining Warranty Days', (r) => r.remainingDays],
+      ['AMC Status', (r) => r.amcStatus],
+      ['Ownership', (r) => r.ownershipWarning || r.ownership],
+      ['Trace', (r) => r.traceStatus],
+    ];
+    return { data, cols };
+  };
+  api.get('/serials/export.csv', async (req, res) => {
+    const { cols, data } = await serialExport(req);
+    const cell = (v: string | number | null) => (v === null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    const csv = [cols.map((c) => c[0]).join(','), ...data.items.map((r) => cols.map((c) => cell(c[1](r))).join(','))].join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="serial-number-register-${today()}.csv"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send('\uFEFF' + csv);
+  });
+  api.get('/serials/export.xlsx', async (req, res) => {
+    const { cols, data } = await serialExport(req);
+    const { default: ExcelJS } = await import('exceljs');
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Serial Number Register');
+    ws.addRow([`${(await getCompany(db)).companyName} — Customer-wise Serial Number Register`]).font = { bold: true, size: 14 };
+    ws.addRow([`${data.total} serial number${data.total === 1 ? '' : 's'} · exported ${today()} by ${req.user!.fullName || req.user!.username} · warranty status as of today`]);
+    ws.addRow([]);
+    const head = ws.addRow(cols.map((c) => c[0]));
+    head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    head.eachCell((c) => (c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF14213D' } }));
+    for (const r of data.items) ws.addRow(cols.map((c) => c[1](r)));
+    ws.columns.forEach((c, i) => (c.width = Math.max(12, Math.min(40, cols[i]![0].length + 6))));
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: cols.length } };
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="serial-number-register-${today()}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
   });
 
   // Engineer Performance (permission: Engineer Performance; settings Admin only)

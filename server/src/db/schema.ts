@@ -586,6 +586,9 @@ export const tickets = pgTable(
     feedbackToken: varchar('feedback_token', { length: 64 }).unique(), // customer's feedback link
     parentTicketId: bigint('parent_ticket_id', { mode: 'number' }).references((): AnyPgColumn => tickets.id, { onDelete: 'restrict' }),
     fsmWoId: varchar('fsm_wo_id', { length: 60 }).notNull().default(''),
+    /** Serial number of the item the complaint is about, verified against ERPNext (copy of the check at logging time). */
+    serialNo: varchar('serial_no', { length: 140 }).notNull().default(''),
+    serialInfo: jsonb('serial_info').$type<SerialSnapshot | null>(),
     ...audit,
   },
   (t) => [
@@ -1652,3 +1655,93 @@ export const serviceReportApprovals = pgTable(
   },
   (t) => [index('service_report_approvals_report_idx').on(t.reportId, t.actionAt)],
 );
+
+
+// ---- Serial Number & Warranty Verification (reference copy of ERPNext data; ERPNext stays the source of truth) ----
+
+export const WARRANTY_STATUSES = ['Under Warranty', 'Warranty Expired', 'Warranty Not Started', 'Warranty Information Missing', 'Warranty Not Applicable'] as const;
+export type WarrantyStatus = (typeof WARRANTY_STATUSES)[number];
+export const TRACE_STATUSES = ['Verified', 'Original Sales Order Not Found', 'Multiple Transactions', 'Inconsistent', 'Not Delivered'] as const;
+/** One ERPNext document that proves where a serial number went. */
+export type SerialEvidence = {
+  doctype: 'Delivery Note' | 'Sales Invoice' | 'Sales Order' | 'Serial No' | 'Warranty Claim';
+  name: string;
+  date: string | null;
+  customer: string | null;
+  isReturn?: boolean;
+  docstatus?: number;
+  status?: string;
+  via: string; // how the link was proven, e.g. "Serial and Batch Bundle SABB-0001" or "serial no field"
+  salesOrder?: string | null;
+};
+export type SerialSnapshot = {
+  serialNo: string;
+  itemCode: string;
+  itemName: string;
+  customer: string | null;
+  salesOrder: string | null;
+  deliveryNote: string | null;
+  deliveryDate: string | null;
+  warrantyStart: string | null;
+  warrantyExpiry: string | null;
+  warrantyStatus: WarrantyStatus;
+  ownership: 'Matches' | 'Other customer' | 'Unknown';
+  checkedAt: string;
+};
+
+export const erpSerials = pgTable(
+  'erp_serials',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    serialNo: varchar('serial_no', { length: 140 }).notNull(),
+    existsInErpnext: boolean('exists_in_erpnext').notNull().default(true), // a Serial No document exists (else: only typed on a Delivery Note)
+    itemCode: varchar('item_code', { length: 140 }).notNull().default(''),
+    itemName: varchar('item_name', { length: 200 }).notNull().default(''),
+    description: text('description').notNull().default(''),
+    itemGroup: varchar('item_group', { length: 140 }).notNull().default(''),
+    brand: varchar('brand', { length: 140 }).notNull().default(''),
+    erpStatus: varchar('erp_status', { length: 40 }).notNull().default(''),
+    warehouse: varchar('warehouse', { length: 140 }).notNull().default(''),
+    company: varchar('company', { length: 140 }).notNull().default(''),
+    /** ERPNext Customer name (id) the item was last delivered to, and the matching HelpDesk Pro customer. */
+    erpCustomer: varchar('erp_customer', { length: 255 }),
+    customerId: bigint('customer_id', { mode: 'number' }).references(() => customers.id, { onDelete: 'set null' }),
+    ownership: varchar('ownership', { length: 30 }).notNull().default('Unknown'), // Delivered | Returned | Transferred | In stock | Unknown
+    salesOrder: varchar('sales_order', { length: 140 }),
+    salesOrderDate: date('sales_order_date', { mode: 'string' }),
+    salesOrderStatus: varchar('sales_order_status', { length: 40 }).notNull().default(''),
+    salesOrderQty: numeric('sales_order_qty', { precision: 14, scale: 3, mode: 'number' }),
+    salesperson: varchar('salesperson', { length: 200 }).notNull().default(''),
+    deliveryNote: varchar('delivery_note', { length: 140 }),
+    deliveryDate: date('delivery_date', { mode: 'string' }),
+    salesInvoice: varchar('sales_invoice', { length: 140 }),
+    invoiceDate: date('invoice_date', { mode: 'string' }),
+    warrantyPeriodDays: integer('warranty_period_days'),
+    warrantyStart: date('warranty_start', { mode: 'string' }),
+    warrantyExpiry: date('warranty_expiry', { mode: 'string' }),
+    warrantySource: varchar('warranty_source', { length: 120 }).notNull().default(''),
+    amcExpiry: date('amc_expiry', { mode: 'string' }),
+    traceStatus: varchar('trace_status', { length: 40 }).notNull().default('Original Sales Order Not Found'),
+    issues: jsonb('issues').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    evidence: jsonb('evidence').$type<SerialEvidence[]>().notNull().default(sql`'[]'::jsonb`),
+    syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('erp_serials_serial_unique').on(sql`lower(${t.serialNo})`),
+    index('erp_serials_customer_idx').on(t.customerId),
+    index('erp_serials_erp_customer_idx').on(t.erpCustomer),
+    index('erp_serials_item_idx').on(t.itemCode),
+    index('erp_serials_so_idx').on(t.salesOrder),
+  ],
+);
+
+/** Customer-wise fetches from ERPNext: when, how many, what went wrong. */
+export const erpSerialSyncs = pgTable('erp_serial_syncs', {
+  customerId: bigint('customer_id', { mode: 'number' })
+    .primaryKey()
+    .references(() => customers.id, { onDelete: 'cascade' }),
+  syncedAt: timestamp('synced_at', { withTimezone: true }),
+  serials: integer('serials').notNull().default(0),
+  error: text('error').notNull().default(''),
+  byUser: integer('by_user'),
+});

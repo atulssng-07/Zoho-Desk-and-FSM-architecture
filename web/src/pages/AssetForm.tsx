@@ -31,6 +31,7 @@ const EMPTY: Form = {
 };
 
 function AssetFormInner() {
+  const canSerials = useCan('Serial Number', 'read');
   const { customerId, assetId } = useParams();
   const [search] = useSearchParams();
   const editing = !!assetId;
@@ -269,6 +270,11 @@ function AssetFormInner() {
           {text('serialNo', 'Serial No.', { hint: 'Unique per brand. Leave empty if not known.' })}
           {text('erpnextItemCode', 'ERPNext Item Code', { max: 140 })}
         </div>
+        {canSerials && form.serialNo.trim() && (
+          <p className="hint">
+            <Link to={`/serials/${encodeURIComponent(form.serialNo.trim())}`}>Verify this serial number in ERPNext: sale, delivery and warranty ↗</Link>
+          </p>
+        )}
 
         {text('locationDetail', 'Location in Site', { max: 200, placeholder: 'e.g. Block A, 2nd floor, gate 3' })}
 

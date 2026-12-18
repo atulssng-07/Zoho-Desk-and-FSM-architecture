@@ -94,6 +94,15 @@ function CallDetailInner() {
                 <Link to={`/tickets/${c.ticket.id}`} className="link">
                   Work Order {c.ticket.ticketNo}
                 </Link>
+                {c.ticket.serialNo && (
+                  <>
+                    {' · '}
+                    <Link to={`/serials/${encodeURIComponent(c.ticket.serialNo)}`} className="link" title="Serial number and warranty">
+                      Serial {c.ticket.serialNo}
+                      {c.ticket.warrantyStatus ? ` (${c.ticket.warrantyStatus})` : ''}
+                    </Link>
+                  </>
+                )}
               </>
             )}
           </p>

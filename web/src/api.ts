@@ -34,7 +34,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 
 export type Doctype =
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
-  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location' | 'Communication' | 'Engineer Performance' | 'Service Report';
+  | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location' | 'Communication' | 'Engineer Performance' | 'Service Report' | 'Serial Number';
 export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call' | 'submit' | 'print' | 'export' | 'report';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
 /** On screen the Ticket module is called Work Orders (permission keys stay the same). */
@@ -466,6 +466,8 @@ export type Ticket = {
   feedbackBy: string;
   parentTicketId: number | null;
   fsmWoId: string;
+  serialNo?: string;
+  serialInfo?: { serialNo: string; itemCode: string; itemName: string; customer: string | null; salesOrder: string | null; deliveryNote: string | null; deliveryDate: string | null; warrantyStart: string | null; warrantyExpiry: string | null; warrantyStatus: string; ownership: string; checkedAt: string } | null;
   createdAt: string;
   // detail extras
   customer: { id: number; customerName: string; status: string } | null;
@@ -610,7 +612,7 @@ export type CallDetail = {
   contact: { id: number; contactName: string; mobile: string; designation: string } | null;
   categoryName: string;
   skillName: string | null;
-  ticket: { id: number; ticketNo: string; status: string; resolutionDueAt: string } | null;
+  ticket: { id: number; ticketNo: string; status: string; resolutionDueAt: string; serialNo?: string; warrantyStatus?: string | null } | null;
   coordinatorName: string | null;
   parentCall: { id: number; callNo: string } | null;
   followUps: { id: number; callNo: string; status: string }[];

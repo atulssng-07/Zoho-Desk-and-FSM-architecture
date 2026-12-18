@@ -74,6 +74,11 @@ export const DOCTYPES = {
     owner: true,
     note: 'Performance analytics and Lystloc visit checks. Own = the engineer linked to the user. Write = review flagged visits and link check-ins. Settings: Admin only.',
   },
+  'Serial Number': {
+    actions: ['read', 'sync', 'print', 'export'],
+    owner: false,
+    note: 'Serial Number & Warranty Verification (from ERPNext). Read = search and verify serial numbers and warranty. Sync = refresh from ERPNext (one serial or a whole customer). Level 1 Sales details = Sales Order, salesperson, quantity and Sales Invoice.',
+  },
   Customer: { actions: ['read', 'sync'], owner: false, note: 'Customers come from ERPNext; Sync runs the ERPNext pull.' },
   Contact: { actions: ['read', 'create', 'write', 'delete'], owner: false, note: '' },
   Communication: {
@@ -100,7 +105,7 @@ export const DOCTYPE_NAMES = Object.keys(DOCTYPES) as Doctype[];
 
 /** Module of each document type (filter in the permission manager). */
 export const MODULE_OF: Record<Doctype, string> = {
-  Ticket: 'Service', 'Service Call': 'Service', 'Service Report': 'Service', Attachment: 'Service', Communication: 'Service', 'Rate Card': 'Service',
+  Ticket: 'Service', 'Service Call': 'Service', 'Serial Number': 'Service', 'Service Report': 'Service', Attachment: 'Service', Communication: 'Service', 'Rate Card': 'Service',
   Customer: 'Customers', Contact: 'Customers', Site: 'Customers', Asset: 'Customers', 'AMC Contract': 'Customers',
   Engineer: 'Field', 'Engineer Performance': 'Field', 'Live Location': 'Field', 'Travel Allowance': 'Field', Skill: 'Field',
   Zone: 'Setup', 'Ticket Category': 'Setup', 'SLA Policy': 'Setup', Holiday: 'Setup', 'Dropdown Option': 'Setup', 'Sync Log': 'Setup',
@@ -115,6 +120,18 @@ export const MODULE_OF: Record<Doctype, string> = {
 export type FieldDef = { key: string; label: string; keys: string[]; pathKeys?: [RegExp, string[]][] };
 export const LEVEL_FIELDS: Partial<Record<Doctype, FieldDef[]>> = {
   Ticket: [{ key: 'serviceCharge', label: 'Service charge', keys: ['serviceCharge'] }],
+  'Serial Number': [
+    {
+      key: 'salesDetails',
+      label: 'Sales Order, quantity and Sales Invoice',
+      keys: [],
+      pathKeys: [
+        [/^\/serials/, ['salesOrder', 'salesOrderDate', 'salesOrderStatus', 'salesOrderQty', 'salesInvoice', 'invoiceDate']],
+        [/^\/tickets/, ['salesOrder']],
+      ],
+    },
+    { key: 'salesperson', label: 'Salesperson', keys: ['salesperson'] },
+  ],
   'Service Call': [
     {
       key: 'estimate',

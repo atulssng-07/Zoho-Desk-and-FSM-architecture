@@ -415,6 +415,25 @@ function TicketDetailInner() {
                 </dd>
               </>
             )}
+            {t.serialNo && (
+              <>
+                <dt>Serial number</dt>
+                <dd>
+                  <Link to={`/serials/${encodeURIComponent(t.serialNo)}`} className="mono">
+                    {t.serialNo}
+                  </Link>
+                  {t.serialInfo && (
+                    <div className="small muted">
+                      {t.serialInfo.itemName || t.serialInfo.itemCode} · {t.serialInfo.warrantyStatus}
+                      {t.serialInfo.warrantyExpiry ? ` (till ${new Date(`${t.serialInfo.warrantyExpiry}T00:00:00`).toLocaleDateString('en-IN')})` : ''}
+                      {t.serialInfo.deliveryNote ? ` · ${t.serialInfo.deliveryNote}` : ''}
+                      {t.serialInfo.salesOrder ? ` · ${t.serialInfo.salesOrder}` : ''}
+                      {t.serialInfo.ownership !== 'Matches' ? ` · ownership: ${t.serialInfo.ownership}` : ''} · checked {new Date(t.serialInfo.checkedAt).toLocaleDateString('en-IN')}
+                    </div>
+                  )}
+                </dd>
+              </>
+            )}
             {t.fsmWoId && (
               <>
                 <dt>Zoho FSM WO</dt>
