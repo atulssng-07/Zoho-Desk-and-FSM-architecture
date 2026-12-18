@@ -179,7 +179,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
         </nav>
-        <button type="button" className="sidebar-toggle" onClick={toggle} aria-label={collapsed ? 'Expand menu' : 'Collapse menu'} title={collapsed ? 'Expand menu' : 'Collapse menu'}>
+        <button type="button" className="nav-collapse" onClick={toggle} aria-label={collapsed ? 'Expand menu' : 'Collapse menu'} title={collapsed ? 'Expand menu' : 'Collapse menu'}>
           {collapsed ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />}
           {!collapsed && <span>Collapse</span>}
         </button>
