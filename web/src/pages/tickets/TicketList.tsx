@@ -1,14 +1,15 @@
 /**
- * Work Orders list (also the Work Orders tab of a customer): status bar with counts, filters,
- * saved views, sortable / resizable / hideable columns, row selection with bulk assign,
- * Excel and PDF export, server-side paging. Phones get cards instead of a wide table.
+ * Work Orders list (also the Work Orders tab of a customer): compact filters, saved views,
+ * sortable / resizable / hideable columns, row selection with bulk assign, Excel and PDF export,
+ * server-side paging. Phones get cards instead of a wide table.
  */
 import { ArrowDown, ArrowUp, Columns3, Download, MoreHorizontal, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
-import { api, ApiError, formatDateTime, PRIORITY_BADGE, SLA_BADGE, STATUS_BADGE, type TicketCategoryRow, type TicketList as ListData, type TicketRow, type UserOption } from '../../api';
+import { api, ApiError, formatDateTime, PRIORITY_BADGE, SLA_BADGE, STATUS_BADGE, type TicketList as ListData, type TicketRow, type UserOption } from '../../api';
 import { Can, useAuth, useCan, useField } from '../../App';
+import { DateRange, Menu } from '../../components/ListControls';
 import { Logo, useBranding } from '../../branding';
 
 const STATUSES = ['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled'];
@@ -23,14 +24,14 @@ const COLUMNS: Col[] = [
   { key: 'customer', label: 'Customer', sort: 'customer', width: 180, customerOnly: true, render: (t) => <Link to={`/customers/${t.customerId}`}>{t.customerName}</Link> },
   { key: 'site', label: 'Site', sort: 'site', width: 150, render: (t) => <>{t.siteName}{t.siteCity && <div className="muted small">{t.siteCity}</div>}</> },
   { key: 'contact', label: 'Contact', width: 140, render: (t) => (t.contactName ? <>{t.contactName}{t.contactMobile && <div className="muted small">{t.contactMobile}</div>}</> : <span className="muted">—</span>) },
-  { key: 'subject', label: 'Subject', sort: 'subject', width: 220, render: (t) => t.subject },
+  { key: 'subject', label: 'Subject', sort: 'subject', width: 260, render: (t) => t.subject },
   { key: 'category', label: 'Category', sort: 'category', width: 130, render: (t) => t.categoryName },
   { key: 'priority', label: 'Priority', sort: 'priority', width: 84, render: (t) => <span className={PRIORITY_BADGE[t.priority] ?? 'badge'}>{t.priority}</span> },
-  { key: 'coverage', label: 'Coverage', sort: 'coverage', width: 100, render: (t) => <span className={t.coverage === 'Chargeable' ? 'badge badge-amber' : 'badge badge-green'}>{t.coverage}</span> },
+  { key: 'coverage', label: 'Coverage', sort: 'coverage', width: 138, render: (t) => <span className={t.coverage === 'Chargeable' ? 'badge badge-amber' : 'badge badge-green'}>{t.coverage}</span> },
   { key: 'charge', label: 'Service charge', sort: 'serviceCharge', width: 120, num: true, render: (t) => (t.coverage === 'Chargeable' ? <>{inr(t.serviceCharge) || <span className="muted">—</span>}{t.chargeType && <div className="muted small">{t.chargeType}</div>}</> : <span className="muted">Free</span>) },
   { key: 'engineers', label: 'Engineer', width: 140, render: (t) => t.engineers || <span className="muted">—</span> },
   { key: 'scheduled', label: 'Visit date', sort: 'scheduled', width: 110, render: (t) => (t.scheduledDate ? day(t.scheduledDate) : <span className="muted">—</span>) },
-  { key: 'status', label: 'Status', sort: 'status', width: 130, render: (t) => <span className={STATUS_BADGE[t.status] ?? 'badge'}>{t.status}</span> },
+  { key: 'status', label: 'Status', sort: 'status', width: 182, render: (t) => <span className={STATUS_BADGE[t.status] ?? 'badge'}>{t.status}</span> },
   { key: 'sla', label: 'SLA', sort: 'sla', width: 120, render: (t) => <><span className={SLA_BADGE[t.slaStatus] ?? 'badge'}>{t.slaStatus}</span>{(t.slaStatus === 'On track' || t.slaStatus === 'At risk') && <div className="muted small">due {formatDateTime(t.resolutionDueAt)}</div>}</> },
   { key: 'agent', label: 'Agent', sort: 'agent', width: 120, render: (t) => t.agentName || <span className="muted">—</span>, defaultOff: true },
   { key: 'updated', label: 'Last updated', sort: 'updated', width: 140, render: (t) => (t.updatedAt ? formatDateTime(t.updatedAt) : '') },
@@ -68,8 +69,6 @@ export function TicketList({ customerId }: { customerId?: number }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [users, setUsers] = useState<UserOption[]>([]);
-  const [categories, setCategories] = useState<TicketCategoryRow[]>([]);
-  const [engineers, setEngineers] = useState<{ id: number; engineerName: string }[]>([]);
   const [search, setSearch] = useState(get('q'));
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -115,9 +114,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
   useEffect(() => setSelected(new Set()), [listUrl]);
   useEffect(() => {
     api<UserOption[]>('GET', '/user-options').then(setUsers).catch(() => undefined);
-    api<TicketCategoryRow[]>('GET', '/ticket-categories').then((r) => setCategories(r.filter((c) => !c.parentId))).catch(() => undefined);
-    if (user?.perms.Engineer?.read) api<{ items: { id: number; engineerName: string }[] }>('GET', '/engineers?page=1').then((r) => setEngineers(r.items)).catch(() => undefined);
-  }, [user]);
+  }, []);
 
   const update = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -196,22 +193,25 @@ export function TicketList({ customerId }: { customerId?: number }) {
   const allCount = [...counts.values()].reduce((a, b) => a + b, 0);
   const pageIds = data?.items.map((t) => t.id) ?? [];
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
-  const anyFilter = ['q', 'priority', 'sla', 'agentId', 'coverage', 'categoryId', 'engineerId', 'from', 'to', 'overdue', 'customerId'].some((k) => get(k));
+  const anyFilter = ['q', 'priority', 'sla', 'agentId', 'coverage', 'categoryId', 'engineerId', 'from', 'to', 'overdue', 'customerId'].some((k) => get(k)) || status !== 'open';
+  const columnWidth = (c: Col) => Math.max(c.key === 'ticketNo' ? 150 : 90, widths[c.key] ?? c.width);
   const canWrite = !!user?.perms.Ticket?.write;
   const newUrl = customerId ? `/tickets/new?customerId=${customerId}` : '/tickets/new';
   const first = data ? (data.page - 1) * data.pageSize + 1 : 0;
   const last = data ? Math.min(data.total, data.page * data.pageSize) : 0;
+  const resetFilters = () => setParams(new URLSearchParams(customerId ? { customerId: String(customerId) } : {}));
 
   return (
     <div className="wo">
-      <div className={customerId ? 'section-head' : 'page-head'}>
-        <div>
+      <div className={customerId ? 'section-head wo-head' : 'page-head wo-head'}>
+        <div className="wo-title">
           {customerId ? <h2 className="section-title">Work Orders</h2> : <h1>Work Orders {data && <span className="count-pill">{data.total}</span>}</h1>}
-          {!customerId && <p className="muted">Customer complaints and requests. Open ones first; click a column to sort.</p>}
+          {!customerId && <p className="muted small">Track, filter and manage service work orders.</p>}
         </div>
-        <div className="head-actions">
+        <div className="wo-head-actions">
           <button type="button" className="btn btn-secondary btn-small btn-ico" onClick={() => void load()} title="Refresh" aria-label="Refresh" disabled={busy}>
             <RefreshCw size={15} className={busy ? 'spin' : ''} />
+            <span className="hide-sm">Refresh</span>
           </button>
           {(canExport || canPrint) && (
             <Menu label={<><Download size={15} aria-hidden="true" /> Export</>}>
@@ -229,111 +229,87 @@ export function TicketList({ customerId }: { customerId?: number }) {
           )}
           <Can doc="Ticket" action="create">
             <Link to={newUrl} className="btn btn-small btn-ico">
-              <Plus size={15} aria-hidden="true" /> New work order
+              <Plus size={15} aria-hidden="true" /> New Work Order
             </Link>
           </Can>
         </div>
       </div>
 
-      <div className="status-bar" role="tablist" aria-label="Status">
-        <StatusTab on={status === 'open'} label="Open" n={openCount} onClick={() => update({ status: '' })} />
-        {STATUSES.map((s) => (
-          <StatusTab key={s} on={status === s} label={s} n={counts.get(s) ?? 0} onClick={() => update({ status: s })} />
-        ))}
-        <StatusTab on={status === 'all'} label="All" n={allCount} onClick={() => update({ status: 'all' })} />
-      </div>
-
-      <form className="filters wo-filters" onSubmit={submit}>
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Work order no., subject, customer, site, caller, mobile" aria-label="Search work orders" className="wo-search" />
-        <select value={get('priority')} onChange={(e) => update({ priority: e.target.value })} aria-label="Priority">
-          <option value="">Any priority</option>
-          {['P1', 'P2', 'P3', 'P4'].map((p) => (
-            <option key={p}>{p}</option>
-          ))}
-        </select>
-        <select value={get('sla')} onChange={(e) => update({ sla: e.target.value })} aria-label="SLA">
-          <option value="">Any SLA</option>
-          {['On track', 'At risk', 'Breached', 'Met'].map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-        <select value={get('coverage')} onChange={(e) => update({ coverage: e.target.value })} aria-label="Coverage">
-          <option value="">Any coverage</option>
-          {['AMC', 'Warranty', 'Chargeable'].map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-        <select value={get('categoryId')} onChange={(e) => update({ categoryId: e.target.value })} aria-label="Category">
-          <option value="">Any category</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.categoryName}
-            </option>
-          ))}
-        </select>
-        {engineers.length > 0 && (
-          <select value={get('engineerId')} onChange={(e) => update({ engineerId: e.target.value })} aria-label="Engineer">
-            <option value="">Any engineer</option>
-            {engineers.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.engineerName}
-              </option>
+      <form className="wo-toolbar" onSubmit={submit}>
+        <div className="wo-filter-group wo-filter-search">
+          <label className="wo-filter-label" htmlFor="wo-search">Search</label>
+          <input id="wo-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="WO no., subject, customer…" aria-label="Search work orders" className="wo-search" />
+        </div>
+        <div className="wo-filter-group">
+          <label className="wo-filter-label" htmlFor="wo-status">Status</label>
+          <select id="wo-status" value={status} onChange={(e) => update({ status: e.target.value === 'open' ? '' : e.target.value })} aria-label="Status">
+            <option value="all">All ({allCount})</option>
+            <option value="open">Open ({openCount})</option>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>{s} ({counts.get(s) ?? 0})</option>
             ))}
           </select>
-        )}
-        <select value={get('agentId')} onChange={(e) => update({ agentId: e.target.value })} aria-label="Agent">
-          <option value="">Any agent</option>
-          {user && <option value={user.id}>Mine</option>}
-          {users
-            .filter((u) => u.isActive && u.id !== user?.id)
-            .map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.fullName || u.username}
-              </option>
+        </div>
+        <div className="wo-filter-group">
+          <label className="wo-filter-label" htmlFor="wo-priority">Priority</label>
+          <select id="wo-priority" value={get('priority')} onChange={(e) => update({ priority: e.target.value })} aria-label="Priority">
+            <option value="">Any priority</option>
+            {['P1', 'P2', 'P3', 'P4'].map((p) => (
+              <option key={p} value={p}>{p}</option>
             ))}
-        </select>
-        <label className="inline small">
-          Logged <input type="date" value={get('from')} onChange={(e) => update({ from: e.target.value })} aria-label="Logged from" />
-          – <input type="date" value={get('to')} onChange={(e) => update({ to: e.target.value })} aria-label="Logged to" />
-        </label>
-        <label className="inline small">
-          <input type="checkbox" checked={!!get('overdue')} onChange={(e) => update({ overdue: e.target.checked ? '1' : '' })} /> Overdue
-        </label>
-        <button type="submit" className="btn btn-secondary btn-small">
-          Search
-        </button>
-        {anyFilter && (
-          <button type="button" className="link-btn small" onClick={() => setParams(new URLSearchParams(status === 'open' ? {} : { status }))}>
-            Clear filters
-          </button>
-        )}
-        <span className="spacer" />
-        <Menu label={<><Save size={15} aria-hidden="true" /> Views</>} right>
-          <button type="button" onClick={saveView}>
-            Save current view…
-          </button>
-          {views.map((v) => (
-            <span key={v.name} className="menu-row">
-              <Link to={`?${v.query}`}>{v.name}</Link>
-              <button type="button" className="icon-only" onClick={() => removeView(v.name)} aria-label={`Delete view ${v.name}`} title="Delete">
-                <Trash2 size={14} />
+          </select>
+        </div>
+        <div className="wo-filter-group">
+          <label className="wo-filter-label" htmlFor="wo-agent">Agent</label>
+          <select id="wo-agent" value={get('agentId')} onChange={(e) => update({ agentId: e.target.value })} aria-label="Agent">
+            <option value="">Any agent</option>
+            {user && <option value={user.id}>Mine</option>}
+            {users
+              .filter((u) => u.isActive && u.id !== user?.id)
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.fullName || u.username}
+                </option>
+              ))}
+          </select>
+        </div>
+        <div className="wo-filter-group wo-filter-date">
+          <span className="wo-filter-label">Date range</span>
+          <DateRange from={get('from')} to={get('to')} apply={update} />
+        </div>
+        <button type="submit" className="btn btn-secondary btn-small">Search</button>
+        <div className="wo-actions-row">
+          <label className="inline small wo-overdue">
+            <input type="checkbox" checked={!!get('overdue')} onChange={(e) => update({ overdue: e.target.checked ? '1' : '' })} /> Overdue
+          </label>
+          <button type="button" className="link-btn small" onClick={() => { setSearch(''); resetFilters(); }}>Reset</button>
+          <div className="wo-tools">
+            <Menu label={<><Save size={15} aria-hidden="true" /> Views</>} right>
+              <button type="button" onClick={saveView}>Save current view…</button>
+              {views.map((v) => (
+                <span key={v.name} className="menu-row">
+                  <Link to={`?${v.query}`}>{v.name}</Link>
+                  <button type="button" className="icon-only" onClick={() => removeView(v.name)} aria-label={`Delete view ${v.name}`} title="Delete">
+                    <Trash2 size={14} />
+                  </button>
+                </span>
+              ))}
+              {!views.length && <small className="muted menu-note">Saved views are kept on this computer.</small>}
+            </Menu>
+            <Menu label={<><Columns3 size={15} aria-hidden="true" /> Columns</>} right>
+              {allCols
+                .filter((c) => !c.always)
+                .map((c) => (
+                  <label key={c.key} className="menu-check">
+                    <input type="checkbox" checked={!hidden.includes(c.key)} onChange={() => toggleCol(c.key)} /> {c.label}
+                  </label>
+                ))}
+              <button type="button" onClick={() => (setHidden([]), store.set(colKey, []), setWidths({}), store.set(widthKey, {}))}>
+                Show all, reset widths
               </button>
-            </span>
-          ))}
-          {!views.length && <small className="muted menu-note">Saved views are kept on this computer.</small>}
-        </Menu>
-        <Menu label={<><Columns3 size={15} aria-hidden="true" /> Columns</>} right>
-          {allCols
-            .filter((c) => !c.always)
-            .map((c) => (
-              <label key={c.key} className="menu-check">
-                <input type="checkbox" checked={!hidden.includes(c.key)} onChange={() => toggleCol(c.key)} /> {c.label}
-              </label>
-            ))}
-          <button type="button" onClick={() => (setHidden([]), store.set(colKey, []), setWidths({}), store.set(widthKey, {}))}>
-            Show all, reset widths
-          </button>
-        </Menu>
+            </Menu>
+          </div>
+        </div>
       </form>
 
       {msg && <div className={`alert ${msg.ok ? 'alert-success' : 'alert-error'}`}>{msg.text}</div>}
@@ -379,23 +355,25 @@ export function TicketList({ customerId }: { customerId?: number }) {
       )}
 
       <div className="table-wrap wo-table-wrap">
-        <table className="wo-table">
+        <table className="wo-table" style={{ width: cols.reduce((sum, c) => sum + columnWidth(c), 100) }}>
           <colgroup>
-            <col style={{ width: 36 }} />
+            <col style={{ width: 40 }} />
             {cols.map((c) => (
-              <col key={c.key} style={{ width: widths[c.key] ?? c.width }} />
+              <col key={c.key} style={{ width: columnWidth(c) }} />
             ))}
-            <col style={{ width: 48 }} />
+            <col style={{ width: 60 }} />
           </colgroup>
           <thead>
             <tr>
-              <th className="sel">
+              <th className="sel wo-sticky-sel">
                 <input type="checkbox" checked={allOnPage} onChange={() => setSelected(allOnPage ? new Set([...selected].filter((id) => !pageIds.includes(id))) : new Set([...selected, ...pageIds]))} aria-label="Select all on this page" />
               </th>
               {cols.map((c) => {
                 const on = get('sort') === c.sort;
+                const sticky = c.key === 'ticketNo' ? ' wo-sticky-id' : '';
+                const wrap = ['subject', 'customer', 'site', 'contact', 'engineers'].includes(c.key) ? ' wo-wrap' : '';
                 return (
-                  <th key={c.key} className={c.num ? 'num' : undefined} aria-sort={on ? (get('dir') === 'asc' ? 'ascending' : 'descending') : undefined}>
+                  <th key={c.key} className={`${c.num ? 'num ' : ''}${sticky}${wrap}`.trim() || undefined} aria-sort={on ? (get('dir') === 'asc' ? 'ascending' : 'descending') : undefined}>
                     {c.sort ? (
                       <button type="button" className={`th-sort${on ? ' on' : ''}`} onClick={() => sortBy(c.sort!)}>
                         {c.label}
@@ -404,11 +382,11 @@ export function TicketList({ customerId }: { customerId?: number }) {
                     ) : (
                       c.label
                     )}
-                    <Resizer onResize={(dx, start) => setWidth(c.key, start + dx)} start={widths[c.key] ?? c.width} />
+                    <Resizer onResize={(dx, start) => setWidth(c.key, start + dx)} start={columnWidth(c)} />
                   </th>
                 );
               })}
-              <th aria-label="Actions" />
+              <th className="wo-sticky-actions" aria-label="Actions" />
             </tr>
           </thead>
           <tbody>
@@ -424,21 +402,26 @@ export function TicketList({ customerId }: { customerId?: number }) {
             {data?.items.length === 0 && (
               <tr>
                 <td colSpan={cols.length + 2} className="empty">
-                  No work orders match. {anyFilter && 'Try clearing the filters.'}
+                  No work orders match. {anyFilter && 'Try clearing the filters or resetting.'}
                 </td>
               </tr>
             )}
             {data?.items.map((t) => (
               <tr key={t.id} className={selected.has(t.id) ? 'row-selected' : undefined}>
-                <td className="sel">
+                <td className="sel wo-sticky-sel">
                   <input type="checkbox" checked={selected.has(t.id)} onChange={() => setSelected((s) => (s.has(t.id) ? (s.delete(t.id), new Set(s)) : new Set(s).add(t.id)))} aria-label={`Select ${t.ticketNo}`} />
                 </td>
-                {cols.map((c) => (
-                  <td key={c.key} className={c.num ? 'num' : undefined}>
-                    {c.render(t)}
-                  </td>
-                ))}
-                <td>
+                {cols.map((c) => {
+                  const sticky = c.key === 'ticketNo' ? ' wo-sticky-id' : '';
+                  const wrap = ['subject', 'customer', 'site', 'contact', 'engineers'].includes(c.key) ? ' wo-wrap' : '';
+                  const cls = `${c.num ? 'num ' : ''}${sticky}${wrap}`.trim();
+                  return (
+                    <td key={c.key} className={cls || undefined}>
+                      {c.render(t)}
+                    </td>
+                  );
+                })}
+                <td className="wo-sticky-actions">
                   <RowMenu t={t} />
                 </td>
               </tr>
@@ -450,9 +433,12 @@ export function TicketList({ customerId }: { customerId?: number }) {
       {/* Phones: cards */}
       <div className="wo-cards">
         {data?.items.map((t) => (
-          <Link key={t.id} to={`/tickets/${t.id}`} className="card wo-card">
+          <article key={t.id} className="card wo-card">
             <div className="wo-card-top">
-              <span className="mono">{t.ticketNo}</span>
+              <Link className="mono" to={`/tickets/${t.id}`}>{t.ticketNo}</Link>
+              <RowMenu t={t} />
+            </div>
+            <div className="wo-card-badges">
               <span className={PRIORITY_BADGE[t.priority] ?? 'badge'}>{t.priority}</span>
               <span className={STATUS_BADGE[t.status] ?? 'badge'}>{t.status}</span>
             </div>
@@ -464,7 +450,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
             <span className="small">
               <span className={SLA_BADGE[t.slaStatus] ?? 'badge'}>{t.slaStatus}</span> {t.engineers && `· ${t.engineers}`} {t.scheduledDate && `· visit ${day(t.scheduledDate)}`}
             </span>
-          </Link>
+          </article>
         ))}
       </div>
 
@@ -481,13 +467,13 @@ export function TicketList({ customerId }: { customerId?: number }) {
             ))}
           </select>
           <button type="button" className="btn btn-secondary btn-small" disabled={data.page <= 1} onClick={() => update({ page: String(data.page - 1) })}>
-            ‹ Previous
+            ← Previous
           </button>
           <span className="small">
             Page {data.page} of {data.pages}
           </span>
           <button type="button" className="btn btn-secondary btn-small" disabled={data.page >= data.pages} onClick={() => update({ page: String(data.page + 1) })}>
-            Next ›
+            Next →
           </button>
         </div>
       )}
@@ -506,41 +492,11 @@ function describe(p: URLSearchParams) {
   return parts.join(' · ');
 }
 
-function StatusTab({ on, label, n, onClick }: { on: boolean; label: string; n: number; onClick: () => void }) {
-  return (
-    <button type="button" role="tab" aria-selected={on} className={`status-tab${on ? ' on' : ''}`} onClick={onClick}>
-      {label} <span className="count">{n}</span>
-    </button>
-  );
-}
-
-function Menu({ label, children, right }: { label: ReactNode; children: ReactNode; right?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, []);
-  return (
-    <div className="qcreate" ref={box}>
-      <button type="button" className="btn btn-secondary btn-small btn-ico" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu">
-        {label}
-      </button>
-      {open && (
-        <div className={`menu-panel${right ? ' right' : ''}`} role="menu" onClick={(e) => (e.target as HTMLElement).closest('a,button:not(.icon-only)') && setOpen(false)}>
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function RowMenu({ t }: { t: TicketRow }) {
   const { user } = useAuth();
   const closed = ['Resolved', 'Closed', 'Cancelled'].includes(t.status);
   return (
-    <Menu label={<MoreHorizontal size={16} aria-label="Actions" />} right>
+    <Menu label={<MoreHorizontal size={16} aria-label="Actions" />} right iconOnly>
       <Link to={`/tickets/${t.id}`}>Open</Link>
       {!closed && user?.perms.Ticket?.write && <Link to={`/tickets/${t.id}/edit`}>Edit</Link>}
       {!closed && user?.perms['Service Call']?.create && <Link to={`/tickets/${t.id}/assign`}>Assign engineer</Link>}

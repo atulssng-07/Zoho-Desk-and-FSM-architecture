@@ -1,3 +1,4 @@
+import { matchesTicketNumber } from '../tickets/number-search.js';
 import { checkFloor } from './history.service.js';
 import { checkSerialForCustomer, type SerialCheck, type SerialDeps } from '../serials/serials.service.js';
 import type { SerialSnapshot } from '../db/schema.js';
@@ -5,7 +6,7 @@ import type { SerialSnapshot } from '../db/schema.js';
  * 1.9 Ticket and 1.11 Ticket Activity (timeline).
  *
  * The rules come from "Phase 1 workflow rules" in the spec:
- *  - number TKT-YYMM-#### (serial restarts each month)
+ *  - number WO-YYMM-#### (serial restarts each month; legacy TKT- numbers remain searchable)
  *  - site, contact and assets must belong to the customer; assets to the site
  *  - sub-category must be a child of the category
  *  - coverage: asset in warranty -> Warranty; else an AMC in force at the site
@@ -30,7 +31,6 @@ import { siteFloors,
   contacts,
   COVERAGES,
   customers,
-  docCounters,
   PRIORITIES,
   RESOLUTION_TYPES,
   sites,
@@ -159,7 +159,17 @@ function ticketConditions(query: TicketListQuery, timezone: string, viewer?: { u
   const q = query.q?.trim();
   if (q) {
     const p = likePattern(q);
-    conditions.push(or(ilike(tickets.ticketNo, p), ilike(tickets.subject, p), ilike(customers.customerName, p), ilike(sites.siteName, p), ilike(tickets.callerMobile, p), ilike(tickets.callerName, p), ilike(tickets.serialNo, p))!);
+    conditions.push(
+      or(
+        matchesTicketNumber(p),
+        ilike(tickets.subject, p),
+        ilike(customers.customerName, p),
+        ilike(sites.siteName, p),
+        ilike(tickets.callerMobile, p),
+        ilike(tickets.callerName, p),
+        ilike(tickets.serialNo, p),
+      )!,
+    );
   }
   if (withStatus) {
     if (query.status === 'open') conditions.push(inArray(tickets.status, OPEN_STATUSES));
@@ -770,13 +780,21 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
 }
 
 async function nextTicketNo(tx: Tx, ctx: Ctx): Promise<string> {
-  const key = `TKT-${ctx.today.slice(2, 4)}${ctx.today.slice(5, 7)}`;
-  const [row] = await tx
-    .insert(docCounters)
-    .values({ key, last: 1 })
-    .onConflictDoUpdate({ target: docCounters.key, set: { last: sql`${docCounters.last} + 1` } })
-    .returning({ last: docCounters.last });
-  return `${key}-${String(row!.last).padStart(4, '0')}`;
+  const yymm = `${ctx.today.slice(2, 4)}${ctx.today.slice(5, 7)}`;
+  const key = `WO-${yymm}`;
+  const legacyKey = `TKT-${yymm}`;
+  // Seed/advance WO counter from legacy TKT counter on first use so monthly numbering
+  // continues safely even before/without a data migration. Atomic via doc_counters row.
+  const result = await tx.execute<{ last: number }>(sql`
+    insert into doc_counters ("key", last)
+    values (${key}, coalesce((select last from doc_counters where "key" = ${legacyKey}), 0) + 1)
+    on conflict ("key") do update
+      set last = greatest(doc_counters.last + 1, excluded.last)
+    returning last
+  `);
+  const n = result.rows[0]?.last;
+  if (!n || !Number.isSafeInteger(n) || n < 1) throw new Error('Invalid Work Order counter');
+  return `${key}-${String(n).padStart(4, '0')}`;
 }
 
 async function log(tx: Db | Tx, ticketId: number, activityType: (typeof ACTIVITY_TYPES)[number], message: string, userId: number | null, isPublic = false) {

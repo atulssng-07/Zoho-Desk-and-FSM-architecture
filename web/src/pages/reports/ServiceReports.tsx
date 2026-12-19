@@ -1,6 +1,7 @@
 /** Service Reports module: list with filters, and the report page (read, PDF, verify / send back, history). */
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { DateRange, ListEmpty } from '../../components/ListControls';
 import { api, ApiError } from '../../api';
 import { useCan } from '../../App';
 import { Charges, Checklist, inr, PHOTO_CATEGORIES, STATUS_CLASS, when, type Context, type Report } from './shared';
@@ -25,7 +26,8 @@ type Row = {
   exceptions: boolean;
 };
 type List = { items: Row[]; total: number; page: number; pages: number; counts: { status: string; n: number }[] };
-const TABS = ['', 'Submitted', 'Rejected', 'Draft', 'Verified'] as const;
+const visitDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const statuses = { all: 'All statuses', Submitted: 'To verify', Rejected: 'Sent back', Draft: 'Draft', Verified: 'Verified' };
 
 export function ServiceReportList() {
   const [sp, setSp] = useSearchParams();
@@ -36,120 +38,131 @@ export function ServiceReportList() {
   const raw = sp.get('status') ?? (approver ? 'Submitted' : 'all');
   const status = raw === 'all' ? '' : raw;
   const page = Number(sp.get('page') ?? 1);
-  const param = (k: string, v: string) => {
-    const n = new URLSearchParams(sp);
-    if (v) n.set(k, v);
-    else n.delete(k);
-    if (k !== 'page') n.delete('page');
-    setSp(n, { replace: true });
+  const update = (changes: Record<string, string>) => {
+    const next = new URLSearchParams(sp);
+    for (const [key, value] of Object.entries(changes)) value ? next.set(key, value) : next.delete(key);
+    if (!('page' in changes)) next.delete('page');
+    setSp(next, { replace: true });
   };
+  const param = (key: string, value: string) => update({ [key]: value });
+  const reset = () => { setQ(''); setSp({}, { replace: true }); };
+  const clear = () => { setQ(''); setSp({ status: 'all' }, { replace: true }); };
+  const search = sp.get('q') ?? '';
+  useEffect(() => setQ(search), [search]);
   useEffect(() => {
+    let current = true;
+    setData(null);
+    setError('');
     const qs = new URLSearchParams();
     for (const k of ['q', 'from', 'to', 'rating']) if (sp.get(k)) qs.set(k, sp.get(k)!);
     if (status) qs.set('status', status);
     qs.set('page', String(page));
     api<List>('GET', `/service-reports?${qs}`)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load service reports.'));
+      .then(result => { if (current) setData(result); })
+      .catch(e => { if (current) setError(e instanceof ApiError ? e.message : 'Could not load service reports.'); });
+    return () => { current = false; };
   }, [sp, status, page]);
-  const count = (s: string) => (s ? data?.counts.find((c) => c.status === s)?.n ?? 0 : data?.counts.reduce((a, c) => a + c.n, 0) ?? 0);
+  const count = (key: string) => key === 'all'
+    ? data?.counts.reduce((sum, c) => sum + c.n, 0) ?? 0
+    : data?.counts.find(c => c.status === key)?.n ?? 0;
+  const filtered = count('all') > 0 || ['q', 'from', 'to', 'rating', 'page'].some(key => sp.get(key));
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <h1>Service Reports</h1>
+    <div className="wo service-list">
+      <div className="page-head wo-head">
+        <div className="wo-title">
+          <h1>Service Reports {data && <span className="count-pill">{data.total}</span>}</h1>
+          <p className="muted small">Track, review and verify service reports.</p>
+        </div>
       </div>
-      <div className="status-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t || 'all'} type="button" role="tab" aria-selected={status === t} className={`status-tab${status === t ? ' active' : ''}`} onClick={() => param('status', t || 'all')}>
-            {t === 'Submitted' ? 'To verify' : t === 'Rejected' ? 'Sent back' : t || 'All'} <span className="count">{count(t)}</span>
-          </button>
-        ))}
-      </div>
-      <form
-        className="filters card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          param('q', q.trim());
-        }}
-      >
-        <input type="search" placeholder="Report, work order, visit, customer or site" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
-        <label className="small">
-          From <input type="date" value={sp.get('from') ?? ''} onChange={(e) => param('from', e.target.value)} />
+      <form className="wo-toolbar report-filters" onSubmit={e => { e.preventDefault(); param('q', q.trim()); }}>
+        <label className="wo-filter-group wo-filter-search">
+          <span className="wo-filter-label">Search</span>
+          <input type="search" placeholder="Search report, work order, visit, customer or site..." value={q} onChange={e => setQ(e.target.value)} />
         </label>
-        <label className="small">
-          To <input type="date" value={sp.get('to') ?? ''} onChange={(e) => param('to', e.target.value)} />
+        <label className="wo-filter-group">
+          <span className="wo-filter-label">Status</span>
+          <select value={status || 'all'} onChange={e => param('status', e.target.value)} aria-label="Status">
+            {Object.entries(statuses).map(([key, title]) => (
+              <option key={key} value={key}>{title}{data ? ` (${count(key)})` : ''}</option>
+            ))}
+          </select>
         </label>
-        <select value={sp.get('rating') ?? ''} onChange={(e) => param('rating', e.target.value)} aria-label="Rating">
-          <option value="">Any rating</option>
-          {[5, 4, 3, 2, 1].map((n) => (
-            <option key={n} value={n}>
-              {n} ★
-            </option>
-          ))}
-        </select>
+        <label className="wo-filter-group">
+          <span className="wo-filter-label">Rating</span>
+          <select value={sp.get('rating') ?? ''} onChange={e => param('rating', e.target.value)} aria-label="Rating">
+            <option value="">Any rating</option>
+            {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{n} ★</option>)}
+          </select>
+        </label>
+        <div className="wo-filter-group wo-filter-date">
+          <span className="wo-filter-label">Visit date</span>
+          <DateRange from={sp.get('from') ?? ''} to={sp.get('to') ?? ''} apply={update} />
+        </div>
         <button className="btn btn-secondary btn-small">Search</button>
+        <button type="button" className="link-btn small list-reset" onClick={reset}>Reset</button>
       </form>
-      {error && <div className="alert alert-error">{error}</div>}
-      {!data ? (
-        <div className="muted">Loading…</div>
+      {error ? <div role="alert" className="alert alert-error">{error}</div> : !data ? (
+        <div className="muted" role="status">Loading…</div>
       ) : data.items.length === 0 ? (
-        <div className="card empty">No service reports here.</div>
+        <ListEmpty reports filtered={filtered} clear={clear} />
       ) : (
-        <div className="card table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Report</th>
-                <th>Work order / visit</th>
-                <th>Customer · site</th>
-                <th>Engineer</th>
-                <th>Visit date</th>
-                <th>Equipment</th>
-                <th>Rating</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <Link to={`/service-reports/${r.id}`} className="mono">
-                      {r.reportNo}
-                    </Link>
-                    {r.pdfAttachmentId && (
-                      <a href={`/api/service-reports/${r.id}/pdf`} target="_blank" rel="noreferrer" className="small" style={{ marginLeft: 6 }}>
-                        PDF
-                      </a>
-                    )}
-                  </td>
-                  <td className="small">
-                    {r.ticketNo && <Link to={`/tickets/${r.ticketId}`}>{r.ticketNo}</Link>}
-                    <div>
-                      <Link to={`/calls/${r.callId}`} className="muted">
-                        {r.callNo}
-                      </Link>
-                    </div>
-                  </td>
-                  <td>
-                    {r.customerName}
-                    <div className="small muted">{r.siteName}</div>
-                  </td>
-                  <td className="small">{r.engineerName}</td>
-                  <td className="small">{r.visitDate ?? '—'}</td>
-                  <td className="small">
-                    {r.equipmentStatus || '—'}
-                    {r.followUpRequired && <span className="chip chip-warn">Follow-up</span>}
-                    {r.exceptions && <span className="chip chip-warn" title="Customer not available, signature refused or no completion photo">Exception</span>}
-                  </td>
-                  <td className={r.rating != null && r.rating < 3 ? 'text-bad' : ''}>{r.rating ? `${r.rating} ★` : '—'}</td>
-                  <td>
-                    <span className={`chip ${STATUS_CLASS[r.status] ?? ''}`}>{r.status === 'Submitted' ? 'To verify' : r.status}</span>
-                  </td>
+        <>
+          <div className="table-wrap list-scroll" role="region" aria-label="Service reports" tabIndex={0}>
+            <table className="report-table">
+              <thead>
+                <tr>
+                  <th>Report</th>
+                  <th>Work order / visit</th>
+                  <th>Customer · site</th>
+                  <th>Engineer</th>
+                  <th>Visit date</th>
+                  <th>Equipment</th>
+                  <th>Rating</th>
+                  <th>Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.items.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <Link to={`/service-reports/${r.id}`} className="mono">
+                        {r.reportNo}
+                      </Link>
+                      {r.pdfAttachmentId && (
+                        <a href={`/api/service-reports/${r.id}/pdf`} target="_blank" rel="noreferrer" className="small" style={{ marginLeft: 6 }}>
+                          PDF
+                        </a>
+                      )}
+                    </td>
+                    <td className="small">
+                      {r.ticketNo && <Link to={`/tickets/${r.ticketId}`}>{r.ticketNo}</Link>}
+                      <div>
+                        <Link to={`/calls/${r.callId}`} className="muted">
+                          {r.callNo}
+                        </Link>
+                      </div>
+                    </td>
+                    <td>
+                      {r.customerName}
+                      <div className="small muted">{r.siteName}</div>
+                    </td>
+                    <td className="small">{r.engineerName}</td>
+                    <td className="small">{r.visitDate ? visitDate.format(new Date(r.visitDate)) : '—'}</td>
+                    <td className="small">
+                      {r.equipmentStatus || '—'}
+                      {r.followUpRequired && <span className="chip chip-warn">Follow-up</span>}
+                      {r.exceptions && <span className="chip chip-warn" title="Customer not available, signature refused or no completion photo">Exception</span>}
+                    </td>
+                    <td className={r.rating != null && r.rating < 3 ? 'text-bad' : ''}>{r.rating ? `${r.rating} ★` : '—'}</td>
+                    <td>
+                      <span className={`badge ${STATUS_CLASS[r.status] ?? ''}`}>{statuses[r.status as keyof typeof statuses] ?? r.status}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {data.pages > 1 && (
             <div className="pager">
               <button type="button" className="btn btn-small btn-secondary" disabled={page <= 1} onClick={() => param('page', String(page - 1))}>
@@ -163,7 +176,7 @@ export function ServiceReportList() {
               </button>
             </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );

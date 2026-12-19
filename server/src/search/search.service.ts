@@ -2,6 +2,7 @@
  * Global search (top bar): work orders, visits, customers, contacts, sites, assets, engineers, AMC.
  * Only the kinds the user can read in full are searched; at most 5 hits each.
  */
+import { matchesTicketNumber } from '../tickets/number-search.js';
 import { and, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { Access } from '../auth/permissions.js';
 import { level } from '../auth/permissions.js';
@@ -28,7 +29,7 @@ export async function globalSearch(db: Db, access: Access, raw: string) {
         .select({ id: tickets.id, no: tickets.ticketNo, subject: tickets.subject, status: tickets.status, customer: customers.customerName })
         .from(tickets)
         .innerJoin(customers, eq(customers.id, tickets.customerId))
-        .where(and(isNull(tickets.deletedAt), or(ilike(tickets.ticketNo, like), ilike(tickets.subject, like), ilike(tickets.callerName, like), phone(tickets.callerMobile))))
+        .where(and(isNull(tickets.deletedAt), or(matchesTicketNumber(like), ilike(tickets.subject, like), ilike(tickets.callerName, like), phone(tickets.callerMobile))))
         .orderBy(desc(tickets.id))
         .limit(LIMIT)
         .then((r) => void push('workorder', 'Work Orders', r.map((x) => ({ kind: 'workorder', id: x.id, title: `${x.no} · ${x.subject}`, sub: `${x.customer} · ${x.status}`, to: `/tickets/${x.id}` })))),

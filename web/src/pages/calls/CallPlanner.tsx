@@ -21,6 +21,8 @@ import {
   type Zone,
 } from '../../api';
 import { Can, useCan } from '../../App';
+import { SlidersHorizontal } from 'lucide-react';
+import { DateRange, ListEmpty, Menu } from '../../components/ListControls';
 import { DayView, HistoryView, MapDayView, useScheduler } from './PlannerViews';
 
 const VIEWS = [
@@ -56,37 +58,39 @@ export function CallPlanner() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Call Planner</h1>
-          <p className="muted">Every service call and site visit, from new to completed. Nothing drops off this list when its status changes.</p>
+      <div className="wo planner-head">
+        <div className="page-head wo-head">
+          <div className="wo-title">
+            <h1>Call Planner</h1>
+            <p className="muted small">Schedule visits and track service calls.</p>
+          </div>
+          <div className="wo-head-actions">
+            <Can doc="Rate Card" action="read">
+              <Link to="/rate-card" className="btn btn-secondary btn-small btn-ico">
+                Rate Card
+              </Link>
+            </Can>
+            <Can doc="Service Call" action="create">
+              <Link to="/calls/new" className="btn btn-small btn-ico">
+                + New Service Call
+              </Link>
+            </Can>
+          </div>
         </div>
-        <div className="row-actions">
-          <Can doc="Rate Card" action="read">
-            <Link to="/rate-card" className="btn btn-secondary">
-              Rate Card
-            </Link>
-          </Can>
-          <Can doc="Service Call" action="create">
-            <Link to="/calls/new" className="btn">
-              + New service call
-            </Link>
-          </Can>
-        </div>
+        {overdue > 0 && view !== 'list' && (
+          <div className="alert alert-error overdue-alert">
+            ⚠ {overdue} visit{overdue === 1 ? ' is' : 's are'} past {overdue === 1 ? 'its' : 'their'} date and not done.{' '}
+            <Link to="/planner?view=list&overdue=1&status=all">Show {overdue === 1 ? 'it' : 'them'}</Link>
+          </div>
+        )}
+        <nav className="tabs planner-views" aria-label="Views">
+          {VIEWS.map(([k, label]) => (
+            <a key={k} aria-current={view === k ? 'page' : undefined} href={`?${new URLSearchParams({ ...Object.fromEntries(params), view: k })}`} className={view === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setView(k); }}>
+              {label}
+            </a>
+          ))}
+        </nav>
       </div>
-      {overdue > 0 && view !== 'list' && (
-        <div className="alert alert-error overdue-alert">
-          ⚠ {overdue} visit{overdue === 1 ? ' is' : 's are'} past {overdue === 1 ? 'its' : 'their'} date and not done.{' '}
-          <Link to="/planner?view=list&overdue=1&status=all">Show {overdue === 1 ? 'it' : 'them'}</Link>
-        </div>
-      )}
-      <nav className="tabs" aria-label="Views">
-        {VIEWS.map(([k, label]) => (
-          <a key={k} href={`?view=${k}`} className={view === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setView(k); }}>
-            {label}
-          </a>
-        ))}
-      </nav>
       {view === 'list' && <ListView meta={meta} zones={zones} engineers={engineers} />}
       {view === 'board' && <BoardView zones={zones} />}
       {view === 'calendar' && <CalendarView />}
@@ -126,6 +130,8 @@ function CallCard({ c, draggable, onDragStart }: { c: CallRow; draggable?: boole
 
 // ---- List view ----------------------------------------------------------------------
 
+const advancedKeys = ['callType', 'coverage', 'zoneId', 'material', 'approval', 'unscheduled'];
+
 function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]; engineers: { id: number; engineerName: string }[] }) {
   const [params, setParams] = useSearchParams();
   const get = (k: string) => params.get(k) ?? '';
@@ -135,13 +141,40 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
   const keys = ['q', 'status', 'callType', 'priority', 'coverage', 'engineerId', 'zoneId', 'material', 'approval', 'from', 'to', 'unscheduled', 'invoice', 'completedOn', 'overdue', 'customerId', 'page'];
   const query = keys.map((k) => `${k}=${encodeURIComponent(get(k))}`).join('&');
 
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [onlyClosed, setOnlyClosed] = useState(false);
+  const activeCount = advancedKeys.filter(key => get(key)).length;
+  const explicit = keys.some(key => key !== 'status' && get(key));
+  const status = get('status') || 'open';
+  const searchParam = get('q');
+  useEffect(() => setSearch(searchParam), [searchParam]);
+  const reset = (all = false) => {
+    setSearch('');
+    setParams(all ? { view: 'list', status: 'all' } : { view: 'list' });
+  };
+
   useEffect(() => {
+    let current = true;
     setData(null);
+    setError('');
     const q = new URLSearchParams();
     for (const k of keys) if (get(k)) q.set(k, get(k));
     if (!get('status')) q.set('status', 'open');
     if (get('status') === 'all') q.delete('status');
-    api<CallList>('GET', `/calls?${q}`).then(setData).catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load calls.'));
+    api<CallList>('GET', `/calls?${q}`)
+      .then(result => {
+        if (!current) return;
+        setData(result);
+        setOnlyClosed(false);
+        // A default Open list can be empty even when completed calls exist.
+        if (!result.total && !explicit && status === 'open') {
+          api<CallList>('GET', '/calls?pageSize=10')
+            .then(probe => { if (current) setOnlyClosed(probe.total > 0); })
+            .catch(() => { /* Keep the Open result if the optional probe fails. */ });
+        }
+      })
+      .catch(e => { if (current) setError(e instanceof ApiError ? e.message : 'Could not load calls.'); });
+    return () => { current = false; };
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (changes: Record<string, string>) => {
@@ -157,48 +190,64 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
     e.preventDefault();
     update({ q: search.trim() });
   };
-  const sel = (k: string, label: string, options: (string | [string, string])[]) => (
-    <select value={get(k)} onChange={(e) => update({ [k]: e.target.value })} aria-label={label}>
-      <option value="">{label}</option>
-      {options.map((o) => (Array.isArray(o) ? <option key={o[0]} value={o[0]}>{o[1]}</option> : <option key={o}>{o}</option>))}
-    </select>
-  );
+  const select = (key: string, label: string, options: (string | [string, string])[]) => {
+    const advanced = advancedKeys.includes(key);
+    return (
+      <label className="wo-filter-group">
+        <span className="wo-filter-label">{label}</span>
+        <select value={advanced ? draft[key] ?? '' : get(key)} aria-label={label} onChange={e => {
+          const value = e.target.value;
+          if (advanced) setDraft(prev => ({ ...prev, [key]: value }));
+          else update({ [key]: value });
+        }}>
+          <option value="">Any {label.toLowerCase()}</option>
+          {options.map(o => Array.isArray(o) ? <option key={o[0]} value={o[0]}>{o[1]}</option> : <option key={o}>{o}</option>)}
+        </select>
+      </label>
+    );
+  };
 
   return (
-    <>
-      {error && <div className="alert alert-error">{error}</div>}
-      <form className="filters" onSubmit={submit}>
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Call / work order no., subject, customer, site" aria-label="Search calls" />
-        <select value={get('status') || 'open'} onChange={(e) => update({ status: e.target.value === 'open' ? '' : e.target.value })} aria-label="Status">
-          <option value="open">Open calls</option>
-          <option value="closed">Completed / cancelled</option>
-          <option value="all">All calls</option>
-          {(meta?.callStatuses ?? []).map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-        {sel('callType', 'Any type', meta?.optionsAll.callTypes ?? [])}
-        {sel('priority', 'Any priority', ['P1', 'P2', 'P3', 'P4'])}
-        {sel('coverage', 'Any coverage', ['Warranty', 'AMC', 'Chargeable'])}
-        {sel('engineerId', 'Any engineer', engineers.map((e) => [String(e.id), e.engineerName] as [string, string]))}
-        {sel('zoneId', 'Any zone', zones.map((z) => [String(z.id), z.name] as [string, string]))}
-        {sel('material', 'Material: any', meta?.materialStatuses ?? [])}
-        {sel('approval', 'Approval: any', ['Pending', 'Approved', 'Rejected', 'Not needed'])}
-        <label className="small muted">
-          From <input type="date" value={get('from')} onChange={(e) => update({ from: e.target.value })} aria-label="Scheduled from" />
+    <div className="wo service-list">
+      <form className="wo-toolbar planner-filters" onSubmit={submit}>
+        <label className="wo-filter-group wo-filter-search">
+          <span className="wo-filter-label">Search</span>
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search call, work order, customer or site..." aria-label="Search calls" />
         </label>
-        <label className="small muted">
-          to <input type="date" value={get('to')} onChange={(e) => update({ to: e.target.value })} aria-label="Scheduled to" />
+        <label className="wo-filter-group">
+          <span className="wo-filter-label">Call status</span>
+          <select value={status} onChange={e => update({ status: e.target.value === 'open' ? '' : e.target.value })} aria-label="Call status">
+            <option value="open">Open calls</option>
+            <option value="closed">Completed / cancelled</option>
+            <option value="all">All calls</option>
+            {(meta?.callStatuses ?? []).map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
         </label>
-        <label className="check-item small">
-          <input type="checkbox" checked={!!get('unscheduled')} onChange={(e) => update({ unscheduled: e.target.checked ? '1' : '' })} /> Not scheduled
-        </label>
-        <button type="submit" className="btn btn-secondary">
-          Search
-        </button>
-        <Link to="/planner?view=list" className="link small">
-          Clear
-        </Link>
+        {select('priority', 'Priority', ['P1', 'P2', 'P3', 'P4'])}
+        {select('engineerId', 'Engineer', engineers.map(e => [String(e.id), e.engineerName]))}
+        <div className="wo-filter-group wo-filter-date">
+          <span className="wo-filter-label">Scheduled date</span>
+          <DateRange from={get('from')} to={get('to')} apply={update} />
+        </div>
+        <button type="submit" className="btn btn-secondary btn-small">Search</button>
+        <div className="planner-tools">
+          <Menu right dialog="More Filters" onOpen={() => setDraft(Object.fromEntries(advancedKeys.map(k => [k, get(k)])))}
+            label={<><SlidersHorizontal size={14} />More Filters{activeCount > 0 && ` (${activeCount})`}</>}>
+            {select('callType', 'Call type', meta?.optionsAll.callTypes ?? [])}
+            {select('coverage', 'Coverage', ['Warranty', 'AMC', 'Chargeable'])}
+            {select('zoneId', 'Zone', zones.map(z => [String(z.id), z.name]))}
+            {select('material', 'Material status', meta?.materialStatuses ?? [])}
+            {select('approval', 'Approval status', ['Pending', 'Approved', 'Rejected', 'Not needed'])}
+            <label className="inline small">
+              <input type="checkbox" checked={!!draft.unscheduled} onChange={e => setDraft({ ...draft, unscheduled: e.target.checked ? '1' : '' })} /> Not scheduled
+            </label>
+            <button type="button" onClick={() => update(draft)}>Apply</button>
+            <button type="button" onClick={() => update(Object.fromEntries(advancedKeys.map(k => [k, ''])))}>Clear</button>
+          </Menu>
+          <button type="button" className="link-btn small list-reset" onClick={() => reset()}>Reset</button>
+        </div>
       </form>
       {(['invoice', 'completedOn', 'overdue', 'customerId'] as const).some((k) => get(k)) && (
         <p className="filter-chips small">
@@ -216,93 +265,85 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
         </p>
       )}
 
-      <div className="table-wrap">
-        <table className="planner-table">
-          <thead>
-            <tr>
-              <th>Call</th>
-              <th>Customer / Site</th>
-              <th>Contact</th>
-              <th>Type · Category</th>
-              <th>Subject</th>
-              <th>Priority</th>
-              <th>Coverage · Charge</th>
-              <th>Engineer</th>
-              <th>Scheduled</th>
-              <th>Status</th>
-              <th>SLA</th>
-              <th>Material</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!data && (
+      {error ? <div role="alert" className="alert alert-error">{error}</div> : !data ? (
+        <div role="status" className="muted">Loading…</div>
+      ) : !data.items.length ? (
+        <ListEmpty filtered={explicit || onlyClosed || !['open', 'all'].includes(status)} clear={() => reset(true)} />
+      ) : (
+        <div className="table-wrap list-scroll" role="region" aria-label="Service calls" tabIndex={0}>
+          <table className="planner-table">
+            <thead>
               <tr>
-                <td colSpan={12} className="empty">
-                  Loading…
-                </td>
+                <th>Call</th>
+                <th>Customer / Site</th>
+                <th>Contact</th>
+                <th>Type · Category</th>
+                <th>Subject</th>
+                <th>Priority</th>
+                <th>Coverage · Charge</th>
+                <th>Engineer</th>
+                <th>Scheduled</th>
+                <th>Status</th>
+                <th>SLA</th>
+                <th>Material</th>
               </tr>
-            )}
-            {data?.items.length === 0 && (
-              <tr>
-                <td colSpan={12} className="empty">
-                  No calls found.
-                </td>
-              </tr>
-            )}
-            {data?.items.map((c) => (
-              <tr key={c.id}>
-                <td className="mono">
-                  <Link to={`/calls/${c.id}`}>{c.callNo}</Link>
-                  {c.ticketNo && (
-                    <div className="small">
-                      <Link to={`/tickets/${c.ticketId}`}>{c.ticketNo}</Link>
+            </thead>
+            <tbody>
+              {data.items.map((c) => (
+                <tr key={c.id}>
+                  <td className="mono">
+                    <Link to={`/calls/${c.id}`}>{c.callNo}</Link>
+                    {c.ticketNo && (
+                      <div className="small">
+                        <Link to={`/tickets/${c.ticketId}`}>{c.ticketNo}</Link>
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    {c.customerName}
+                    <div className="muted small">
+                      {c.siteName}, {c.city} · {c.zone}
                     </div>
-                  )}
-                </td>
-                <td>
-                  {c.customerName}
-                  <div className="muted small">
-                    {c.siteName}, {c.city} · {c.zone}
-                  </div>
-                </td>
-                <td>
-                  {c.contactName ?? '—'}
-                  {c.contactMobile && (
-                    <div className="small">
-                      <a href={`tel:${c.contactMobile}`}>{c.contactMobile}</a>
+                  </td>
+                  <td>
+                    {c.contactName ?? '—'}
+                    {c.contactMobile && (
+                      <div className="small">
+                        <a href={`tel:${c.contactMobile}`}>{c.contactMobile}</a>
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    {c.callType}
+                    <div className="muted small">{c.categoryName}</div>
+                  </td>
+                  <td>{c.subject}</td>
+                  <td>
+                    <span className={PRIORITY_BADGE[c.priority] ?? 'badge'}>{c.priority}</span>
+                  </td>
+                  <td>
+                    {c.coverage}
+                    <div className="muted small">
+                      {c.coverage === 'Chargeable' ? `${formatMoney(c.estimatedTotal)} · ${c.approvalStatus}` : c.chargeType}
                     </div>
-                  )}
-                </td>
-                <td>
-                  {c.callType}
-                  <div className="muted small">{c.categoryName}</div>
-                </td>
-                <td>{c.subject}</td>
-                <td>
-                  <span className={PRIORITY_BADGE[c.priority] ?? 'badge'}>{c.priority}</span>
-                </td>
-                <td>
-                  {c.coverage}
-                  <div className="muted small">
-                    {c.coverage === 'Chargeable' ? `${formatMoney(c.estimatedTotal)} · ${c.approvalStatus}` : c.chargeType}
-                  </div>
-                </td>
-                <td>{team(c)}</td>
-                <td>{c.scheduledDate ? when(c) : <span className="badge badge-amber">Not scheduled</span>}</td>
-                <td>
-                  <span className={CALL_STATUS_BADGE[c.status] ?? 'badge'}>{c.status}</span>
-                </td>
-                <td>{c.slaStatus ? <span className={SLA_BADGE[c.slaStatus] ?? 'badge'}>{c.slaStatus}</span> : <span className="muted">—</span>}</td>
-                <td className="small">{c.materialStatus}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                  </td>
+                  <td>{team(c)}</td>
+                  <td>{c.scheduledDate ? when(c) : <span className="badge badge-amber">Not scheduled</span>}</td>
+                  <td>
+                    <span className={CALL_STATUS_BADGE[c.status] ?? 'badge'}>{c.status}</span>
+                  </td>
+                  <td>{c.slaStatus ? <span className={SLA_BADGE[c.slaStatus] ?? 'badge'}>{c.slaStatus}</span> : <span className="muted">—</span>}</td>
+                  <td className="small">{c.materialStatus}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {data && data.pages > 1 && (
-        <div className="step-links">
+        <div className="pager">
           {data.page > 1 && (
-            <button type="button" className="link-btn" onClick={() => update({ page: String(data.page - 1) })}>
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => update({ page: String(data.page - 1) })}>
               ← Previous
             </button>
           )}
@@ -310,13 +351,13 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
             Page {data.page} of {data.pages} · {data.total} calls
           </span>
           {data.page < data.pages && (
-            <button type="button" className="link-btn" onClick={() => update({ page: String(data.page + 1) })}>
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => update({ page: String(data.page + 1) })}>
               Next →
             </button>
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }
 
