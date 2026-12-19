@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 /** 1.9 Ticket: data checks, coverage, SLA, duplicates, status workflow, timeline. */
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { slaPolicies, tickets } from '../src/db/schema.js';
 import { changeStatus, createTicket, getTicket } from '../src/tickets/tickets.service.js';
-import { db, loggedIn, makeContact, makeCustomer, makeUser, testApp, ZONE } from './helpers.js';
+import { db, loggedIn, makeContact, makeCustomer, makeUser, pool, testApp, ZONE } from './helpers.js';
 
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const dayOffset = (days: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -54,17 +55,80 @@ async function setup() {
 }
 
 describe('create ticket', () => {
-  it('numbers TKT-YYMM-0001, picks the AMC, AMC coverage and the AMC SLA policy', async () => {
+  it('numbers WO-YYMM-0001, picks the AMC, AMC coverage and the AMC SLA policy', async () => {
     const { api, add, amc, prem } = await setup();
     const t = (await add().expect(201)).body;
     const yymm = `${TODAY.slice(2, 4)}${TODAY.slice(5, 7)}`;
-    expect(t).toMatchObject({ ticketNo: `TKT-${yymm}-0001`, status: 'New', amcId: amc.id, coverage: 'AMC', chargeType: 'Free (AMC)', slaPolicyId: prem.id });
+    expect(t).toMatchObject({ ticketNo: `WO-${yymm}-0001`, status: 'New', amcId: amc.id, coverage: 'AMC', chargeType: 'Free (AMC)', slaPolicyId: prem.id });
     const second = (await add({ confirmDuplicate: true }).expect(201)).body;
-    expect(second.ticketNo).toBe(`TKT-${yymm}-0002`);
+    expect(second.ticketNo).toBe(`WO-${yymm}-0002`);
     const detail = (await api.get(`/api/tickets/${t.id}`).expect(200)).body;
     expect(detail.assets.map((a: { assetCode: string }) => a.assetCode)).toEqual(['AST-00001']);
     expect(detail.timeline[0].message).toMatch(/Work Order logged \(Phone\)/);
     expect(detail.slaStatus).toBe('On track');
+  });
+
+  it('continues monthly sequence from legacy TKT counter key (no reset/collision)', async () => {
+    const { add } = await setup();
+    const yymm = `${TODAY.slice(2, 4)}${TODAY.slice(5, 7)}`;
+    await pool.query("insert into doc_counters (key, last) values ($1, 7) on conflict (key) do update set last = 7", [`TKT-${yymm}`]);
+    const t = (await add().expect(201)).body;
+    expect(t.ticketNo).toBe(`WO-${yymm}-0008`);
+  });
+
+  it('aborts creation if the counter returns no row', async () => {
+    const { valid, boss } = await setup();
+    await pool.query(`
+      create function skip_wo_counter() returns trigger language plpgsql as $$ begin return null; end $$;
+      create trigger skip_wo before insert on doc_counters for each row
+        when (new.key like 'WO-%') execute function skip_wo_counter();
+    `);
+    try {
+      await expect(createTicket(db, valid(), {
+        userId: boss.id, timezone: 'Asia/Kolkata', today: TODAY, now: new Date(),
+      })).rejects.toThrow('Invalid Work Order counter');
+      expect((await pool.query('select id from tickets')).rows).toEqual([]);
+    } finally {
+      await pool.query('drop trigger skip_wo on doc_counters; drop function skip_wo_counter()');
+    }
+  });
+
+  it('allocates concurrent numbers and finds both prefixes before and after manual conversion', async () => {
+    const { api, add } = await setup();
+    const legacy = (await add().expect(201)).body;
+    const suffix = legacy.ticketNo.slice(3);
+    const month = suffix.slice(0, 4);
+    await pool.query('update tickets set ticket_no=$1 where id=$2', ['TKT-' + suffix, legacy.id]);
+    const orders = await Promise.all(Array.from({ length: 6 }, () => add({ confirmDuplicate: true }).expect(201)));
+    expect(orders.map(r => r.body.ticketNo).sort()).toEqual(
+      [2, 3, 4, 5, 6, 7].map(n => `WO-${month}-000${n}`));
+    for (const [query, actual] of [[legacy.ticketNo, 'TKT-' + suffix], [`TKT-${month}-0002`, `WO-${month}-0002`]]) {
+      expect((await api.get('/api/tickets?q=' + query).expect(200)).body.items.map((t: { ticketNo: string }) => t.ticketNo)).toEqual([actual]);
+      expect(JSON.stringify((await api.get('/api/search?q=' + query).expect(200)).body.groups)).toContain(actual);
+    }
+    const migration = readFileSync('server/scripts/convert_tkt_to_wo.sql', 'utf8');
+    const client = await pool.connect();
+    try {
+      const second = orders[0]!.body;
+      await client.query('update tickets set ticket_no=$1 where id=$2', [legacy.ticketNo, second.id]);
+      await expect(client.query(migration)).rejects.toThrow('collision');
+      await client.query('ROLLBACK');
+      await client.query('update tickets set ticket_no=$1 where id=$2', [second.ticketNo, second.id]);
+      const snapshot = async () => (await client.query('select * from ticket_activities order by id')).rows;
+      const before = await snapshot();
+      await client.query('insert into doc_counters (key,last) values ($1, 12)', ['TKT-' + month]);
+      await client.query(migration.replace('COMMIT;', 'ROLLBACK;'));
+      expect((await client.query('select ticket_no from tickets where id=$1', [legacy.id])).rows[0].ticket_no).toBe('TKT-' + suffix);
+      await client.query(migration);
+      expect((await client.query('select last from doc_counters where key=$1', ['WO-' + month])).rows[0].last).toBe(12);
+      await client.query('update doc_counters set last=18 where key=$1', ['WO-' + month]);
+      await client.query(migration);
+      expect(await snapshot()).toEqual(before);
+      expect((await api.get('/api/tickets/' + legacy.id)).body.ticketNo).toBe(legacy.ticketNo);
+      expect((await add({ confirmDuplicate: true }).expect(201)).body.ticketNo).toBe(`WO-${month}-0019`);
+    } finally {
+      client.release(true);
+    }
   });
 
   it('asset in warranty -> Warranty; no AMC for the category -> Chargeable needs charge', async () => {
