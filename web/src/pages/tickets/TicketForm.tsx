@@ -55,6 +55,20 @@ const EMPTY: Form = {
 
 type Duplicate = { id: number; ticketNo: string; subject: string; status: string; createdAt: string };
 
+const MAX_SUBJECT_LENGTH = 120;
+
+export const buildSubject = (customerName: string, categoryName: string, subcategoryName: string) => {
+  const clean = (value: string) => value.replace(/\s+/g, ' ').trim();
+  const firstWord = clean(customerName).split(' ')[0] ?? '';
+  const parts = [firstWord, clean(categoryName), clean(subcategoryName)].filter((part) => part.length > 0);
+  if (parts.length < 3) return '';
+  const subject = parts.join(' - ');
+  if (subject.length <= MAX_SUBJECT_LENGTH) return subject;
+  const cut = subject.slice(0, MAX_SUBJECT_LENGTH);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trim();
+};
+
 export function TicketForm() {
   const seeCharge = useField('Ticket', 'serviceCharge');
   const editCharge = useField('Ticket', 'serviceCharge', 'write');
@@ -78,6 +92,7 @@ export function TicketForm() {
   const [search, setSearch] = useState('');
   const [hits, setHits] = useState<CustomerHit[] | null>(null);
   const [form, setForm] = useState<Form>({ ...EMPTY, agentId: user ? String(user.id) : '' });
+  const [subjectTouched, setSubjectTouched] = useState(editing);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -215,6 +230,31 @@ export function TicketForm() {
   const effective = form.coverage || autoCov;
   const needsVerification = serialCheck?.suggestion === 'Verification Required' && effective === 'Chargeable';
   const chargeable = effective === 'Chargeable';
+
+  const customerName = customer?.customer.customerName ?? '';
+  const selectedCategory = cats.find((c) => String(c.id) === form.categoryId) ?? null;
+  const selectedSubcategory = cats.find((c) => String(c.id) === form.subcategoryId) ?? null;
+  const categoryName = selectedCategory?.categoryName ?? '';
+  const subcategoryName = selectedSubcategory?.categoryName ?? '';
+  const generatedSubject = useMemo(
+    () => buildSubject(customerName, categoryName, subcategoryName),
+    [customerName, categoryName, subcategoryName],
+  );
+
+  useEffect(() => {
+    if (subjectTouched) return;
+    if (generatedSubject) {
+      if (form.subject !== generatedSubject) set('subject', generatedSubject);
+    } else if (form.subject) {
+      set('subject', '');
+    }
+  }, [subjectTouched, generatedSubject, form.subject]);
+
+  const regenerateSubject = () => {
+    if (!generatedSubject) return;
+    set('subject', generatedSubject);
+    setSubjectTouched(false);
+  };
 
   const submit = async (confirmDuplicate = false) => {
     setBusy(true);
@@ -369,8 +409,12 @@ export function TicketForm() {
 
       {customerId && (
         <div className="wo-create">
-        <form className="card form form-wide" onSubmit={onSubmit} noValidate>
-          <div className="customer-strip">
+        <form className="form form-wide" onSubmit={onSubmit} noValidate>
+          <section className="card wo-form-card" aria-labelledby="wo-customer-heading">
+            <h2 className="wo-card-title" id="wo-customer-heading">
+              Customer &amp; Service Information
+            </h2>
+            <div className="customer-strip">
             <div>
               <span className="muted small">Customer</span>
               <div className="strong">{customer?.customer.customerName ?? '…'}</div>
@@ -567,12 +611,6 @@ export function TicketForm() {
               {err('subcategoryId')}
             </div>
           </div>
-          {form.siteId && (
-            <a href="#woh" className="woh-jump">
-              Previous work order history for this location ↓
-            </a>
-          )}
-
           <fieldset className="gps">
             <legend>Asset(s) Affected</legend>
             {!form.siteId && <p className="hint">Choose the site to see its assets.</p>}
@@ -594,178 +632,204 @@ export function TicketForm() {
             </div>
             {err('assetIds')}
           </fieldset>
+          </section>
 
-          <div className="field">
-            <label htmlFor="subject">
-              Subject <span className="req">*</span>
-            </label>
-            <input type="text" maxLength={120} value={form.subject} onChange={(e) => set('subject', e.target.value)} {...a11y('subject')} />
-            <p className="hint">{form.subject.length}/120</p>
-            {err('subject')}
-          </div>
-          <div className="field">
-            <label htmlFor="description">
-              Issue Details <span className="req">*</span>
-            </label>
-            <textarea rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} {...a11y('description')} />
-            {err('description')}
-          </div>
-
-          <fieldset className="gps">
-            <legend>Coverage and charges</legend>
-            {canSerials && (
-              <SerialCheckBox
-                value={form.serialNo}
-                onChange={(v) => set('serialNo', v)}
-                customerId={customerId ?? null}
-                siteId={form.siteId}
-                categoryId={form.categoryId}
-                onResult={setSerialCheck}
-                error={err('serialNo')}
+          <section className="card wo-form-card" aria-labelledby="wo-issue-heading">
+            <h2 className="wo-card-title" id="wo-issue-heading">
+              Issue Details &amp; Work Order Information
+            </h2>
+            <div className="field">
+              <div className="wo-subject-head">
+                <label htmlFor="subject">
+                  Subject <span className="req">*</span>
+                </label>
+                <button type="button" className="link-btn wo-regenerate" onClick={regenerateSubject} disabled={!generatedSubject} title="Restore the automatically generated subject">
+                  Regenerate Subject
+                </button>
+              </div>
+              <input
+                type="text"
+                maxLength={120}
+                value={form.subject}
+                onChange={(e) => {
+                  set('subject', e.target.value);
+                  setSubjectTouched(true);
+                }}
+                {...a11y('subject')}
               />
-            )}
-            {editing && current?.serialInfo && !serialCheck && form.serialNo === current.serialNo && (
-              <p className="hint">
-                Checked {new Date(current.serialInfo.checkedAt).toLocaleDateString('en-IN')}: {current.serialInfo.warrantyStatus}, ownership {current.serialInfo.ownership.toLowerCase()}.
-              </p>
-            )}
-            {serialWarranty && <p className="hint">Coverage: <b>Warranty</b> from the verified serial number.</p>}
-            {!coverage && <p className="hint">Choose site and category to work out coverage.</p>}
-            {coverage && (
-              <p className="hint">
-                Works out as <b>{coverage.autoCoverage}</b>
-                {coverage.warrantyAssets.length > 0 && <> (in warranty: {coverage.warrantyAssets.join(', ')})</>}
-                {coverage.autoCoverage === 'AMC' && <> (AMC covers this category)</>}
-                {coverage.autoCoverage === 'Chargeable' && <> (no warranty, no AMC covering this category)</>}.
-              </p>
-            )}
-            <div className="field-row three">
-              <div className="field">
-                <label htmlFor="amcId">AMC Contract</label>
-                <select value={form.amcId} onChange={(e) => set('amcId', e.target.value)} {...a11y('amcId')}>
-                  <option value="">— None —</option>
-                  {(coverage?.amcOptions ?? []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.contractNo} ({c.categories.join(', ')}){c.covers ? '' : ' – does not cover this category'}
-                    </option>
-                  ))}
-                  {current?.amcId && !coverage?.amcOptions.some((c) => c.id === current.amcId) && <option value={current.amcId}>{current.amcNo} (ended)</option>}
-                </select>
-                {err('amcId')}
-              </div>
-              <div className="field">
-                <label htmlFor="coverage">Coverage</label>
-                <select value={form.coverage} onChange={(e) => set('coverage', e.target.value)} {...a11y('coverage')}>
-                  <option value="">{coverage ? `${coverage.autoCoverage} (worked out)` : 'Worked out'}</option>
-                  {(meta?.coverages ?? []).filter((c) => c !== coverage?.autoCoverage).map((c) => (
-                    <option key={c} value={c}>
-                      {c} (override)
-                    </option>
-                  ))}
-                </select>
-                {err('coverage')}
-              </div>
-              <div className="field">
-                <label htmlFor="priority">
-                  Priority <span className="req">*</span>
-                </label>
-                <select value={form.priority} onChange={(e) => set('priority', e.target.value)} {...a11y('priority')}>
-                  {(meta?.priorities ?? ['P1', 'P2', 'P3', 'P4']).map((p) => (
-                    <option key={p}>{p}</option>
-                  ))}
-                </select>
-                {editing && current && form.priority !== current.priority && <p className="hint">Due times will be recalculated from the creation time.</p>}
-                {err('priority')}
-              </div>
+              <p className="hint">{form.subject.length}/120</p>
+              {err('subject')}
             </div>
-            {((form.coverage && form.coverage !== autoCov && !(current?.coverageOverridden && current.coverage === form.coverage)) || needsVerification) && (
-              <div className="field">
-                <label htmlFor="coverageReason">
-                  {needsVerification ? 'Coverage verification note (who checked, how)' : 'Reason for changing coverage'} <span className="req">*</span>
-                </label>
-                {needsVerification && <p className="hint">Coverage Verification Required: {serialCheck?.reason}</p>}
-                <input type="text" maxLength={300} value={form.coverageReason} onChange={(e) => set('coverageReason', e.target.value)} {...a11y('coverageReason')} />
-                {err('coverageReason')}
-              </div>
-            )}
-            <div className="field-row">
-              <div className="field">
-                <label htmlFor="chargeType">Charge Type {chargeable && <span className="req">*</span>}</label>
-                {chargeable ? (
-                  <select value={form.chargeType} onChange={(e) => (e.target.value === ADD ? setAdding('chargeType') : set('chargeType', e.target.value))} {...a11y('chargeType')}>
-                    <option value="">Choose…</option>
-                    {withSaved(meta?.chargeTypes, form.chargeType, editing && !form.chargeType.startsWith('Free')).map((t) => (
-                      <option key={t}>{t}</option>
-                    ))}
-                    {canAddOption && (
-                      <option value={ADD} className="add-option">
-                        + Add Charge Type…
-                      </option>
-                    )}
-                  </select>
-                ) : (
-                  <input type="text" readOnly value={effective === 'Warranty' ? 'Free (Warranty)' : effective === 'AMC' ? 'Free (AMC)' : ''} aria-label="Charge type" />
-                )}
-                {err('chargeType')}
-              </div>
-              {seeCharge && (
+            <div className="field">
+              <label htmlFor="description">
+                Issue Details <span className="req">*</span>
+              </label>
+              <textarea rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} {...a11y('description')} />
+              {err('description')}
+            </div>
+
+            <fieldset className="gps">
+              <legend>Coverage and charges</legend>
+              {canSerials && (
+                <SerialCheckBox
+                  value={form.serialNo}
+                  onChange={(v) => set('serialNo', v)}
+                  customerId={customerId ?? null}
+                  siteId={form.siteId}
+                  categoryId={form.categoryId}
+                  onResult={setSerialCheck}
+                  error={err('serialNo')}
+                />
+              )}
+              {editing && current?.serialInfo && !serialCheck && form.serialNo === current.serialNo && (
+                <p className="hint">
+                  Checked {new Date(current.serialInfo.checkedAt).toLocaleDateString('en-IN')}: {current.serialInfo.warrantyStatus}, ownership {current.serialInfo.ownership.toLowerCase()}.
+                </p>
+              )}
+              {serialWarranty && <p className="hint">Coverage: <b>Warranty</b> from the verified serial number.</p>}
+              {!coverage && <p className="hint">Choose site and category to work out coverage.</p>}
+              {coverage && (
+                <p className="hint">
+                  Works out as <b>{coverage.autoCoverage}</b>
+                  {coverage.warrantyAssets.length > 0 && <> (in warranty: {coverage.warrantyAssets.join(', ')})</>}
+                  {coverage.autoCoverage === 'AMC' && <> (AMC covers this category)</>}
+                  {coverage.autoCoverage === 'Chargeable' && <> (no warranty, no AMC covering this category)</>}.
+                </p>
+              )}
+              <div className="field-row three">
                 <div className="field">
-                  <label htmlFor="serviceCharge">Service Charge (₹) {chargeable && <span className="req">*</span>}</label>
-                  <input type="number" min={0} step="0.01" value={form.serviceCharge} readOnly={!editCharge} onChange={(e) => set('serviceCharge', e.target.value)} {...a11y('serviceCharge')} />
-                  {err('serviceCharge')}
+                  <label htmlFor="amcId">AMC Contract</label>
+                  <select value={form.amcId} onChange={(e) => set('amcId', e.target.value)} {...a11y('amcId')}>
+                    <option value="">— None —</option>
+                    {(coverage?.amcOptions ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.contractNo} ({c.categories.join(', ')}){c.covers ? '' : ' – does not cover this category'}
+                      </option>
+                    ))}
+                    {current?.amcId && !coverage?.amcOptions.some((c) => c.id === current.amcId) && <option value={current.amcId}>{current.amcNo} (ended)</option>}
+                  </select>
+                  {err('amcId')}
+                </div>
+                <div className="field">
+                  <label htmlFor="coverage">Coverage</label>
+                  <select value={form.coverage} onChange={(e) => set('coverage', e.target.value)} {...a11y('coverage')}>
+                    <option value="">{coverage ? `${coverage.autoCoverage} (worked out)` : 'Worked out'}</option>
+                    {(meta?.coverages ?? []).filter((c) => c !== coverage?.autoCoverage).map((c) => (
+                      <option key={c} value={c}>
+                        {c} (override)
+                      </option>
+                    ))}
+                  </select>
+                  {err('coverage')}
+                </div>
+                <div className="field">
+                  <label htmlFor="priority">
+                    Priority <span className="req">*</span>
+                  </label>
+                  <select value={form.priority} onChange={(e) => set('priority', e.target.value)} {...a11y('priority')}>
+                    {(meta?.priorities ?? ['P1', 'P2', 'P3', 'P4']).map((p) => (
+                      <option key={p}>{p}</option>
+                    ))}
+                  </select>
+                  {editing && current && form.priority !== current.priority && <p className="hint">Due times will be recalculated from the creation time.</p>}
+                  {err('priority')}
+                </div>
+              </div>
+              {((form.coverage && form.coverage !== autoCov && !(current?.coverageOverridden && current.coverage === form.coverage)) || needsVerification) && (
+                <div className="field">
+                  <label htmlFor="coverageReason">
+                    {needsVerification ? 'Coverage verification note (who checked, how)' : 'Reason for changing coverage'} <span className="req">*</span>
+                  </label>
+                  {needsVerification && <p className="hint">Coverage Verification Required: {serialCheck?.reason}</p>}
+                  <input type="text" maxLength={300} value={form.coverageReason} onChange={(e) => set('coverageReason', e.target.value)} {...a11y('coverageReason')} />
+                  {err('coverageReason')}
                 </div>
               )}
-            </div>
-          </fieldset>
+              <div className="field-row">
+                <div className="field">
+                  <label htmlFor="chargeType">Charge Type {chargeable && <span className="req">*</span>}</label>
+                  {chargeable ? (
+                    <select value={form.chargeType} onChange={(e) => (e.target.value === ADD ? setAdding('chargeType') : set('chargeType', e.target.value))} {...a11y('chargeType')}>
+                      <option value="">Choose…</option>
+                      {withSaved(meta?.chargeTypes, form.chargeType, editing && !form.chargeType.startsWith('Free')).map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                      {canAddOption && (
+                        <option value={ADD} className="add-option">
+                          + Add Charge Type…
+                        </option>
+                      )}
+                    </select>
+                  ) : (
+                    <input type="text" readOnly value={effective === 'Warranty' ? 'Free (Warranty)' : effective === 'AMC' ? 'Free (AMC)' : ''} aria-label="Charge type" />
+                  )}
+                  {err('chargeType')}
+                </div>
+                {seeCharge && (
+                  <div className="field">
+                    <label htmlFor="serviceCharge">Service Charge (₹) {chargeable && <span className="req">*</span>}</label>
+                    <input type="number" min={0} step="0.01" value={form.serviceCharge} readOnly={!editCharge} onChange={(e) => set('serviceCharge', e.target.value)} {...a11y('serviceCharge')} />
+                    {err('serviceCharge')}
+                  </div>
+                )}
+              </div>
+            </fieldset>
 
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="agentId">Assigned Agent</label>
-              <select value={form.agentId} onChange={(e) => set('agentId', e.target.value)} {...a11y('agentId')}>
-                <option value="">— Not assigned —</option>
-                {users
-                  .filter((u) => u.isActive || String(u.id) === form.agentId)
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.fullName || u.username}
-                    </option>
-                  ))}
-              </select>
-              {err('agentId')}
-            </div>
-            <div className="field check" style={{ alignSelf: 'center' }}>
-              <input id="visitNeeded" type="checkbox" checked={form.visitNeeded} onChange={(e) => set('visitNeeded', e.target.checked)} />
-              <label htmlFor="visitNeeded">Site visit needed (goes to the Call Planner in Phase 2)</label>
-            </div>
-          </div>
-
-          <details className="more">
-            <summary>More: related work order, Zoho FSM WO</summary>
             <div className="field-row">
               <div className="field">
-                <label htmlFor="parentTicketId">Related Work Order (id)</label>
-                <input type="text" inputMode="numeric" placeholder="Work Order id of an earlier work order" value={form.parentTicketId} onChange={(e) => set('parentTicketId', e.target.value)} {...a11y('parentTicketId')} />
-                {current?.parentTicketNo && <p className="hint">Now: {current.parentTicketNo}</p>}
-                {err('parentTicketId')}
+                <label htmlFor="agentId">Assigned Agent</label>
+                <select value={form.agentId} onChange={(e) => set('agentId', e.target.value)} {...a11y('agentId')}>
+                  <option value="">— Not assigned —</option>
+                  {users
+                    .filter((u) => u.isActive || String(u.id) === form.agentId)
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.fullName || u.username}
+                      </option>
+                    ))}
+                </select>
+                {err('agentId')}
               </div>
-              <div className="field">
-                <label htmlFor="fsmWoId">Zoho FSM WO ID</label>
-                <input type="text" maxLength={60} placeholder="Only during the parallel run" value={form.fsmWoId} onChange={(e) => set('fsmWoId', e.target.value)} {...a11y('fsmWoId')} />
-                {err('fsmWoId')}
+              <div className="field check" style={{ alignSelf: 'center' }}>
+                <input id="visitNeeded" type="checkbox" checked={form.visitNeeded} onChange={(e) => set('visitNeeded', e.target.checked)} />
+                <label htmlFor="visitNeeded">Site visit needed (goes to the Call Planner in Phase 2)</label>
               </div>
             </div>
-          </details>
 
-          <p className="hint">Diagnostic questions per category come with module 1.10.</p>
+            <details className="more">
+              <summary>More: related work order, Zoho FSM WO</summary>
+              <div className="field-row">
+                <div className="field">
+                  <label htmlFor="parentTicketId">Related Work Order (id)</label>
+                  <input type="text" inputMode="numeric" placeholder="Work Order id of an earlier work order" value={form.parentTicketId} onChange={(e) => set('parentTicketId', e.target.value)} {...a11y('parentTicketId')} />
+                  {current?.parentTicketNo && <p className="hint">Now: {current.parentTicketNo}</p>}
+                  {err('parentTicketId')}
+                </div>
+                <div className="field">
+                  <label htmlFor="fsmWoId">Zoho FSM WO ID</label>
+                  <input type="text" maxLength={60} placeholder="Only during the parallel run" value={form.fsmWoId} onChange={(e) => set('fsmWoId', e.target.value)} {...a11y('fsmWoId')} />
+                  {err('fsmWoId')}
+                </div>
+              </div>
+            </details>
 
-          <div className="form-actions">
-            <button type="submit" className="btn" disabled={busy || !customer}>
-              {busy ? 'Saving…' : editing ? 'Save changes' : 'Log work order'}
-            </button>
-            <Link to={backUrl} className="link">
-              Cancel
-            </Link>
-          </div>
+            <p className="hint">Diagnostic questions per category come with module 1.10.</p>
+
+            {form.siteId && (
+              <a href="#woh" className="woh-jump">
+                Previous work order history for this location ↓
+              </a>
+            )}
+
+            <div className="form-actions">
+              <button type="submit" className="btn" disabled={busy || !customer}>
+                {busy ? 'Saving…' : editing ? 'Save changes' : 'Log work order'}
+              </button>
+              <Link to={backUrl} className="link">
+                Cancel
+              </Link>
+            </div>
+          </section>
         </form>
         <WorkOrderHistory customerId={customerId ?? null} siteId={form.siteId} floorId={form.floorId} categoryId={form.categoryId} subcategoryId={form.subcategoryId} excludeId={editing ? ticketId : undefined} />
         </div>
