@@ -301,19 +301,20 @@ export function ServiceReportView() {
 
       <div className="sr-grid">
         <section className="card">
-          <h2 className="section-title">Work performed</h2>
+          <h2 className="section-title">Work done</h2>
           <dl className="sr-dl">
             {row('Problem observed', r.problemObserved)}
+            {row('Work performed', r.workPerformed)}
+            {row('Final status', r.equipmentStatus)}
+            {row('Pending issues', r.pendingIssues)}
+            {/* Older reports: shown only when filled */}
             {row('Initial inspection', r.initialInspection)}
             {row('Diagnosis', r.diagnosis)}
-            {row('Work performed', r.workPerformed)}
             {row('Rectification', r.rectification)}
             {row('Testing', r.testing)}
-            {row('Final status', r.equipmentStatus)}
             {row('Why not fully operational', r.statusReason)}
-            {row('Pending issues', r.pendingIssues)}
             {row('Recommendations', r.recommendations)}
-            {row('Further visit', r.followUpRequired ? `Yes – ${r.followUpNote}` : '')}
+            {row('Further visit', r.followUpRequired && r.followUpNote !== r.pendingIssues ? `Yes – ${r.followUpNote}` : '')}
             {row('Additional work (needs approval)', r.additionalWorkNote)}
             {row('Remarks', r.remarks)}
           </dl>

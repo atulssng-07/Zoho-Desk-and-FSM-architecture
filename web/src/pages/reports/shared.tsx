@@ -3,12 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 
 export const EQUIPMENT_STATUSES = ['Fully Operational', 'Partially Operational', 'Temporarily Restored', 'Not Resolved', 'Further Visit Required', 'Awaiting Material', 'Awaiting Customer Approval'] as const;
 export const PHOTO_CATEGORIES = [
-  { key: 'Before', label: 'Before service' },
-  { key: 'During', label: 'During service' },
-  { key: 'After', label: 'After service' },
-  { key: 'Equipment', label: 'Equipment / installation' },
-  { key: 'Additional', label: 'Additional evidence' },
+  { key: 'Before', label: 'Before Service', hint: 'Equipment or problem before you start' },
+  { key: 'After', label: 'After Service', hint: 'Final condition after the work' },
+  { key: 'Equipment', label: 'Equipment / Installation', hint: 'Equipment, installation or serial number label' },
+  // Older reports only (no longer offered for new photos)
+  { key: 'During', label: 'During service', hint: '' },
+  { key: 'Additional', label: 'Additional evidence', hint: '' },
 ] as const;
+/** The three categories engineers add photos to. */
+export const UPLOAD_PHOTO_CATEGORIES = PHOTO_CATEGORIES.slice(0, 3);
 
 export type Material = { itemCode: string; itemName: string; description: string; qty: number; uom: string; serialNo: string; remarks: string };
 export type CheckItem = { key: string; label: string; ok: boolean; note: string; exception?: boolean };

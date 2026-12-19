@@ -3,7 +3,7 @@ import { addFloor, deleteFloor, listFloors, repeatRules, saveRepeatRules, update
 import { checkSerialForCustomer, listSerials, serialDetail, syncCustomerSerials } from './serials/serials.service.js';
 import { fieldReadFilter, fieldWriteGuard } from './auth/fields.js';
 import { addRule, audit, auditLog, deleteRule, listRules, listSnapshots, meta as permMeta, restoreDefaults, restorePreview, rollback, rollbackPreview, saveLevel, saveLevel0, setFieldLevel, takeSnapshot, updateRule, type PermCtx } from './users/permissions.service.js';
-import { addPhoto, approveReport, listReports, photoFile, rejectReport, removePhoto, reportDetail, reportForCall, saveReport, saveSignature as saveReportSignature, signatureFile, startReport, submitReport, type SrCtx } from './service-reports/reports.service.js';
+import { addPhoto, photoRules, savePhotoRules, approveReport, listReports, photoFile, rejectReport, removePhoto, reportDetail, reportForCall, saveReport, saveSignature as saveReportSignature, signatureFile, startReport, submitReport, type SrCtx } from './service-reports/reports.service.js';
 import { makeReportPdf } from './service-reports/pdf.js';
 import { ticketsWorkbook } from './tickets/export.js';
 import { commandCentre } from './dashboard/command.service.js';
@@ -942,6 +942,13 @@ export function apiRoutes(
   api.get('/tickets/history', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(await workOrderHistory(db, req.query, viewer(req), today(), config.timezone));
+  });
+  // Service report photo rules: everyone may read them (the report form shows what is required); Admin changes them
+  api.get('/settings/report-photos', async (_req, res) => {
+    res.json(await photoRules(db));
+  });
+  api.put('/settings/report-photos', async (req, res) => {
+    res.json(await savePhotoRules(db, req.body, { access: req.access! }));
   });
   api.get('/settings/repeat-rules', async (_req, res) => {
     res.json(await repeatRules(db));

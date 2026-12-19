@@ -228,4 +228,47 @@ describe('service report', () => {
     expect(t.timeline.some((x: { message: string }) => /without verified service report/.test(x.message))).toBe(true);
     void extra;
   });
+
+  it('simple form: pending issues needed unless fully operational; three photo categories; photo rules from Settings; further visit from pending issues', async () => {
+    const { app, coord, rahulApi, call } = await setup();
+    const r = (await rahulApi.post(`/api/calls/${call.id}/service-report`).expect(201)).body;
+    const check = async () => (await rahulApi.get(`/api/service-reports/${r.id}`).expect(200)).body.report.checklist as { key: string; ok: boolean; note: string; exception?: boolean }[];
+    const item = async (k: string) => (await check()).find((i) => i.key === k)!;
+    await rahulApi.put(`/api/service-reports/${r.id}`, { workPerformed: 'Checked the board, replaced the fuse.', equipmentStatus: 'Further Visit Required' }).expect(200);
+    expect(await item('status')).toMatchObject({ ok: false, note: expect.stringMatching(/pending issues/i) });
+    expect((await check()).some((i) => i.key === 'followup')).toBe(false);
+    await rahulApi.put(`/api/service-reports/${r.id}`, { pendingIssues: 'Main board to be replaced on the next visit.' }).expect(200);
+    expect((await item('status')).ok).toBe(true);
+    // Fully operational: pending issues optional
+    await rahulApi.put(`/api/service-reports/${r.id}`, { equipmentStatus: 'Fully Operational', pendingIssues: '' }).expect(200);
+    expect((await item('status')).ok).toBe(true);
+
+    // Only Before / After / Equipment accepted for new photos
+    const up = (cat: string) => rahulApi.upload(`/api/service-reports/${r.id}/photos`, 'p.png', png()).set('X-Category', cat);
+    await up('During').expect(422);
+    await up('Additional').expect(422);
+    // Default rules: After photo needed once the work is done (an Equipment photo is not enough)
+    await up('Equipment').expect(201);
+    expect(await item('photos')).toMatchObject({ ok: false, note: expect.stringMatching(/After Service/) });
+    await up('After').expect(201);
+    expect((await item('photos')).ok).toBe(true);
+    // Admin makes Before required; engineers cannot change the rules
+    await rahulApi.put('/api/settings/report-photos', { before: true, afterWhenDone: true, afterWhenChargeable: true, equipment: false }).expect(403);
+    expect((await rahulApi.get('/api/settings/report-photos').expect(200)).body).toEqual({ before: false, afterWhenDone: true, afterWhenChargeable: true, equipment: false });
+    await coord.put('/api/settings/report-photos', { before: true, afterWhenDone: true, afterWhenChargeable: true, equipment: false }).expect(403);
+    await makeUser('admin', 'test-pass-123', true, 'Admin');
+    await (await loggedIn(app, 'admin')).put('/api/settings/report-photos', { before: true, afterWhenDone: true, afterWhenChargeable: true, equipment: false }).expect(200);
+    expect(await item('photos')).toMatchObject({ ok: false, note: expect.stringMatching(/Before Service/) });
+    // A reason lets it through as an exception
+    await rahulApi.put(`/api/service-reports/${r.id}`, { photoException: 'Server room: photography not allowed' }).expect(200);
+    expect(await item('photos')).toMatchObject({ ok: true, exception: true });
+
+    // Not resolved: submitting turns the pending issues into the further-visit note
+    const sig = `data:image/png;base64,${png(300, 100).toString('base64')}`;
+    await rahulApi.put(`/api/service-reports/${r.id}`, { equipmentStatus: 'Not Resolved', pendingIssues: 'Main board to be replaced on the next visit.', customerNotAvailable: true, notAvailableReason: 'Office closed', workEndAt: new Date().toISOString() }).expect(200);
+    await rahulApi.put(`/api/service-reports/${r.id}/signatures/Engineer`, { dataUrl: sig, name: 'Rahul Negi' }).expect(200);
+    const done = (await rahulApi.post(`/api/service-reports/${r.id}/submit`, { token: 'tok-simple-123' }).expect(200)).body;
+    expect(done).toMatchObject({ status: 'Submitted', followUpRequired: true, followUpNote: 'Main board to be replaced on the next visit.' });
+  });
 });
+
