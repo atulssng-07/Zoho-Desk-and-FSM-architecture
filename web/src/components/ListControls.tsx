@@ -59,7 +59,7 @@ export function Menu({ label, children, right, iconOnly, dialog, onOpen }: {
   }, [open]);
   return (
     <div className="qcreate" ref={box} onBlur={e => {
-      if (dialog && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
     }} onKeyDown={e => {
       if (e.key === 'Escape' && open) {
         e.preventDefault();

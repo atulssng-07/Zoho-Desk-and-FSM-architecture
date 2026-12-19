@@ -162,15 +162,15 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
     if (!get('status')) q.set('status', 'open');
     if (get('status') === 'all') q.delete('status');
     api<CallList>('GET', `/calls?${q}`)
-      .then(async result => {
+      .then(result => {
         if (!current) return;
+        setData(result);
+        setOnlyClosed(false);
         // A default Open list can be empty even when completed calls exist.
-        const hasClosed = !result.total && !explicit && status === 'open'
-          ? (await api<CallList>('GET', '/calls?pageSize=10')).total > 0
-          : false;
-        if (current) {
-          setOnlyClosed(hasClosed);
-          setData(result);
+        if (!result.total && !explicit && status === 'open') {
+          api<CallList>('GET', '/calls?pageSize=10')
+            .then(probe => { if (current) setOnlyClosed(probe.total > 0); })
+            .catch(() => { /* Keep the Open result if the optional probe fails. */ });
         }
       })
       .catch(e => { if (current) setError(e instanceof ApiError ? e.message : 'Could not load calls.'); });

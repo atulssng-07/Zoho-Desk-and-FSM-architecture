@@ -198,7 +198,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
   const canWrite = !!user?.perms.Ticket?.write;
   const newUrl = customerId ? `/tickets/new?customerId=${customerId}` : '/tickets/new';
   const first = data ? (data.page - 1) * data.pageSize + 1 : 0;
-  const last = data ? Math.min(data.total, data.page * pageSize) : 0;
+  const last = data ? Math.min(data.total, data.page * data.pageSize) : 0;
   const resetFilters = () => setParams(new URLSearchParams(customerId ? { customerId: String(customerId) } : {}));
 
   return (

@@ -1130,6 +1130,7 @@ a.mini:hover { border-color: var(--teal); background: #fafcff; }
 .wo-table thead .wo-sticky-id { z-index: 6; background: #f8fafc; }
 .wo-sticky-actions { position: sticky; right: 0; z-index: 4; background: #fff; text-align: center; box-shadow: -6px 0 6px -6px rgba(16,24,40,.18); white-space: nowrap; overflow: visible; }
 .wo-table td.wo-sticky-actions { overflow: visible; }
+.wo-table td.wo-sticky-actions:has([aria-expanded="true"]) { z-index: 7; }
 .wo-table thead .wo-sticky-actions { z-index: 6; background: #f8fafc; }
 .wo-table tbody tr:hover .wo-sticky-sel,
 .wo-table tbody tr:hover .wo-sticky-id,
