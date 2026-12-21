@@ -69,12 +69,6 @@ export function ServiceReportList() {
 
   return (
     <div className="wo service-list">
-      <div className="page-head wo-head">
-        <div className="wo-title">
-          <h1>Service Reports {data && <span className="count-pill">{data.total}</span>}</h1>
-          <p className="muted small">Track, review and verify service reports.</p>
-        </div>
-      </div>
       <form className="wo-toolbar report-filters" onSubmit={e => { e.preventDefault(); param('q', q.trim()); }}>
         <label className="wo-filter-group wo-filter-search">
           <span className="wo-filter-label">Search</span>

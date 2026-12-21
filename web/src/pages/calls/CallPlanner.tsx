@@ -59,11 +59,14 @@ export function CallPlanner() {
   return (
     <>
       <div className="wo planner-head">
-        <div className="page-head wo-head">
-          <div className="wo-title">
-            <h1>Call Planner</h1>
-            <p className="muted small">Schedule visits and track service calls.</p>
-          </div>
+        <div className="planner-toolbar">
+          <nav className="tabs planner-views" aria-label="Views">
+            {VIEWS.map(([k, label]) => (
+              <a key={k} aria-current={view === k ? 'page' : undefined} href={`?${new URLSearchParams({ ...Object.fromEntries(params), view: k })}`} className={view === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setView(k); }}>
+                {label}
+              </a>
+            ))}
+          </nav>
           <div className="wo-head-actions">
             <Can doc="Rate Card" action="read">
               <Link to="/rate-card" className="btn btn-secondary btn-small btn-ico">
@@ -83,13 +86,6 @@ export function CallPlanner() {
             <Link to="/planner?view=list&overdue=1&status=all">Show {overdue === 1 ? 'it' : 'them'}</Link>
           </div>
         )}
-        <nav className="tabs planner-views" aria-label="Views">
-          {VIEWS.map(([k, label]) => (
-            <a key={k} aria-current={view === k ? 'page' : undefined} href={`?${new URLSearchParams({ ...Object.fromEntries(params), view: k })}`} className={view === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setView(k); }}>
-              {label}
-            </a>
-          ))}
-        </nav>
       </div>
       {view === 'list' && <ListView meta={meta} zones={zones} engineers={engineers} />}
       {view === 'board' && <BoardView zones={zones} />}

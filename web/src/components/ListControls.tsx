@@ -18,8 +18,8 @@ export function DateRange({ from, to, apply }: { from: string; to: string; apply
   );
 }
 
-export function Menu({ label, children, right, iconOnly, dialog, onOpen }: {
-  label: ReactNode; children: ReactNode; right?: boolean; iconOnly?: boolean; dialog?: string; onOpen?: () => void;
+export function Menu({ label, children, right, iconOnly, plain, dialog, onOpen }: {
+  label: ReactNode; children: ReactNode; right?: boolean; iconOnly?: boolean; plain?: boolean; dialog?: string; onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -70,7 +70,7 @@ export function Menu({ label, children, right, iconOnly, dialog, onOpen }: {
         panel.current?.querySelector('button')?.click();
       }
     }}>
-      <button type="button" className={iconOnly ? 'icon-only' : 'btn btn-secondary btn-small btn-ico'}
+      <button type="button" className={iconOnly ? 'icon-only' : plain ? 'menu-link' : 'btn btn-secondary btn-small btn-ico'}
         onClick={() => { if (!open) onOpen?.(); setOpen(!open); }} aria-expanded={open}
         aria-haspopup={dialog ? 'dialog' : 'menu'} aria-label={iconOnly ? 'Actions' : undefined}>
         {label}

@@ -71,15 +71,21 @@ export function CustomerList() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Customers</h1>
-          <p className="muted">Synced from ERPNext. Add or change customers in ERPNext.</p>
-        </div>
+      <div className="customer-sync-row">
+        {lastSync ? (
+          <p className={`sync-line${lastSync.status === 'failed' ? ' text-error' : ''}`}>
+            Last sync: {formatDateTime(lastSync.startedAt)} · {lastSync.status} · {lastSync.createdCount} new, {lastSync.updatedCount} updated
+            {lastSync.status === 'failed' && ` · ${lastSync.message.slice(0, 200)}`}
+          </p>
+        ) : (
+          <p className="sync-line">
+            Not synced yet. Press <strong>Sync now</strong> after adding the ERPNext API key in .env.
+          </p>
+        )}
         <Can doc="Customer" action="sync">
-        <button type="button" className="btn" onClick={syncNow} disabled={syncing}>
-          {syncing ? 'Syncing…' : 'Sync now'}
-        </button>
+          <button type="button" className="btn" onClick={syncNow} disabled={syncing}>
+            {syncing ? 'Syncing…' : 'Sync now'}
+          </button>
         </Can>
       </div>
 
@@ -87,17 +93,6 @@ export function CustomerList() {
         <div className={`alert ${message.type === 'error' ? 'alert-error' : 'alert-success'}`} role={message.type === 'error' ? 'alert' : 'status'}>
           {message.text}
         </div>
-      )}
-
-      {lastSync ? (
-        <p className={`sync-line${lastSync.status === 'failed' ? ' text-error' : ''}`}>
-          Last sync: {formatDateTime(lastSync.startedAt)} · {lastSync.status} · {lastSync.createdCount} new, {lastSync.updatedCount} updated
-          {lastSync.status === 'failed' && ` · ${lastSync.message.slice(0, 200)}`}
-        </p>
-      ) : (
-        <p className="sync-line">
-          Not synced yet. Press <strong>Sync now</strong> after adding the ERPNext API key in .env.
-        </p>
       )}
 
       <form className="filters" onSubmit={applyFilters}>
