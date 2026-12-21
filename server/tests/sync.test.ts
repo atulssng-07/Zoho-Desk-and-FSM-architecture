@@ -135,6 +135,44 @@ describe('customer sync', () => {
   });
 });
 
+describe('billing address fallback', () => {
+  const billing = (o: Record<string, unknown> = {}) => ({
+    name: 'CUST-0001-Billing', address_type: 'Billing', address_line1: 'Accounts Road', address_line2: 'Block A',
+    city: 'Dehradun', state: 'Uttarakhand', pincode: '248001', disabled: 0, is_primary_address: 1, is_shipping_address: 0,
+    modified: '2026-12-01 10:00:00', link_name: 'CUST-0001', ...o,
+  });
+
+  it('uses an authoritative billing address only when primary_address is absent', async () => {
+    const { erp, sync } = setup();
+    erp.state.customers = [customerRow({ primary_address: null })];
+    erp.state.addresses = [billing()];
+    await sync({ only: 'customers' });
+    const [row] = await db.select().from(customers);
+    expect(row!.billingAddress).toBe('Accounts Road\nBlock A');
+  });
+
+  it('preserves an existing local billing address when no authoritative primary value exists', async () => {
+    const { erp, sync } = setup();
+    erp.state.customers = [customerRow({ primary_address: null })];
+    await sync({ only: 'customers' });
+    await db.update(customers).set({ billingAddress: 'Manually maintained address' });
+    erp.state.addresses = [billing()];
+    await sync({ only: 'customers', full: true });
+    const [row] = await db.select().from(customers);
+    expect(row!.billingAddress).toBe('Manually maintained address');
+  });
+
+  it('leaves tied billing candidates unset and records an ambiguity diagnostic', async () => {
+    const { erp, sync } = setup();
+    erp.state.customers = [customerRow({ primary_address: null })];
+    erp.state.addresses = [billing({ name: 'A' }), billing({ name: 'B' })];
+    const result = await sync({ only: 'customers' });
+    const [row] = await db.select().from(customers);
+    expect(row!.billingAddress).toBe('');
+    expect(result.logs[0]!.message).toContain('ambiguous');
+  });
+});
+
 describe('contact sync', () => {
   it('links contacts to their customer; skips unknown customers with a note', async () => {
     const { erp, sync, filtersOf } = setup();

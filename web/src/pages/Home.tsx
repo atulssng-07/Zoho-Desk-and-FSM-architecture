@@ -71,8 +71,7 @@ export function Home() {
   if (current?.key === 'home')
     return (
       <>
-        {picker && <div className="dash-switch">{picker}</div>}
-        <CommandCentre />
+        <CommandCentre picker={picker} />
       </>
     );
 
@@ -128,7 +127,6 @@ export function Card({ label, value, hint, to, tone }: { label: string; value: R
     <>
       <span className="kpi-label">{label}</span>
       <span className={`kpi-value${tone ? ` tone-${tone}` : ''}`}>{value}</span>
-      {hint && <span className="kpi-hint">{hint}</span>}
     </>
   );
   return to ? (

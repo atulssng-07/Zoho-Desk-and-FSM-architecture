@@ -120,12 +120,6 @@ export function SerialSearch() {
 
   return (
     <div className="page sn-page">
-      <div className="page-head">
-        <div>
-          <h1>Serial Number &amp; Warranty Verification</h1>
-          <p className="muted">From ERPNext Delivery Notes: which product, which customer, which Sales Order, delivered when, and whether the warranty is still running.</p>
-        </div>
-      </div>
       <form
         className="card sn-search"
         onSubmit={(e) => {

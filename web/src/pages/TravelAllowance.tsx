@@ -89,25 +89,17 @@ export function TravelAllowance() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>{own ? 'My Travel Allowance' : 'Travel Allowance'}</h1>
-          <p className="muted">
-            Road distance from the engineer&apos;s base to the site and back, × {settings ? rupees(settings.ratePerKm) : '…'} per km. Made when the engineer presses &quot;Reached site&quot;, and for everyone on the visit when the call is completed.
-          </p>
-        </div>
-        <div className="head-actions">
-          {!own && (
-            <a className="btn btn-secondary" href={`/api/travel/claims?${query}&format=csv`}>
-              Download CSV
-            </a>
-          )}
-          {user?.isAdmin && (
-            <button type="button" className="btn btn-secondary" onClick={() => setShowSettings((v) => !v)}>
-              Settings
-            </button>
-          )}
-        </div>
+      <div className="page-actions-right">
+        {!own && (
+          <a className="btn btn-secondary" href={`/api/travel/claims?${query}&format=csv`}>
+            Download CSV
+          </a>
+        )}
+        {user?.isAdmin && (
+          <button type="button" className="btn btn-secondary" onClick={() => setShowSettings((v) => !v)}>
+            Settings
+          </button>
+        )}
       </div>
 
       {settings && !settings.office && <div className="alert alert-warn">Set the office location in Settings: without it, distances can&apos;t be worked out for engineers with no base.</div>}

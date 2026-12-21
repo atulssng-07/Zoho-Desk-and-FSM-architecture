@@ -3,7 +3,7 @@
  * sortable / resizable / hideable columns, row selection with bulk assign, Excel and PDF export,
  * server-side paging. Phones get cards instead of a wide table.
  */
-import { ArrowDown, ArrowUp, Columns3, Download, MoreHorizontal, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, MoreHorizontal, Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
@@ -203,37 +203,13 @@ export function TicketList({ customerId }: { customerId?: number }) {
 
   return (
     <div className="wo">
-      <div className={customerId ? 'section-head wo-head' : 'page-head wo-head'}>
-        <div className="wo-title">
-          {customerId ? <h2 className="section-title">Work Orders</h2> : <h1>Work Orders {data && <span className="count-pill">{data.total}</span>}</h1>}
-          {!customerId && <p className="muted small">Track, filter and manage service work orders.</p>}
+      <Can doc="Ticket" action="create">
+        <div className="page-actions-right">
+          <Link to={newUrl} className="btn btn-small btn-ico">
+            <Plus size={15} aria-hidden="true" /> New Work Order
+          </Link>
         </div>
-        <div className="wo-head-actions">
-          <button type="button" className="btn btn-secondary btn-small btn-ico" onClick={() => void load()} title="Refresh" aria-label="Refresh" disabled={busy}>
-            <RefreshCw size={15} className={busy ? 'spin' : ''} />
-            <span className="hide-sm">Refresh</span>
-          </button>
-          {(canExport || canPrint) && (
-            <Menu label={<><Download size={15} aria-hidden="true" /> Export</>}>
-              {canExport && (
-                <a href={exportHref()} download>
-                  Excel (.xlsx) — all {data?.total ?? ''} matching
-                </a>
-              )}
-              {canPrint && (
-                <button type="button" onClick={() => void printPdf()}>
-                  PDF (print) — up to 200 rows
-                </button>
-              )}
-            </Menu>
-          )}
-          <Can doc="Ticket" action="create">
-            <Link to={newUrl} className="btn btn-small btn-ico">
-              <Plus size={15} aria-hidden="true" /> New Work Order
-            </Link>
-          </Can>
-        </div>
-      </div>
+      </Can>
 
       <form className="wo-toolbar" onSubmit={submit}>
         <div className="wo-filter-group wo-filter-search">
@@ -284,7 +260,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
           </label>
           <button type="button" className="link-btn small" onClick={() => { setSearch(''); resetFilters(); }}>Reset</button>
           <div className="wo-tools">
-            <Menu label={<><Save size={15} aria-hidden="true" /> Views</>} right>
+            <Menu label="Views" plain right>
               <button type="button" onClick={saveView}>Save current view…</button>
               {views.map((v) => (
                 <span key={v.name} className="menu-row">
@@ -296,7 +272,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
               ))}
               {!views.length && <small className="muted menu-note">Saved views are kept on this computer.</small>}
             </Menu>
-            <Menu label={<><Columns3 size={15} aria-hidden="true" /> Columns</>} right>
+            <Menu label="Columns" plain right>
               {allCols
                 .filter((c) => !c.always)
                 .map((c) => (

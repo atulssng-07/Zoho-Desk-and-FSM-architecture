@@ -1,4 +1,5 @@
 /** Lystloc field data: day attendance with site visits, Lystloc customers + contacts, staff ↔ engineer links. */
+import { CalendarDays } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router';
 import { api, ApiError, formatDateTime, todayIST } from '../../api';
@@ -114,20 +115,15 @@ export function LystlocAttendance() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Lystloc field attendance</h1>
-          <p className="muted">
-            <AttendanceDot status="Present" /> Present after day check-in · <AttendanceDot status="Checked out" /> Checked out · <AttendanceDot status="Absent" /> No check-in. Each site visit: check-in → working time → check-out, with place.
-            {board?.lastSync ? ` Last read ${formatDateTime(board.lastSync)}.` : ''}
-          </p>
-        </div>
-        <div className="head-actions">
+      <div className="page-actions-right">
+        <label className="date-picker-control">
+          <CalendarDays size={16} aria-hidden="true" />
+          <span aria-hidden="true">{day ? day.split('-').reverse().join('-') : 'DD-MM-YYYY'}</span>
           <input type="date" value={day} max={todayIST()} onChange={(e) => setDay(e.target.value)} aria-label="Day" />
-          <button type="button" className="btn btn-secondary btn-small" disabled={busy || (board !== null && !board.configured)} onClick={() => void refresh()}>
-            {busy ? 'Reading…' : 'Refresh from Lystloc'}
-          </button>
-        </div>
+        </label>
+        <button type="button" className="btn btn-secondary btn-small" disabled={busy || (board !== null && !board.configured)} onClick={() => void refresh()}>
+          {busy ? 'Reading…' : 'Refresh from Lystloc'}
+        </button>
       </div>
       <Tabs />
       {error && <div className="alert alert-error">{error}</div>}

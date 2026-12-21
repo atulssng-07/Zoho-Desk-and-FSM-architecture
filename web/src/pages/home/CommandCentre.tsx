@@ -4,7 +4,7 @@
  * charges, and the day's activity. Real records only.
  */
 import { CalendarDays, ClipboardList, Map as MapIcon, Plus, RefreshCw, UserCheck, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, CALL_STATUS_BADGE, formatDateTime, getMeta, todayIST, type Meta } from '../../api';
 import { useAuth } from '../../App';
@@ -55,7 +55,7 @@ function presets(today: string) {
   ];
 }
 
-export function CommandCentre() {
+export function CommandCentre({ picker }: { picker?: ReactNode }) {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<Data | null>(null);
@@ -112,19 +112,11 @@ export function CommandCentre() {
     return `/planner?${q}`;
   };
 
-  const hour = Number(new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }));
-  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const c = data?.cards;
 
   return (
     <div className="cc">
       <div className="cc-welcome">
-        <div>
-          <h1>
-            {greet}, {(user?.fullName || user?.username || '').split(' ')[0]}
-          </h1>
-          <p className="muted">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-        </div>
         <div className="cc-actions">
           {user?.perms.Ticket?.create && (
             <Link to="/tickets/new" className="btn btn-small">
@@ -151,6 +143,7 @@ export function CommandCentre() {
               </Link>
             </>
           )}
+          {picker}
         </div>
       </div>
 

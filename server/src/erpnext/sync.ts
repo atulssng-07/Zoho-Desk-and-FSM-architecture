@@ -20,11 +20,47 @@ const CONTACT_FIELDS = [
   'email_id', 'is_primary_contact', 'modified',
   '`tabDynamic Link`.link_name',
 ];
+const BILLING_ADDRESS_FIELDS = [
+  'name', 'address_type', 'address_line1', 'address_line2', 'city', 'state', 'pincode',
+  'disabled', 'is_primary_address', 'is_shipping_address', 'modified', '`tabDynamic Link`.link_name',
+];
 
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v)).trim();
 
 function note(counts: Counts, message: string) {
   if (counts.notes.length < 50) counts.notes.push(message);
+}
+
+function normalisePlace(value: unknown): string {
+  return str(value).normalize('NFKC').replace(/[‐‑‒–—―-]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+async function billingAddressByCustomer(client: ErpnextClient, counts: Counts) {
+  const out = new Map<string, string>();
+  try {
+    const candidates: Row[] = [];
+    for await (const row of client.list('Address', BILLING_ADDRESS_FIELDS, [['Dynamic Link', 'link_doctype', '=', 'Customer']], 'modified desc')) candidates.push(row);
+    const grouped = new Map<string, Row[]>();
+    for (const row of candidates) {
+      const customer = str(row.link_name);
+      if (!customer || row.disabled || (!row.is_primary_address && str(row.address_type).toLowerCase() !== 'billing') || row.is_shipping_address) continue;
+      const address = cleanAddress([str(row.address_line1), str(row.address_line2)].filter(Boolean).join('\n'));
+      if (!address) continue;
+      const list = grouped.get(customer) ?? [];
+      list.push(row);
+      grouped.set(customer, list);
+    }
+    for (const [customer, rows] of grouped) {
+      rows.sort((a, b) => Number(!!b.is_primary_address) - Number(!!a.is_primary_address) || str(b.modified).localeCompare(str(a.modified)) || str(a.name).localeCompare(str(b.name)));
+      const top = rows[0]!;
+      const tied = rows.filter((r) => Number(!!r.is_primary_address) === Number(!!top.is_primary_address) && str(r.modified) === str(top.modified));
+      if (tied.length > 1) note(counts, `Billing address for customer ${customer} is ambiguous; left unset.`);
+      else out.set(customer, cleanAddress([str(top.address_line1), str(top.address_line2)].filter(Boolean).join('\n')));
+    }
+  } catch (err) {
+    note(counts, `Billing-address fallback unavailable: ${(err as Error).message.slice(0, 180)}`);
+  }
+  return out;
 }
 
 /** ERPNext sends the address as HTML with <br> tags; keep it as plain lines. */
@@ -117,7 +153,10 @@ function modifiedFilter(doctype: string, since: Date | null, timeZone: string): 
 export function syncCustomers(db: Db, client: ErpnextClient, settings: ErpnextSettings, full = false, meta: RunMeta = {}) {
   return runEntity(db, settings, 'customers', full, meta, async (since, counts) => {
     const rows = client.list('Customer', CUSTOMER_FIELDS, modifiedFilter('Customer', since, settings.timezone), 'modified asc');
-    for await (const row of rows) {
+    const customerRows: Row[] = [];
+    for await (const row of rows) customerRows.push(row);
+    const billingFallbacks = customerRows.some((row) => !cleanAddress(row.primary_address)) ? await billingAddressByCustomer(client, counts) : new Map<string, string>();
+    for (const row of customerRows) {
       const erpnextId = str(row.name);
       if (!erpnextId) {
         counts.skipped++;
@@ -125,18 +164,20 @@ export function syncCustomers(db: Db, client: ErpnextClient, settings: ErpnextSe
         continue;
       }
 
+      const [existing] = await db.select({ id: customers.id, billingAddress: customers.billingAddress }).from(customers).where(eq(customers.erpnextId, erpnextId)).limit(1);
+      const primaryAddress = cleanAddress(row.primary_address);
+      const billingAddress = primaryAddress || (!existing?.billingAddress ? billingFallbacks.get(erpnextId) ?? '' : existing.billingAddress);
       const values = {
         customerName: (str(row.customer_name) || erpnextId).slice(0, 255),
         customerGroup: str(row.customer_group).slice(0, 140),
         gstin: str(row.gstin).toUpperCase().slice(0, 15),
-        billingAddress: cleanAddress(row.primary_address),
+        billingAddress,
         status: row.disabled ? ('Blocked' as const) : ('Active' as const),
         lastSyncedAt: new Date(),
         deletedAt: null,
         updatedAt: new Date(),
       };
 
-      const [existing] = await db.select({ id: customers.id }).from(customers).where(eq(customers.erpnextId, erpnextId)).limit(1);
       if (existing) {
         await db.update(customers).set(values).where(eq(customers.id, existing.id));
         counts.updated++;
@@ -253,12 +294,12 @@ const ADDRESS_GPS = ['latitude', 'longitude'];
 /** Zone for a site: one whose places include the city (same state first), else the state's only zone. */
 async function zoneFor(db: Db, state: string, city: string) {
   const list = await db.select({ id: zones.id, state: zones.state, locations: zones.locations }).from(zones).where(and(isNull(zones.deletedAt), eq(zones.isActive, true)));
-  const c = city.trim().toLowerCase();
-  const st = state.trim().toLowerCase();
-  const has = (z: (typeof list)[number]) => !!c && z.locations.some((l) => l.trim().toLowerCase() === c);
-  const byCity = list.find((z) => has(z) && z.state.toLowerCase() === st) ?? list.find((z) => has(z) && !z.state);
+  const c = normalisePlace(city);
+  const st = normalisePlace(state);
+  const has = (z: (typeof list)[number]) => !!c && z.locations.some((l) => normalisePlace(l) === c);
+  const byCity = list.find((z) => has(z) && normalisePlace(z.state) === st) ?? list.find((z) => has(z) && !normalisePlace(z.state));
   if (byCity) return byCity.id;
-  const ofState = list.filter((z) => st && z.state.toLowerCase() === st);
+  const ofState = list.filter((z) => st && normalisePlace(z.state) === st);
   return ofState.length === 1 ? ofState[0]!.id : null;
 }
 
@@ -280,6 +321,7 @@ export function syncSites(db: Db, client: ErpnextClient, settings: ErpnextSettin
       for await (const row of client.list('Address', [...ADDRESS_FIELDS, ...ADDRESS_GPS], filters, '`tabAddress`.modified asc')) rows.push(row);
     } catch (err) {
       if (!(err instanceof ErpnextError) || !/latitude|longitude|field not permitted|unknown column/i.test(err.message)) throw err;
+      note(counts, `Address GPS fields unavailable (${/HTTP 417/.test(err.message) ? 'ERPNext rejected the field request' : 'field unsupported or not permitted'}); synchronized without coordinates.`);
       gps = false;
       rows.length = 0;
       for await (const row of client.list('Address', ADDRESS_FIELDS, filters, '`tabAddress`.modified asc')) rows.push(row);

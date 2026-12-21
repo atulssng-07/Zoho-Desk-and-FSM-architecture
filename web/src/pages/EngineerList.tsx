@@ -62,21 +62,11 @@ export function EngineerList() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Engineers</h1>
-          <p className="muted">Field and service engineers, their base zone and skills.</p>
-        </div>
-        <div className="row-actions">
-          <Link to="/skills" className="btn btn-secondary">
-            Skills list
-          </Link>
-          <Can doc="Engineer" action="create">
-          <Link to="/engineers/new" className="btn">
-            + Add engineer
-          </Link>
-          </Can>
-        </div>
+      <div className="page-actions-right">
+        <Link to="/skills" className="skills-link">Skills List</Link>
+        <Can doc="Engineer" action="create">
+          <Link to="/engineers/new" className="btn">+ Add engineer</Link>
+        </Can>
       </div>
 
       {error && (
