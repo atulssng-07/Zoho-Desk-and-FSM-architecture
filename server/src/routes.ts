@@ -28,6 +28,7 @@ import { can, level, refuse, type Action, type Doctype } from './auth/permission
 import { assertAdminLeft, changeOwnPassword, createUser, listUsers, resetPassword, updateUser } from './users/users.service.js';
 import { createRole, deleteProfile, deleteRole, listProfiles, listRoles, saveProfile, updateRole } from './users/roles.service.js';
 import type { Config } from './config.js';
+import { customer360, customerTimeline } from './dashboards/customer360.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
@@ -372,6 +373,17 @@ export function apiRoutes(
   api.delete('/records/:recordKey/:recordId/comments/:commentId', async (req, res) => {
     await deleteComment(db, recKey(req), Number(req.params.recordId), Number(req.params.commentId), recViewer(req));
     res.status(204).end();
+  });
+
+  // 360° dashboards (Customer; Engineer and User follow)
+  const d360 = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, erpUrl: config.erpnext.url });
+  api.get('/customers/:customerId/dashboard', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await customer360(db, Number(req.params.customerId), req.query as Record<string, unknown>, d360(req)));
+  });
+  api.get('/customers/:customerId/dashboard/timeline', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await customerTimeline(db, Number(req.params.customerId), req.query as Record<string, unknown>, d360(req)));
   });
 
   // Home dashboards

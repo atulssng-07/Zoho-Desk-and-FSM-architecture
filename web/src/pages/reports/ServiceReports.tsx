@@ -27,6 +27,9 @@ type Row = {
 };
 type List = { items: Row[]; total: number; page: number; pages: number; counts: { status: string; n: number }[] };
 const visitDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** Filters other pages link with (e.g. a 360° dashboard): one customer, engineer, category or work order. */
+const LINK_FILTERS = ['customerId', 'engineerId', 'categoryId', 'ticketId'];
+const LINK_LABEL: Record<string, string> = { customerId: 'Customer', engineerId: 'Engineer', categoryId: 'Category', ticketId: 'Work Order' };
 const statuses = { all: 'All statuses', Submitted: 'To verify', Rejected: 'Sent back', Draft: 'Draft', Verified: 'Verified' };
 
 export function ServiceReportList() {
@@ -54,7 +57,7 @@ export function ServiceReportList() {
     setData(null);
     setError('');
     const qs = new URLSearchParams();
-    for (const k of ['q', 'from', 'to', 'rating']) if (sp.get(k)) qs.set(k, sp.get(k)!);
+    for (const k of ['q', 'from', 'to', 'rating', ...LINK_FILTERS]) if (sp.get(k)) qs.set(k, sp.get(k)!);
     if (status) qs.set('status', status);
     qs.set('page', String(page));
     api<List>('GET', `/service-reports?${qs}`)
@@ -65,7 +68,8 @@ export function ServiceReportList() {
   const count = (key: string) => key === 'all'
     ? data?.counts.reduce((sum, c) => sum + c.n, 0) ?? 0
     : data?.counts.find(c => c.status === key)?.n ?? 0;
-  const filtered = count('all') > 0 || ['q', 'from', 'to', 'rating', 'page'].some(key => sp.get(key));
+  const filtered = count('all') > 0 || ['q', 'from', 'to', 'rating', 'page', ...LINK_FILTERS].some(key => sp.get(key));
+  const linked = LINK_FILTERS.filter(k => sp.get(k));
 
   return (
     <div className="wo service-list">
@@ -96,6 +100,16 @@ export function ServiceReportList() {
         <button className="btn btn-secondary btn-small">Search</button>
         <button type="button" className="link-btn small list-reset" onClick={reset}>Reset</button>
       </form>
+      {linked.length > 0 && (
+        <div className="filter-chips">
+          {linked.map(k => (
+            <span key={k} className="chip">
+              {LINK_LABEL[k]}{k === 'customerId' && data?.items?.[0] ? `: ${data.items[0].customerName}` : ''}
+              <button type="button" aria-label={`Remove ${LINK_LABEL[k]} filter`} onClick={() => param(k, '')}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
       {error ? <div role="alert" className="alert alert-error">{error}</div> : !data ? (
         <div className="muted" role="status">Loading…</div>
       ) : data.items.length === 0 ? (

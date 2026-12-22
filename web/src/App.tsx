@@ -47,6 +47,7 @@ const AmcForm = lazy(() => import('./pages/customer/AmcForm').then((m) => ({ def
 const CustomerAmc = lazy(() => import('./pages/customer/CustomerAmc').then((m) => ({ default: m.CustomerAmc })));
 const CustomerAssets = lazy(() => import('./pages/customer/CustomerAssets').then((m) => ({ default: m.CustomerAssets })));
 const CustomerLayout = lazy(() => import('./pages/customer/CustomerLayout').then((m) => ({ default: m.CustomerLayout })));
+const CustomerDashboard = lazy(() => import('./pages/customer/CustomerDashboard').then((m) => ({ default: m.CustomerDashboard })));
 const CustomerOverview = lazy(() => import('./pages/customer/CustomerOverview').then((m) => ({ default: m.CustomerOverview })));
 const CustomerSites = lazy(() => import('./pages/customer/CustomerSites').then((m) => ({ default: m.CustomerSites })));
 const CustomerList = lazy(() => import('./pages/CustomerList').then((m) => ({ default: m.CustomerList })));
@@ -170,6 +171,7 @@ export function App() {
           <Route path="/customers" element={page(<CustomerList />)} />
           <Route path="/customers/:customerId" element={page(<CustomerLayout />)}>
             <Route index element={<CustomerOverview />} />
+            <Route path="dashboard" element={<CustomerDashboard />} />
             <Route path="contacts/new" element={<ContactForm />} />
             <Route path="contacts/:contactId/edit" element={<ContactForm />} />
             <Route path="sites" element={<CustomerSites />} />

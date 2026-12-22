@@ -111,6 +111,7 @@ export function CustomerLayout() {
         <NavLink to={base} end>
           Details &amp; Contacts <span className="count">{counts.contacts}</span>
         </NavLink>
+        <NavLink to={`${base}/dashboard`}>Dashboard</NavLink>
         <NavLink to={`${base}/sites`}>
           Sites <span className="count">{counts.sites}</span>
         </NavLink>

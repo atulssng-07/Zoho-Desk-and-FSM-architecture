@@ -14,7 +14,7 @@ import { Logo, useBranding } from '../../branding';
 
 const STATUSES = ['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled'];
 const OPEN = STATUSES.slice(0, 6);
-const FILTER_KEYS = ['q', 'status', 'priority', 'sla', 'agentId', 'coverage', 'categoryId', 'engineerId', 'from', 'to', 'overdue', 'customerId', 'sort', 'dir', 'pageSize'] as const;
+const FILTER_KEYS = ['q', 'status', 'priority', 'sla', 'agentId', 'coverage', 'categoryId', 'engineerId', 'from', 'to', 'overdue', 'customerId', 'siteId', 'sort', 'dir', 'pageSize'] as const;
 const inr = (n: number | null | undefined) => (n == null ? '' : n.toLocaleString('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 }));
 const day = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
