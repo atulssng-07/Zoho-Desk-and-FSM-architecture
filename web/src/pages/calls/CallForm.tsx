@@ -82,11 +82,6 @@ export function CallForm() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to={ticket ? `/tickets/${ticket.id}` : '/planner'} className="link">
-              ← Back
-            </Link>
-          </p>
           <h1>{parent ? `Follow-up visit for ${parent.callNo}` : ticket ? `Plan a visit for ${ticket.ticketNo}` : 'New service call'}</h1>
         </div>
       </div>

@@ -133,11 +133,6 @@ export function SlaPolicyForm() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to={listUrl} className="link">
-              ← SLA Policies
-            </Link>
-          </p>
           <h1>{editing ? `Edit ${current?.policyName ?? 'policy'}` : 'Add SLA policy'}</h1>
         </div>
       </div>

@@ -1882,3 +1882,32 @@ export const feedbackEvents = pgTable(
   },
   (t) => [index('feedback_events_request_idx').on(t.requestId, t.createdAt)],
 );
+
+// ---- Module guides (help box) -------------------------------------------------------------
+
+/** Administrator changes to a module guide. Default content lives in code (guides/defaults.ts). */
+export const moduleGuides = pgTable('module_guides', {
+  key: varchar('key', { length: 40 }).primaryKey(),
+  title: varchar('title', { length: 120 }),
+  summary: text('summary'),
+  steps: jsonb('steps').$type<string[]>(),
+  notes: jsonb('notes').$type<string[]>(),
+  enabled: boolean('enabled').notNull().default(true),
+  /** Raised when an administrator marks a change as important: users who hid the guide see it again. */
+  version: integer('version').notNull().default(1),
+  updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Each user's own choice per guide: expanded, collapsed or dismissed (and the guide version it applies to). */
+export const userGuidePrefs = pgTable(
+  'user_guide_prefs',
+  {
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    guideKey: varchar('guide_key', { length: 40 }).notNull(),
+    state: varchar('state', { length: 12 }).notNull(),
+    version: integer('version').notNull().default(1),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.guideKey] }), check('user_guide_prefs_state_check', sql`${t.state} in ('expanded', 'collapsed', 'dismissed')`)],
+);

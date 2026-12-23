@@ -156,11 +156,6 @@ function EngineerFormInner() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to={listUrl} className="link">
-              ← Engineers
-            </Link>
-          </p>
           <h1>{editing ? `Edit ${current?.engineerName ?? 'engineer'}` : 'Add engineer'}</h1>
         </div>
       </div>

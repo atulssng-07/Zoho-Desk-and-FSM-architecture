@@ -111,11 +111,6 @@ export function TicketCategoryForm() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to={listUrl} className="link">
-              ← Work Order Categories
-            </Link>
-          </p>
           <h1>{editing ? `Edit ${current?.categoryName ?? 'category'}` : form.parentId ? 'Add sub-category' : 'Add category'}</h1>
         </div>
       </div>

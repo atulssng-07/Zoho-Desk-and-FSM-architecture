@@ -72,11 +72,6 @@ export function SkillList() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to="/engineers" className="link">
-              ← Engineers
-            </Link>
-          </p>
           <h1>Skills</h1>
           <p className="muted">The skills you can give engineers. Category matches the asset / work order category, so jobs can be matched to engineers.</p>
         </div>

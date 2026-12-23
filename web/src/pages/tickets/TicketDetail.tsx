@@ -134,11 +134,6 @@ function TicketDetailInner() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to="/tickets" className="link">
-              ← Tickets
-            </Link>
-          </p>
           <h1>
             <span className="mono">{t.ticketNo}</span> {t.subject}
           </h1>

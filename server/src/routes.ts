@@ -29,6 +29,7 @@ import { assertAdminLeft, changeOwnPassword, createUser, listUsers, resetPasswor
 import { createRole, deleteProfile, deleteRole, listProfiles, listRoles, saveProfile, updateRole } from './users/roles.service.js';
 import type { Config } from './config.js';
 import { customer360, customerTimeline } from './dashboards/customer360.js';
+import { adminGuides, myGuides, navNames, resetPrefs, restoreGuide, saveGlobal, saveGuide, savePref } from './guides/guides.service.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
@@ -381,6 +382,35 @@ export function apiRoutes(
   api.delete('/records/:recordKey/:recordId/comments/:commentId', async (req, res) => {
     await deleteComment(db, recKey(req), Number(req.params.recordId), Number(req.params.commentId), recViewer(req));
     res.status(204).end();
+  });
+
+  // Module guides (help box) and breadcrumb names: any logged-in user; editing: Admin (checked in the service)
+  const gctx = (req: Request) => ({ userId: req.user!.id, access: req.access! });
+  api.get('/guides', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await myGuides(db, gctx(req)));
+  });
+  api.put('/guides/prefs/:key', async (req, res) => {
+    res.json(await savePref(db, String(req.params.key), req.body, gctx(req)));
+  });
+  api.get('/nav-names', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await navNames(db, req.query as Record<string, unknown>, gctx(req)));
+  });
+  api.get('/settings/guides', async (req, res) => {
+    res.json(await adminGuides(db, gctx(req)));
+  });
+  api.put('/settings/guides', async (req, res) => {
+    res.json(await saveGlobal(db, req.body, gctx(req)));
+  });
+  api.put('/settings/guides/:key', async (req, res) => {
+    res.json(await saveGuide(db, String(req.params.key), req.body, gctx(req)));
+  });
+  api.post('/settings/guides/:key/restore', async (req, res) => {
+    res.json(await restoreGuide(db, String(req.params.key), gctx(req)));
+  });
+  api.post('/settings/guides/reset-prefs', async (req, res) => {
+    res.json(await resetPrefs(db, req.body, gctx(req)));
   });
 
   // 360° dashboards (Customer; Engineer and User follow)

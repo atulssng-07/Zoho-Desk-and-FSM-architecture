@@ -56,11 +56,6 @@ export function CustomerLayout() {
   if (error) {
     return (
       <>
-        <p>
-          <Link to="/customers" className="link">
-            ← All customers
-          </Link>
-        </p>
         <div className="alert alert-error" role="alert">
           {error}
         </div>
@@ -75,11 +70,6 @@ export function CustomerLayout() {
 
   return (
     <>
-      <p>
-        <Link to="/customers" className="link">
-          ← All customers
-        </Link>
-      </p>
 
       <div className="page-head customer-head">
         <div>

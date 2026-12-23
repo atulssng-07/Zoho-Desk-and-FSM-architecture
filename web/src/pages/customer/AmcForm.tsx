@@ -212,9 +212,6 @@ function AmcFormInner() {
           )}
         </div>
         <div className="row-actions">
-          <Link to={listUrl} className="link">
-            ← All contracts
-          </Link>
           {contract && !contract.isDraft && !contract.renewedById && (
             <button type="button" className="btn btn-secondary btn-small" disabled={busy} onClick={renew}>
               Renew

@@ -68,11 +68,6 @@ export function RateCard() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to="/planner" className="link">
-              ← Call Planner
-            </Link>
-          </p>
           <h1>Rate Card</h1>
           <p className="muted">Standard charges the coordinator picks when estimating a chargeable call. Amounts can still be changed on each call.</p>
         </div>

@@ -61,7 +61,7 @@ export function FeedbackModule() {
   const maxMonth = sum ? Math.max(1, ...sum.months.map((m) => m.n)) : 1;
 
   return (
-    <div className="container fbm">
+    <div className="fbm">
       <div className="page-head">
         <div>
           <h1>Customer Feedback</h1>
@@ -382,7 +382,7 @@ export function FeedbackSettings() {
   useEffect(() => {
     api<{ googleReviewUrl: string; linkDays: number; autoGenerate: boolean }>('GET', '/settings/feedback').then(setS).catch(() => undefined);
   }, []);
-  if (!s) return <p className="container loading">Loading…</p>;
+  if (!s) return <p className="loading">Loading…</p>;
   const save = async () => {
     setFields({});
     try {
@@ -394,7 +394,7 @@ export function FeedbackSettings() {
     }
   };
   return (
-    <div className="container">
+    <div>
       <div className="page-head">
         <div>
           <h1>Customer Feedback Settings</h1>

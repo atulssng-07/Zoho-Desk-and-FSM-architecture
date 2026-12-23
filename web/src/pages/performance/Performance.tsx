@@ -974,13 +974,6 @@ export function EngineerAnalytics() {
     <>
       <div className="page-head">
         <div>
-          {!isEngineer && (
-            <p className="muted">
-              <Link to="/engineers" className="link">
-                ← Engineers
-              </Link>
-            </p>
-          )}
           <h1>{data ? data.engineer.name : 'Engineer'} · Performance</h1>
           {data?.engineer.designation && <p className="muted">{data.engineer.designation}</p>}
         </div>

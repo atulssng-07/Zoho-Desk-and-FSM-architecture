@@ -190,9 +190,6 @@ export function AssignEngineer() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted small">
-            <Link to={`/tickets/${t.id}`}>← {t.ticketNo}</Link>
-          </p>
           <h1>Assign engineer</h1>
           {isNew && <p className="steps small"><span className="done">1 Work Order logged ✓</span> → <b>2 Assign engineer</b> → 3 Tell the customer</p>}
         </div>

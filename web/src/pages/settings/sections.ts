@@ -10,6 +10,10 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     links: [{ to: '/settings/company', label: 'Company & Branding', hint: 'Name, logo, colour, address, GSTIN', adminOnly: true }],
   },
   {
+    title: 'Interface Customization',
+    links: [{ to: '/settings/guides', label: 'Module Instructions', hint: 'Help boxes on each module: text, on/off, default, reset users\' choices', adminOnly: true }],
+  },
+  {
     title: 'Service configuration',
     links: [
       { to: '/ticket-categories', label: 'Work Order Categories', hint: 'Categories, sub-categories, default priority and skill', doc: 'Ticket Category' },

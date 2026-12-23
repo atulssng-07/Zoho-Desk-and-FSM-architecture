@@ -85,12 +85,8 @@ function CallDetailInner() {
       <div className="page-head">
         <div>
           <p className="muted">
-            <Link to="/planner" className="link">
-              ← Call Planner
-            </Link>
             {c.ticket && (
               <>
-                {' · '}
                 <Link to={`/tickets/${c.ticket.id}`} className="link">
                   Work Order {c.ticket.ticketNo}
                 </Link>

@@ -32,6 +32,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { api, type User } from '../api';
 import { homeFor, useAuth } from '../App';
+import { crumbsFor } from '../nav/routeMeta';
+import { GuideProvider, PageNav } from './PageNav';
 import { Logo, useBranding } from '../branding';
 import { SETTINGS_SECTIONS } from '../pages/settings/sections';
 import { Bell } from './Bell';
@@ -77,49 +79,6 @@ export function canSeeSettings(u: User) {
   return u.isAdmin || SETTINGS_SECTIONS.some((s) => s.links.some((l) => !l.doc || u.perms[l.doc]?.read));
 }
 
-/** Labels for the breadcrumb, by first part of the address. */
-const SECTIONS: Record<string, { label: string; to?: string; parent?: { label: string; to: string } }> = {
-  home: { label: 'Dashboard' },
-  'my-jobs': { label: 'My Jobs' },
-  tickets: { label: 'Work Orders', to: '/tickets' },
-  planner: { label: 'Call Planner', to: '/planner' },
-  'service-reports': { label: 'Service Reports', to: '/service-reports' },
-  feedback: { label: 'Customer Feedback', to: '/feedback' },
-  serials: { label: 'Serial Numbers', to: '/serials' },
-  calls: { label: 'Service visits', to: '/planner' },
-  customers: { label: 'Customers', to: '/customers' },
-  sites: { label: 'Sites', to: '/sites' },
-  assets: { label: 'Assets', to: '/assets' },
-  engineers: { label: 'Engineers', to: '/engineers' },
-  live: { label: 'Live Map', to: '/live' },
-  lystloc: { label: 'Attendance', to: '/lystloc' },
-  performance: { label: 'Performance', to: '/performance' },
-  travel: { label: 'Travel', to: '/travel' },
-  notifications: { label: 'Notifications' },
-  account: { label: 'My account' },
-  settings: { label: 'Settings', to: '/settings' },
-};
-const SUB: Record<string, string> = { new: 'New', edit: 'Edit', assign: 'Assign engineer', performance: 'Performance', calendar: 'Calendar', contacts: 'Contacts', sites: 'Sites', assets: 'Assets', amc: 'AMC', communications: 'Communications', company: 'Company & Branding', staff: 'Staff link' };
-
-function crumbsFor(pathname: string) {
-  const parts = pathname.split('/').filter(Boolean);
-  if (!parts.length) return [];
-  const settingsLink = SETTINGS_SECTIONS.flatMap((s) => s.links).find((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));
-  const out: { label: string; to?: string }[] = [];
-  if (settingsLink && parts[0] !== 'settings') {
-    out.push({ label: 'Settings', to: '/settings' }, { label: settingsLink.label, to: settingsLink.to });
-  } else {
-    const s = SECTIONS[parts[0]!];
-    out.push({ label: s?.label ?? parts[0]!, to: s?.to });
-  }
-  for (const p of parts.slice(1)) {
-    if (/^\d+$/.test(p)) {
-      if (!out.some((c) => c.label === 'Details')) out.push({ label: 'Details' });
-    } else if (SUB[p] && out.at(-1)?.label !== SUB[p]) out.push({ label: SUB[p] });
-  }
-  return out;
-}
-
 const LS_KEY = 'hdp.sidebar.collapsed';
 function readCollapsed() {
   try {
@@ -156,6 +115,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.show(user)) })).filter((g) => g.items.length);
 
   return (
+    <GuideProvider user={user}>
     <div className={`shell${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}>
       <aside className="sidebar" aria-label="Main menu">
         <Link to={homeFor(user)} className="sidebar-brand" title="Home">
@@ -176,7 +136,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {canSeeSettings(user) && (
             <div className="sidebar-group">
               {!collapsed && <div className="sidebar-title">Admin</div>}
-              <NavLink to="/settings" className={() => (pathname === '/settings' || pathname.startsWith('/settings/') || crumbsFor(pathname)[0]?.label === 'Settings' ? 'active' : '')} title={collapsed ? 'Settings' : undefined}>
+              <NavLink to="/settings" className={() => (pathname === '/settings' || pathname.startsWith('/settings/') || crumbsFor(pathname, {}).crumbs[0]?.to === '/settings' ? 'active' : '')} title={collapsed ? 'Settings' : undefined}>
                 <Settings size={18} strokeWidth={1.8} aria-hidden="true" />
                 <span>Settings</span>
               </NavLink>
@@ -194,30 +154,19 @@ export function Shell({ children }: { children: ReactNode }) {
           <button type="button" className="appbar-icon mobile-only" onClick={() => setMobileOpen(!mobileOpen)} aria-label="Open menu">
             {mobileOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
-          <Breadcrumbs pathname={pathname} />
+          <span className="appbar-spacer" />
           <GlobalSearch />
           <QuickCreate user={user} />
           <Bell />
           <UserMenu user={user} onLogout={logout} />
         </header>
-        <main className="container">{children}</main>
+        <main className="container">
+          <PageNav />
+          {children}
+        </main>
       </div>
     </div>
-  );
-}
-
-function Breadcrumbs({ pathname }: { pathname: string }) {
-  const crumbs = crumbsFor(pathname);
-  if (!crumbs.length) return <span className="crumbs" />;
-  return (
-    <nav className="crumbs" aria-label="Breadcrumb">
-      {crumbs.map((c, i) => (
-        <span key={`${c.label}-${i}`}>
-          {i > 0 && <span className="crumb-sep">/</span>}
-          {c.to && i < crumbs.length - 1 ? <Link to={c.to}>{c.label}</Link> : <span aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{c.label}</span>}
-        </span>
-      ))}
-    </nav>
+    </GuideProvider>
   );
 }
 

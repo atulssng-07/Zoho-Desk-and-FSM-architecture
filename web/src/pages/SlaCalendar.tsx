@@ -95,11 +95,6 @@ export function SlaCalendar() {
     <>
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to="/sla" className="link">
-              ← SLA Policies
-            </Link>
-          </p>
           <h1>Business hours & holidays</h1>
           <p className="muted">The SLA clock counts only these hours (except 24x7 priorities). Saturday is off here; a policy can count it for urgent priorities.</p>
         </div>
