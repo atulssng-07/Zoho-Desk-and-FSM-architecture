@@ -286,6 +286,14 @@ export function ServiceReportWizard() {
             <dl className="sr-dl">
               <dt>Work order</dt>
               <dd>{ctx.workOrder ? `${ctx.workOrder.no} – ${ctx.workOrder.subject}` : ctx.call.subject}</dd>
+              {ctx.workOrder?.projectId && (
+                <>
+                  <dt>Project</dt>
+                  <dd>
+                    {ctx.workOrder.projectName ?? ctx.workOrder.projectId} <span className="muted small mono">{ctx.workOrder.projectId}</span>
+                  </dd>
+                </>
+              )}
               <dt>Category</dt>
               <dd>{[ctx.category, ctx.subcategory].filter(Boolean).join(' › ')}</dd>
               <dt>Priority</dt>

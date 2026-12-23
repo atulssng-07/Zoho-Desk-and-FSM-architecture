@@ -196,6 +196,7 @@ export type CallListQuery = {
   customerId?: number;
   siteId?: number;
   ticketId?: number;
+  projectId?: string;
   from?: string;
   to?: string;
   unscheduled?: boolean;
@@ -237,6 +238,7 @@ function listConditions(query: CallListQuery, viewer?: { userId: number; access:
   if (query.priority) conds.push(eq(serviceCalls.priority, query.priority as Priority));
   if (query.coverage) conds.push(eq(serviceCalls.coverage, query.coverage as Coverage));
   if (query.customerId) conds.push(eq(serviceCalls.customerId, query.customerId));
+  if (query.projectId) conds.push(sql`exists (select 1 from tickets pt where pt.id = ${serviceCalls.ticketId} and pt.project_id = ${query.projectId})`);
   if (query.siteId) conds.push(eq(serviceCalls.siteId, query.siteId));
   if (query.ticketId) conds.push(eq(serviceCalls.ticketId, query.ticketId));
   if (query.zoneId) conds.push(eq(sites.zoneId, query.zoneId));
@@ -424,7 +426,7 @@ export async function getCallDetail(db: Db, id: number, ctx: CallCtx) {
     one(db.select({ id: sites.id, siteCode: sites.siteCode, siteName: sites.siteName, address: sites.address, city: sites.city, latitude: sites.latitude, longitude: sites.longitude, geofenceM: sites.geofenceM, locationSource: sites.locationSource, locationSetAt: sites.locationSetAt, accessNotes: sites.accessNotes, zoneId: sites.zoneId, zone: zones.name }).from(sites).innerJoin(zones, eq(zones.id, sites.zoneId)).where(eq(sites.id, c.siteId))),
     c.contactId ? one(db.select({ id: contacts.id, contactName: contacts.contactName, mobile: contacts.mobile, designation: contacts.designation }).from(contacts).where(eq(contacts.id, c.contactId))) : null,
     one(db.select({ categoryName: ticketCategories.categoryName, skillId: ticketCategories.skillId, skillName: skills.name }).from(ticketCategories).leftJoin(skills, eq(skills.id, ticketCategories.skillId)).where(eq(ticketCategories.id, c.categoryId))),
-    c.ticketId ? one(db.select({ id: tickets.id, ticketNo: tickets.ticketNo, status: tickets.status, resolutionDueAt: tickets.resolutionDueAt, serialNo: tickets.serialNo, warrantyStatus: sql<string | null>`${tickets.serialInfo}->>'warrantyStatus'` }).from(tickets).where(eq(tickets.id, c.ticketId))) : null,
+    c.ticketId ? one(db.select({ id: tickets.id, ticketNo: tickets.ticketNo, status: tickets.status, resolutionDueAt: tickets.resolutionDueAt, serialNo: tickets.serialNo, warrantyStatus: sql<string | null>`${tickets.serialInfo}->>'warrantyStatus'`, projectId: tickets.projectId, projectName: sql<string | null>`(select ep.project_name from erp_projects ep where ep.name = ${tickets.projectId})`, projectKey: sql<number | null>`(select ep.id from erp_projects ep where ep.name = ${tickets.projectId})` }).from(tickets).where(eq(tickets.id, c.ticketId))) : null,
     c.coordinatorId ? one(db.select({ fullName: users.fullName, username: users.username }).from(users).where(eq(users.id, c.coordinatorId))) : null,
     c.parentCallId ? one(db.select({ id: serviceCalls.id, callNo: serviceCalls.callNo }).from(serviceCalls).where(eq(serviceCalls.id, c.parentCallId))) : null,
   ]);

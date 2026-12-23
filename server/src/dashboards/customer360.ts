@@ -17,6 +17,7 @@ import type { Db } from '../db/client.js';
 import { can, fieldReadable } from '../auth/permissions.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { repeatRules } from '../tickets/history.service.js';
+import { buildTimeline } from './timeline.js';
 import { avgOrNull, dateInRange, inRange, monthsOf, num, parseRange, qs, scopeFor, todayIn, type Chart, type ConnectionGroup, type DashCtx, type Dashboard360, type Kpi, type Metric, type TimelineEvent } from './common.js';
 
 const OPEN = sql`('New', 'Acknowledged', 'In Progress')`;
@@ -257,6 +258,14 @@ export async function customer360(db: Db, customerId: number, query: Record<stri
     );
   }
   if (assetsGroup.items.length) connections.push(assetsGroup);
+  if (a.isAdmin || can(a, 'Project', 'read')) {
+    const r = (await db.execute(sql`
+      select count(*)::int as n, count(*) filter (where p.status = 'Open')::int as open from erp_projects p where p.customer_id = ${C}`)).rows[0] as Record<string, unknown>;
+    const svc = connections.find((g) => g.key === 'service');
+    const item = { key: 'projects', label: 'Projects (ERPNext)', count: num(r.n), href: `/projects?customerId=${C}`, hint: `${num(r.open)} open` };
+    if (svc) svc.items.push(item);
+    else connections.push({ key: 'service', label: 'Service Management', items: [item] });
+  }
 
   // ---- Communication & activities ----
   const comm: ConnectionGroup = { key: 'comm', label: 'Communication & Activities', items: [] };
@@ -381,93 +390,20 @@ export const CUSTOMER_EVENT_TYPES = [
 export async function customerTimeline(db: Db, customerId: number, query: Record<string, unknown>, ctx: DashCtx) {
   guard(ctx);
   await loadCustomer(db, customerId);
-  const tz = ctx.timezone;
-  const range = parseRange(query, tz);
   const f = filtersOf(query);
   const scope = scopeFor(ctx);
-  const types = typeof query.types === 'string' && query.types ? query.types.split(',') : CUSTOMER_EVENT_TYPES.map((t) => t.value);
-  const offset = Math.max(0, Math.min(10_000, Number(query.offset) || 0));
-  const limit = 30;
   const C = customerId;
-  const R = (col: SQL) => inRange(col, range.from, range.to, tz);
-  const parts: SQL[] = [];
-  const name = (uid: SQL) => sql`(select coalesce(nullif(u.full_name, ''), u.username) from users u where u.id = ${uid})`;
-
-  if (scope.tickets && types.includes('wo')) {
-    const W = ticketWhere(C, scope.tickets, f, false);
-    parts.push(sql`
-      select t.created_at as at, 'wo' as type, 'Work Order logged' as title, t.ticket_no as ref, '/tickets/' || t.id as href,
-             ${name(sql`t.created_by`)} as who, t.status as status, t.subject as text, si.site_name as site
-      from tickets t join sites si on si.id = t.site_id where ${W} and ${R(sql`t.created_at`)}`);
-    parts.push(sql`
-      select a.created_at, 'wo', case a.activity_type when 'Status change' then 'Status changed' when 'Assignment' then 'Assigned' when 'Call' then 'Call logged' else a.activity_type end,
-             t.ticket_no, '/tickets/' || t.id, ${name(sql`a.user_id`)}, t.status, left(a.message, 240), si.site_name
-      from ticket_activities a join tickets t on t.id = a.ticket_id join sites si on si.id = t.site_id
-      where ${W} and a.activity_type in ('Status change', 'Assignment', 'Call', 'Note', 'WhatsApp', 'Email') and ${R(sql`a.created_at`)}`);
-  }
-  if (scope.tickets && types.includes('feedback')) {
-    const W = ticketWhere(C, scope.tickets, f, false);
-    parts.push(sql`
-      select t.feedback_at, 'feedback', 'Customer feedback received', t.ticket_no, '/tickets/' || t.id, nullif(t.feedback_by, ''),
-             t.feedback_rating || ' ★', left(t.feedback_comment, 240), si.site_name
-      from tickets t join sites si on si.id = t.site_id where ${W} and t.feedback_at is not null and ${R(sql`t.feedback_at`)}`);
-  }
-  if (scope.calls && types.includes('visit')) {
-    const CW = callWhere(C, scope.calls, f);
-    const eng = sql`(select string_agg(e.engineer_name, ', ' order by ce.is_lead desc) from call_engineers ce join engineers e on e.id = ce.engineer_id where ce.call_id = c.id)`;
-    parts.push(sql`
-      select c.created_at, 'visit', case when c.parent_call_id is null then 'Visit created' else 'Follow-up visit created' end, c.call_no, '/calls/' || c.id,
-             ${name(sql`c.created_by`)}, c.status, c.call_type || coalesce(' · ' || to_char(c.scheduled_date, 'DD Mon YYYY'), ' · not scheduled') || ' · ' || c.subject, si.site_name
-      from service_calls c join sites si on si.id = c.site_id where ${CW} and ${R(sql`c.created_at`)}`);
-    parts.push(sql`
-      select ce.assigned_at, 'visit', 'Engineer assigned', c.call_no, '/calls/' || c.id, e.engineer_name, c.status,
-             case when ce.is_lead then 'Lead engineer' else 'Helper' end || coalesce(' · visit on ' || to_char(c.scheduled_date, 'DD Mon YYYY'), ''), si.site_name
-      from call_engineers ce join service_calls c on c.id = ce.call_id join engineers e on e.id = ce.engineer_id join sites si on si.id = c.site_id
-      where ${CW} and ${R(sql`ce.assigned_at`)}`);
-    parts.push(sql`
-      select ce.on_the_way_at, 'visit', 'Engineer on the way', c.call_no, '/calls/' || c.id, e.engineer_name, c.status, c.subject, si.site_name
-      from call_engineers ce join service_calls c on c.id = ce.call_id join engineers e on e.id = ce.engineer_id join sites si on si.id = c.site_id
-      where ${CW} and ce.on_the_way_at is not null and ${R(sql`ce.on_the_way_at`)}`);
-    parts.push(sql`
-      select ce.reached_at, 'visit', 'Engineer checked in at site', c.call_no, '/calls/' || c.id, e.engineer_name, c.status,
-             coalesce(ce.reached_distance_m || ' m from the site pin', ''), si.site_name
-      from call_engineers ce join service_calls c on c.id = ce.call_id join engineers e on e.id = ce.engineer_id join sites si on si.id = c.site_id
-      where ${CW} and ce.reached_at is not null and ${R(sql`ce.reached_at`)}`);
-    parts.push(sql`
-      select c.started_at, 'visit', 'Work started', c.call_no, '/calls/' || c.id, ${eng}, c.status, c.subject, si.site_name
-      from service_calls c join sites si on si.id = c.site_id where ${CW} and c.started_at is not null and ${R(sql`c.started_at`)}`);
-    parts.push(sql`
-      select c.completed_at, 'visit', 'Visit completed', c.call_no, '/calls/' || c.id, coalesce(${name(sql`c.completed_by`)}, ${eng}), c.status, left(c.work_done, 240), si.site_name
-      from service_calls c join sites si on si.id = c.site_id where ${CW} and c.completed_at is not null and ${R(sql`c.completed_at`)}`);
-  }
-  if (scope.reports && types.includes('report')) {
-    const RW = sql`r.customer_id = ${C} and r.deleted_at is null and ${scope.reports} ${f.siteId ? sql`and r.site_id = ${f.siteId}` : sql``}`;
-    parts.push(sql`
-      select ap.action_at, 'report', 'Service Report ' || lower(ap.action), r.report_no, '/service-reports/' || r.id, ${name(sql`ap.action_by`)}, r.status,
-             coalesce(nullif(r.equipment_status, ''), '') || case when ap.remarks <> '' then ' · ' || left(ap.remarks, 200) else '' end, si.site_name
-      from service_report_approvals ap join service_reports r on r.id = ap.report_id join sites si on si.id = r.site_id
-      where ${RW} and ${R(sql`ap.action_at`)}`);
-  }
-  if ((ctx.access.isAdmin || can(ctx.access, 'Communication', 'read')) && types.includes('comm')) {
-    parts.push(sql`
-      select m.created_at, 'comm', m.channel || case m.channel when 'Call' then ' logged' else ' sent' end, null, ${`/customers/${C}/communications`}, ${name(sql`m.user_id`)}, m.status,
-             coalesce(nullif(m.subject, ''), left(regexp_replace(m.body, '<[^>]+>', ' ', 'g'), 200)), null
-      from communications m where m.customer_id = ${C} and ${R(sql`m.created_at`)}`);
-  }
-  if (!parts.length) return { events: [] as TimelineEvent[], more: false };
-  const rows = (await db.execute(sql`
-    select * from (${sql.join(parts, sql` union all `)}) e(at, type, title, ref, href, who, status, text, site)
-    order by at desc nulls last limit ${limit + 1} offset ${offset}`)).rows as Record<string, unknown>[];
-  const events: TimelineEvent[] = rows.slice(0, limit).map((r) => ({
-    at: new Date(r.at as string).toISOString(),
-    type: String(r.type),
-    title: String(r.title),
-    ref: (r.ref as string) ?? null,
-    href: (r.href as string) ?? null,
-    who: (r.who as string) ?? null,
-    status: (r.status as string) ?? null,
-    text: String(r.text ?? '').trim(),
-    site: (r.site as string) ?? null,
-  }));
-  return { events, more: rows.length > limit };
+  return buildTimeline(
+    db,
+    {
+      tickets: scope.tickets ? ticketWhere(C, scope.tickets, f, false) : null,
+      calls: scope.calls ? callWhere(C, scope.calls, f) : null,
+      reports: scope.reports ? sql`r.customer_id = ${C} and r.deleted_at is null and ${scope.reports} ${f.siteId ? sql`and r.site_id = ${f.siteId}` : sql``}` : null,
+      comms: sql`m.customer_id = ${C}`,
+      commsHref: `/customers/${C}/communications`,
+    },
+    query,
+    ctx,
+    CUSTOMER_EVENT_TYPES,
+  );
 }

@@ -76,7 +76,7 @@ describe('work orders list', () => {
     expect(String(ws.getCell(1, 1).value)).toMatch(/Work Orders/);
     expect(ws.getRow(4).getCell(1).value).toBe('Work Order');
     expect(ws.getRow(5).getCell(1).value).toBe(t2.ticketNo); // P1 first
-    expect(ws.getRow(5).getCell(13).value).toBe(800);
+    expect(ws.getRow(5).getCell(15).value).toBe(800);
     expect(ws.rowCount).toBe(7);
     const sel = await coord.get(`/api/tickets/export.xlsx?ids=${t1.id}`).buffer(true).parse((r, cb) => {
       const chunks: Buffer[] = [];

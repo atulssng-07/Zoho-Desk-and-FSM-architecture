@@ -3,7 +3,7 @@
  * The server sends one shape (header, KPI cards, connections, charts, metrics); this draws it.
  * The date range and filters live in the address (?range=…), so links back keep them.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   AlertTriangle, Box, Check, ClipboardList, ExternalLink, FileCheck, FileText, Inbox, MessageSquare, Pause, Plus, Printer, Repeat, Shield, Truck, X,
@@ -24,7 +24,7 @@ type Chart =
 type Metric = { key: string; label: string; value: number | null; prev?: number | null; unit: Unit; upIsGood?: boolean; hint: string; n?: number };
 type Range = { preset: string; from: string | null; to: string; prevFrom: string | null; prevTo: string | null; label: string };
 export type Dash = {
-  kind: 'customer' | 'engineer' | 'user';
+  kind: 'customer' | 'engineer' | 'user' | 'project';
   header: { title: string; code: string; typeLabel: string; status: string; statusTone: 'good' | 'warn' | 'bad' | 'muted'; subtitle: string; lastActivityAt: string | null };
   range: Range;
   filters: Record<string, { value: string; label: string }[]>;
@@ -34,6 +34,7 @@ export type Dash = {
   metrics: Metric[];
   timelineTypes: { value: string; label: string }[];
   actions: { label: string; href: string; primary?: boolean }[];
+  project?: Record<string, unknown>;
 };
 type Event = { at: string; type: string; title: string; ref: string | null; href: string | null; who: string | null; status: string | null; text: string; site?: string | null; customer?: string | null };
 
@@ -45,11 +46,11 @@ const PRESETS: [string, string][] = [
   ['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['prev_month', 'Previous month'],
   ['3m', 'Last 3 months'], ['6m', 'Last 6 months'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom…'],
 ];
-const ALL_LABELS: Record<string, string> = { siteId: 'All sites', categoryId: 'All categories', status: 'All statuses', engineerId: 'All engineers', module: 'All modules', role: 'Any involvement' };
-const FILTER_LABELS: Record<string, string> = { siteId: 'Site', categoryId: 'Category', status: 'Work Order status', engineerId: 'Engineer', module: 'Module', role: 'Involvement' };
+const ALL_LABELS: Record<string, string> = { customerId: 'All customers', siteId: 'All sites', categoryId: 'All categories', status: 'All statuses', engineerId: 'All engineers', module: 'All modules', role: 'Any involvement' };
+const FILTER_LABELS: Record<string, string> = { customerId: 'Customer', siteId: 'Site', categoryId: 'Category', status: 'Work Order status', engineerId: 'Engineer', module: 'Module', role: 'Involvement' };
 /** Categorical series colours, fixed order (validated palette, slots 1–8). */
 const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
-const FILTER_KEYS = ['range', 'from', 'to', 'siteId', 'categoryId', 'status', 'engineerId', 'module', 'role'];
+const FILTER_KEYS = ['range', 'from', 'to', 'customerId', 'siteId', 'categoryId', 'status', 'engineerId', 'module', 'role'];
 
 const fmtNum = (v: number) => (Number.isInteger(v) ? v.toLocaleString('en-IN') : v.toLocaleString('en-IN', { maximumFractionDigits: 1 }));
 function fmtValue(v: number | null, unit: Unit = '') {
@@ -153,6 +154,12 @@ function FilterBar({ dash, params, setParams }: { dash: Dash; params: URLSearchP
   );
 }
 
+/** "#section" links: scroll to that part of the page (no address change). */
+function jump(e: React.MouseEvent, hash: string) {
+  e.preventDefault();
+  document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 // ---- KPI cards ----
 function KpiCard({ k }: { k: Kpi }) {
   const Icon = ICONS[k.icon] ?? ClipboardList;
@@ -171,9 +178,15 @@ function KpiCard({ k }: { k: Kpi }) {
     </>
   );
   return k.href ? (
-    <Link to={k.href} className="d360-kpi" title={k.hint}>
-      {body}
-    </Link>
+    k.href.startsWith('#') ? (
+      <a href={k.href} className="d360-kpi" title={k.hint} onClick={(e) => jump(e, k.href!)}>
+        {body}
+      </a>
+    ) : (
+      <Link to={k.href} className="d360-kpi" title={k.hint}>
+        {body}
+      </Link>
+    )
   ) : (
     <div className="d360-kpi" title={k.hint}>
       {body}
@@ -199,6 +212,11 @@ function Connections({ groups }: { groups: Group[] }) {
                       <a href={i.href} target="_blank" rel="noreferrer" className="d360-conn">
                         <span>{i.label}</span>
                         <ExternalLink size={12} aria-label="opens ERPNext" />
+                        <b className="d360-count">{i.count ?? '–'}</b>
+                      </a>
+                    ) : i.href.startsWith('#') ? (
+                      <a href={i.href} className="d360-conn" onClick={(e) => jump(e, i.href!)}>
+                        <span>{i.label}</span>
                         <b className="d360-count">{i.count ?? '–'}</b>
                       </a>
                     ) : (
@@ -499,7 +517,7 @@ function Timeline({ endpoint, filterQuery, types }: { endpoint: string; filterQu
 }
 
 // ---- Page ----
-export function Dash360View({ endpoint, title }: { endpoint: string; title?: string }) {
+export function Dash360View({ endpoint, title, intro, children }: { endpoint: string; title?: string; intro?: (d: Dash) => ReactNode; children?: (filterQuery: string) => ReactNode }) {
   const [params, setParams] = useSearchParams();
   const [dash, setDash] = useState<Dash | null>(null);
   const [error, setError] = useState('');
@@ -578,6 +596,8 @@ export function Dash360View({ endpoint, title }: { endpoint: string; title?: str
         </section>
       )}
 
+      {intro?.(dash)}
+
       <Connections groups={dash.connections} />
 
       {(dash.charts.length > 0 || dash.metrics.length > 0) && (
@@ -589,6 +609,8 @@ export function Dash360View({ endpoint, title }: { endpoint: string; title?: str
           </div>
         </section>
       )}
+
+      {children?.(filterQuery)}
 
       <Timeline endpoint={endpoint} filterQuery={filterQuery} types={dash.timelineTypes} />
     </div>

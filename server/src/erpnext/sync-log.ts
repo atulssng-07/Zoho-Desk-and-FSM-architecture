@@ -11,9 +11,9 @@ import { ADMIN_ROLE, docPermissions, roles, syncLogs, userRoles, users, type Syn
 import { HttpError } from '../lib/errors.js';
 import { notify } from '../notifications/notifications.service.js';
 
-export const SYNC_ENTITIES = ['customers', 'contacts', 'sites', 'holidays'] as const;
+export const SYNC_ENTITIES = ['customers', 'contacts', 'sites', 'projects', 'holidays'] as const;
 export type SyncEntity = (typeof SYNC_ENTITIES)[number];
-export const ENTITY_LABELS: Record<SyncEntity, string> = { customers: 'Customers', contacts: 'Contacts', sites: 'Sites (ERPNext Addresses)', holidays: 'Holidays' };
+export const ENTITY_LABELS: Record<SyncEntity, string> = { customers: 'Customers', contacts: 'Contacts', sites: 'Sites (ERPNext Addresses)', projects: 'Projects', holidays: 'Holidays' };
 
 export type SyncTrigger = 'schedule' | 'manual' | 'retry';
 export type RunMeta = { trigger?: SyncTrigger; by?: number | null; retryOf?: number | null };

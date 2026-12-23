@@ -141,6 +141,30 @@ export const DEFAULT_GUIDES: Record<string, GuideContent> = {
     ],
     notes: ['"WhatsApp Opened" means WhatsApp was opened with the message — delivery is not confirmed.'],
   },
+  projects: {
+    module: 'Projects',
+    title: 'Projects Guide',
+    summary: 'ERPNext projects and every work order logged under them: how many calls, which customers and engineers, and how the service is going.',
+    steps: [
+      'Click Sync Projects to read new or changed projects from ERPNext (they also sync on schedule).',
+      'Search by project name, ID or customer; sort by latest activity or most work orders.',
+      'Open a project for its 360° dashboard.',
+      'On a new work order, choose the project after the customer.',
+    ],
+    notes: ['ERPNext is the master: projects are never created or changed here.', 'Choosing another customer\'s project needs a reason (and the Write permission on Project).'],
+  },
+  'project-detail': {
+    module: 'Projects',
+    title: 'Project 360° Dashboard Guide',
+    summary: 'All service activity of one ERPNext project: work orders, visits, engineers, customers, equipment and feedback.',
+    steps: [
+      'Choose the period at the top; "All time / right now" cards do not change with it.',
+      'Click a card or connection to open the matching list.',
+      'Scroll down for the work order table and the customer, engineer, category and asset tables.',
+      'Click an engineer or customer to see their work orders under this project.',
+    ],
+    notes: ['A work order counts once, however many visits it had. An engineer is credited with completion only for visits they completed.'],
+  },
   serials: {
     module: 'Serial Numbers',
     title: 'Serial Number & Warranty Guide',

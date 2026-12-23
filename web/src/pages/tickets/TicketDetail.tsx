@@ -18,6 +18,7 @@ const MOVE_LABEL: Record<string, string> = {
 
 import { RecordShell } from '../../components/RecordShell';
 import { FeedbackRequestPanel } from './FeedbackRequest';
+import { ProjectInfoCard } from './ProjectInfo';
 
 function TicketDetailInner() {
   const { ticketId } = useParams();
@@ -298,6 +299,8 @@ function TicketDetailInner() {
           )}
         </section>
       )}
+
+      {t.projectId && <ProjectInfoCard ticketId={t.id} mismatchReason={t.projectMismatchReason} />}
 
       <div className="detail-grid">
         <div className="card">

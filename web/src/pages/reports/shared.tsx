@@ -84,7 +84,7 @@ export type Report = {
 };
 export type Context = {
   call: { id: number; no: string; type: string; subject: string; description: string; priority: string; coverage: string; status: string; scheduledDate: string | null; slotStart: string | null; slotEnd: string | null };
-  workOrder: { id: number; no: string; subject: string; description: string; createdAt: string; status: string } | null;
+  workOrder: { id: number; no: string; subject: string; description: string; createdAt: string; status: string; projectId?: string | null; projectName?: string | null; projectKey?: number | null } | null;
   customer: { name: string; code: string | null; gstin: string | null } | null;
   site: { name: string; code: string | null; address: string | null; city: string | null; state: string | null; pincode: string | null; zone: string } | null;
   contact: { name: string; mobile: string | null; email: string | null; designation: string } | null;

@@ -56,6 +56,9 @@ const CompanySettings = lazy(() => import('./pages/settings/Settings').then((m) 
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
 const SiteForm = lazy(() => import('./pages/SiteForm').then((m) => ({ default: m.SiteForm })));
 const ServiceReportWizard = lazy(() => import('./pages/reports/ServiceReportWizard').then((m) => ({ default: m.ServiceReportWizard })));
+const ProjectList = lazy(() => import('./pages/projects/Projects').then((m) => ({ default: m.ProjectList })));
+const ProjectDashboard = lazy(() => import('./pages/projects/Projects').then((m) => ({ default: m.ProjectDashboard })));
+const ProjectSettings = lazy(() => import('./pages/projects/ProjectSettings').then((m) => ({ default: m.ProjectSettings })));
 const FeedbackModule = lazy(() => import('./pages/feedback/FeedbackModule').then((m) => ({ default: m.FeedbackModule })));
 const FeedbackSettingsPage = lazy(() => import('./pages/feedback/FeedbackModule').then((m) => ({ default: m.FeedbackSettings })));
 const ServiceReportList = lazy(() => import('./pages/reports/ServiceReports').then((m) => ({ default: m.ServiceReportList })));
@@ -209,6 +212,9 @@ export function App() {
           <Route path="/calls/:callId/report" element={page(<ServiceReportWizard />)} />
           <Route path="/service-reports" element={page(<ServiceReportList />)} />
           <Route path="/feedback" element={page(<FeedbackModule />)} />
+          <Route path="/projects" element={page(<ProjectList />)} />
+          <Route path="/projects/:projectId" element={page(<ProjectDashboard />)} />
+          <Route path="/settings/projects" element={page(<ProjectSettings />)} />
           <Route path="/settings/feedback" element={page(<FeedbackSettingsPage />)} />
           <Route path="/serials" element={page(<SerialSearch />)} />
           <Route path="/serials/:serial" element={page(<SerialPage />)} />

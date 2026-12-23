@@ -17,6 +17,7 @@ import {
 } from '../../api';
 import { useAuth, useCan, useField, useGoWithFlash } from '../../App';
 import { SerialCheckBox, type SerialCheck } from '../serials/SerialParts';
+import { ProjectPicker } from './ProjectPicker';
 import { WorkOrderHistory } from './WorkOrderHistory';
 import { ADD, AddCategoryDialog, AddOptionDialog } from '../../components/QuickAdd';
 import { useValidDefault, withSaved } from '../../options';
@@ -45,12 +46,14 @@ type Form = {
   fsmWoId: string;
   serialNo: string;
   floorId: string;
+  projectId: string;
+  projectMismatchReason: string;
 };
 
 const EMPTY: Form = {
   source: 'Phone', siteId: '', contactId: '', callerName: '', callerMobile: '', assetIds: [], affectedCount: '',
   categoryId: '', subcategoryId: '', subject: '', description: '', amcId: '', coverage: '', coverageReason: '',
-  priority: 'P3', agentId: '', chargeType: '', serviceCharge: '', visitNeeded: false, parentTicketId: '', fsmWoId: '', serialNo: '', floorId: '',
+  priority: 'P3', agentId: '', chargeType: '', serviceCharge: '', visitNeeded: false, parentTicketId: '', fsmWoId: '', serialNo: '', floorId: '', projectId: '', projectMismatchReason: '',
 };
 
 type Duplicate = { id: number; ticketNo: string; subject: string; status: string; createdAt: string };
@@ -91,7 +94,13 @@ export function TicketForm() {
   const canSerials = useCan('Serial Number', 'read');
   const [search, setSearch] = useState('');
   const [hits, setHits] = useState<CustomerHit[] | null>(null);
-  const [form, setForm] = useState<Form>({ ...EMPTY, agentId: user ? String(user.id) : '' });
+  const [form, setForm] = useState<Form>({ ...EMPTY, agentId: user ? String(user.id) : '', projectId: params.get('projectId') ?? '' });
+  const canProject = useCan('Project', 'read');
+  const canChangeProject = useCan('Project', 'write');
+  const [projectRequired, setProjectRequired] = useState(false);
+  useEffect(() => {
+    if (canProject) api<{ required: boolean }>('GET', '/settings/projects').then((s) => setProjectRequired(s.required)).catch(() => undefined);
+  }, [canProject]);
   const [subjectTouched, setSubjectTouched] = useState(editing);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
@@ -129,7 +138,7 @@ export function TicketForm() {
             subcategoryId: String(t.subcategoryId), subject: t.subject, description: t.description, amcId: t.amcId ? String(t.amcId) : '',
             coverage: t.coverageOverridden ? t.coverage : '', coverageReason: '', priority: t.priority, agentId: t.agentId ? String(t.agentId) : '',
             chargeType: t.chargeType, serviceCharge: t.serviceCharge === null ? '' : String(t.serviceCharge), visitNeeded: t.visitNeeded,
-            parentTicketId: t.parentTicketId ? String(t.parentTicketId) : '', fsmWoId: t.fsmWoId, serialNo: t.serialNo ?? '', floorId: t.floorId ? String(t.floorId) : '',
+            parentTicketId: t.parentTicketId ? String(t.parentTicketId) : '', fsmWoId: t.fsmWoId, serialNo: t.serialNo ?? '', floorId: t.floorId ? String(t.floorId) : '', projectId: t.projectId ?? '', projectMismatchReason: t.projectMismatchReason ?? '',
           });
         })
         .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the work order.'));
@@ -272,6 +281,8 @@ export function TicketForm() {
       parentTicketId: form.parentTicketId ? Number(form.parentTicketId) : null,
       coverage: form.coverage || null,
       chargeType: chargeable ? form.chargeType : null,
+      // Not sent without Project read: the server keeps the current project
+      projectId: canProject ? form.projectId || null : undefined,
       confirmDuplicate,
     };
     try {
@@ -339,11 +350,6 @@ export function TicketForm() {
       )}
       <div className="page-head">
         <div>
-          <p className="muted">
-            <Link to={backUrl} className="link">
-              ← Back
-            </Link>
-          </p>
           <h1>{editing ? `Edit ${current?.ticketNo ?? 'work order'}` : 'New work order'}</h1>
         </div>
       </div>
@@ -439,6 +445,21 @@ export function TicketForm() {
             <div className="alert alert-warn" role="status">
               This customer has no contact yet. <Link to={`/customers/${customerId}/contacts/new`}>Add a contact first</Link>.
             </div>
+          )}
+          {canProject && customer && (
+            <ProjectPicker
+              customerId={customerId}
+              customerErpnextId={customer.customer.erpnextId}
+              customerName={customer.customer.customerName}
+              value={form.projectId}
+              onChange={(v) => set('projectId', v)}
+              readOnly={editing && !canChangeProject}
+              required={projectRequired}
+              error={fields.projectId}
+              reason={form.projectMismatchReason}
+              onReason={(v) => set('projectMismatchReason', v)}
+              reasonError={fields.projectMismatchReason}
+            />
           )}
 
           <div className="field-row three">

@@ -23,6 +23,7 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, notInArray, or,
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { autoGenerate } from '../feedback/portal.service.js';
+import { checkProject } from '../projects/projects.service.js';
 import { siteFloors,
   ACTIVITY_TYPES,
   amcContractSites,
@@ -125,6 +126,7 @@ export const TICKET_SORTS = ['ticketNo', 'customer', 'site', 'subject', 'categor
 export type TicketSort = (typeof TICKET_SORTS)[number];
 
 export type TicketListQuery = {
+  projectId?: string; // ERPNext Project ID, or 'none'
   q?: string;
   status?: string; // a status, or "open" / "closed"
   priority?: Priority;
@@ -169,6 +171,8 @@ function ticketConditions(query: TicketListQuery, timezone: string, viewer?: { u
         ilike(tickets.callerMobile, p),
         ilike(tickets.callerName, p),
         ilike(tickets.serialNo, p),
+        ilike(tickets.projectId, p),
+        sql`exists (select 1 from erp_projects ep where ep.name = ${tickets.projectId} and ep.project_name ilike ${p})`,
       )!,
     );
   }
@@ -184,6 +188,7 @@ function ticketConditions(query: TicketListQuery, timezone: string, viewer?: { u
   if (query.categoryId) conditions.push(or(eq(tickets.categoryId, query.categoryId), eq(tickets.subcategoryId, query.categoryId))!);
   if (query.engineerId) conditions.push(sql`exists (select 1 from service_calls c join call_engineers ce on ce.call_id = c.id where c.ticket_id = ${tickets.id} and c.deleted_at is null and ce.engineer_id = ${query.engineerId})`);
   if (query.coverage) conditions.push(eq(tickets.coverage, query.coverage as Ticket['coverage']));
+  if (query.projectId) conditions.push(query.projectId === 'none' ? isNull(tickets.projectId) : eq(tickets.projectId, query.projectId));
   if (query.from) conditions.push(sql`(${tickets.createdAt} at time zone ${timezone})::date >= ${query.from}::date`);
   if (query.to) conditions.push(sql`(${tickets.createdAt} at time zone ${timezone})::date <= ${query.to}::date`);
   if (query.overdue) conditions.push(inArray(tickets.status, OPEN_STATUSES), sql`${tickets.resolutionDueAt} < now()`);
@@ -244,6 +249,7 @@ export async function listTickets(db: Db, query: TicketListQuery, timezone: stri
         engineers: ENGINEERS,
         nextVisit: NEXT_VISIT,
         lastVisit: LAST_VISIT,
+        projectName: sql<string | null>`(select ep.project_name from erp_projects ep where ep.name = ${tickets.projectId})`,
       })
       .from(tickets)
       .innerJoin(customers, eq(customers.id, tickets.customerId))
@@ -277,6 +283,8 @@ export async function listTickets(db: Db, query: TicketListQuery, timezone: stri
       agentId: r.t.agentId,
       agentName: r.agentName,
       engineers: r.engineers,
+      projectId: r.t.projectId,
+      projectName: r.projectName,
       scheduledDate: r.nextVisit ?? r.lastVisit,
       createdAt: r.t.createdAt,
       updatedAt: r.t.updatedAt,
@@ -573,6 +581,9 @@ const inputSchema = z.object({
   fsmWoId: z.string().default(''),
   serialNo: z.string().default(''),
   floorId: id,
+  // ERPNext Project ID; not sent = keep the current one
+  projectId: z.string().max(140).nullable().optional(),
+  projectMismatchReason: z.string().default(''),
   confirmDuplicate: z.boolean().default(false),
 });
 
@@ -741,6 +752,10 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
     if (!f.serviceCharge && (serviceCharge === null || serviceCharge <= 0)) f.serviceCharge = 'Chargeable: enter the service charge.';
   }
 
+  // ERPNext Project (optional unless Settings require it)
+  const proj = await checkProject(db, i.projectId, i.projectMismatchReason, { id: customer.id, erpnextId: customer.erpnextId, customerName: customer.customerName }, current ? { projectId: current.projectId, projectMismatchReason: current.projectMismatchReason } : null, ctx.access);
+  Object.assign(f, proj.f);
+
   if (Object.keys(f).length) throw invalid(f);
 
   const amcRow = amcId ? cov!.amcOptions.find((c) => c.id === amcId) : null;
@@ -772,7 +787,11 @@ async function validate(db: Db, raw: unknown, ctx: Ctx, current?: Ticket) {
       serialNo,
       serialInfo: serialNo ? serialInfo : null,
       floorId,
+      projectId: proj.projectId,
+      projectMismatchReason: proj.mismatchReason,
+      ...(proj.changed ? { projectSetAt: new Date(), projectSetBy: ctx.userId } : {}),
     },
+    projectNote: proj.changed ? proj.note : '',
     assetIds,
     overrideNote: [overrideNote, serialCheck ? `Serial number ${serialNo} checked in ERPNext: ${serialCheck.message} Warranty: ${serialCheck.warrantyStatus ?? 'unknown'}. Suggested coverage: ${serialCheck.suggestion}.${serialCheck.suggestion === 'Verification Required' && coverage === 'Chargeable' ? ` Verification note: ${i.coverageReason.trim()}` : ''}` : null].filter(Boolean).join(' ') || null,
     amcPolicy,
@@ -811,7 +830,7 @@ async function userName(db: Db | Tx, userId: number | null) {
 // ---- Create and edit ---------------------------------------------------------------
 
 export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
-  const { customer, values, assetIds, overrideNote, amcPolicy, confirmDuplicate } = await validate(db, raw, ctx);
+  const { customer, values, assetIds, overrideNote, amcPolicy, confirmDuplicate, projectNote } = await validate(db, raw, ctx);
 
   // Duplicate warning (spec): open ticket at the same site and category in the last 48 hours
   if (!confirmDuplicate) {
@@ -851,6 +870,7 @@ export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
     if (assetIds.length) await tx.insert(ticketAssets).values(assetIds.map((assetId) => ({ ticketId: t.id, assetId })));
     await log(tx, t.id, 'System', `Work Order logged (${values.source}). ${values.priority}, ${values.coverage}, SLA policy ${policy.policyName}.`, ctx.userId);
     if (overrideNote) await log(tx, t.id, 'System', overrideNote, ctx.userId);
+    if (projectNote) await log(tx, t.id, 'System', projectNote, ctx.userId);
     if (values.agentId) await log(tx, t.id, 'Assignment', `Assigned to ${await userName(tx, values.agentId)}.`, ctx.userId);
     if (customer.status === 'Blocked') await log(tx, t.id, 'System', 'Note: this customer is Blocked in ERPNext.', ctx.userId);
     return t;
@@ -871,7 +891,7 @@ export async function updateTicket(db: Db, ticketId: number, raw: unknown, ctx: 
   if (ctx.access && !canOnTicket(ctx.access, ctx.userId, current, 'read')) throw notFound('Ticket');
   if (ctx.access && !canOnTicket(ctx.access, ctx.userId, current, 'write')) throw notPermitted('Write', ctx.access);
   if (CLOSED_FOR_EDIT.includes(current.status)) throw new HttpError(409, `A ${current.status} work order can't be edited. Reopen it first.`);
-  const { values, assetIds, overrideNote, amcPolicy } = await validate(db, raw, ctx, current);
+  const { values, assetIds, overrideNote, amcPolicy, projectNote } = await validate(db, raw, ctx, current);
 
   // A changed AMC can mean a different SLA policy; priority changes recalculate due times
   const policy = values.amcId === current.amcId ? { id: current.slaPolicyId, policyName: '' } : await policyFor(db, amcPolicy);
@@ -899,6 +919,7 @@ export async function updateTicket(db: Db, ticketId: number, raw: unknown, ctx: 
       await log(tx, ticketId, 'System', `AMC changed, so the SLA policy changed. Due times recalculated.`, ctx.userId);
     }
     if (overrideNote) await log(tx, ticketId, 'System', overrideNote, ctx.userId);
+    if (projectNote) await log(tx, ticketId, 'System', projectNote, ctx.userId);
     if (!values.coverageOverridden && current.coverageOverridden) await log(tx, ticketId, 'System', `Coverage back to the worked-out value: ${values.coverage}.`, ctx.userId);
     if (values.agentId !== current.agentId) await log(tx, ticketId, 'Assignment', values.agentId ? `Assigned to ${await userName(tx, values.agentId)}.` : 'Unassigned.', ctx.userId);
     if (values.serviceCharge !== current.serviceCharge || values.chargeType !== current.chargeType) {

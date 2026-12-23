@@ -142,7 +142,7 @@ export async function reportContext(db: Db | Tx, c: Call) {
     c.ticketId
       ? one(
           db
-            .select({ id: tickets.id, no: tickets.ticketNo, subject: tickets.subject, description: tickets.description, createdAt: tickets.createdAt, status: tickets.status, amcId: tickets.amcId, subcategoryId: tickets.subcategoryId, callerName: tickets.callerName, callerMobile: tickets.callerMobile })
+            .select({ id: tickets.id, no: tickets.ticketNo, subject: tickets.subject, description: tickets.description, createdAt: tickets.createdAt, status: tickets.status, amcId: tickets.amcId, subcategoryId: tickets.subcategoryId, callerName: tickets.callerName, callerMobile: tickets.callerMobile, projectId: tickets.projectId, projectName: sql<string | null>`(select ep.project_name from erp_projects ep where ep.name = ${tickets.projectId})`, projectKey: sql<number | null>`(select ep.id from erp_projects ep where ep.name = ${tickets.projectId})` })
             .from(tickets)
             .where(eq(tickets.id, c.ticketId)),
         )
@@ -167,7 +167,7 @@ export async function reportContext(db: Db | Tx, c: Call) {
   const onWay = team.map((t) => t.onTheWayAt).filter((x): x is Date => !!x).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
   return {
     call: { id: c.id, no: c.callNo, type: c.callType, subject: c.subject, description: c.description, priority: c.priority, coverage: c.coverage, status: c.status, scheduledDate: c.scheduledDate, slotStart: c.slotStart, slotEnd: c.slotEnd, startedAt: c.startedAt, completedAt: c.completedAt },
-    workOrder: ticket ? { id: ticket.id, no: ticket.no, subject: ticket.subject, description: ticket.description, createdAt: ticket.createdAt, status: ticket.status } : null,
+    workOrder: ticket ? { id: ticket.id, no: ticket.no, subject: ticket.subject, description: ticket.description, createdAt: ticket.createdAt, status: ticket.status, projectId: ticket.projectId, projectName: ticket.projectName, projectKey: ticket.projectKey === null ? null : Number(ticket.projectKey) } : null,
     customer,
     site,
     contact: contact ?? (ticket?.callerName ? { name: ticket.callerName, mobile: ticket.callerMobile, email: null, designation: '' } : null),
@@ -706,6 +706,7 @@ const listSchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
   customerId: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),
+  projectId: z.string().max(140).optional().or(z.literal('').transform(() => undefined)),
   engineerId: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),
   categoryId: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),
   rating: z.coerce.number().int().min(1).max(5).optional().or(z.literal('').transform(() => undefined)),
@@ -728,6 +729,7 @@ export async function listReports(db: Db, raw: unknown, ctx: SrCtx) {
   if (q.from) conds.push(gte(serviceCalls.scheduledDate, q.from));
   if (q.to) conds.push(lte(serviceCalls.scheduledDate, q.to));
   if (q.customerId) conds.push(eq(serviceReports.customerId, q.customerId));
+  if (q.projectId) conds.push(sql`exists (select 1 from tickets pt where pt.id = ${serviceReports.ticketId} and pt.project_id = ${q.projectId})`);
   if (q.engineerId) conds.push(sql`exists (select 1 from call_engineers ce where ce.call_id = ${serviceReports.callId} and ce.engineer_id = ${q.engineerId})`);
   if (q.categoryId) conds.push(eq(serviceCalls.categoryId, q.categoryId));
   if (q.rating) conds.push(eq(serviceReports.rating, q.rating));

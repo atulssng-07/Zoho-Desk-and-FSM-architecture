@@ -14,7 +14,7 @@ import { Logo, useBranding } from '../../branding';
 
 const STATUSES = ['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled'];
 const OPEN = STATUSES.slice(0, 6);
-const FILTER_KEYS = ['q', 'status', 'priority', 'sla', 'agentId', 'coverage', 'categoryId', 'engineerId', 'from', 'to', 'overdue', 'customerId', 'siteId', 'sort', 'dir', 'pageSize'] as const;
+const FILTER_KEYS = ['q', 'status', 'priority', 'sla', 'agentId', 'coverage', 'categoryId', 'engineerId', 'from', 'to', 'overdue', 'customerId', 'siteId', 'projectId', 'sort', 'dir', 'pageSize'] as const;
 const inr = (n: number | null | undefined) => (n == null ? '' : n.toLocaleString('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 }));
 const day = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
@@ -25,6 +25,7 @@ const COLUMNS: Col[] = [
   { key: 'site', label: 'Site', sort: 'site', width: 150, render: (t) => <>{t.siteName}{t.siteCity && <div className="muted small">{t.siteCity}</div>}</> },
   { key: 'contact', label: 'Contact', width: 140, render: (t) => (t.contactName ? <>{t.contactName}{t.contactMobile && <div className="muted small">{t.contactMobile}</div>}</> : <span className="muted">—</span>) },
   { key: 'subject', label: 'Subject', sort: 'subject', width: 260, render: (t) => t.subject },
+  { key: 'project', label: 'Project', width: 170, render: (t) => (t.projectId ? <><span>{t.projectName ?? t.projectId}</span><div className="muted small mono">{t.projectId}</div></> : <span className="muted">—</span>) },
   { key: 'category', label: 'Category', sort: 'category', width: 130, render: (t) => t.categoryName },
   { key: 'priority', label: 'Priority', sort: 'priority', width: 84, render: (t) => <span className={PRIORITY_BADGE[t.priority] ?? 'badge'}>{t.priority}</span> },
   { key: 'coverage', label: 'Coverage', sort: 'coverage', width: 138, render: (t) => <span className={t.coverage === 'Chargeable' ? 'badge badge-amber' : 'badge badge-green'}>{t.coverage}</span> },
@@ -258,6 +259,12 @@ export function TicketList({ customerId }: { customerId?: number }) {
           <label className="inline small wo-overdue">
             <input type="checkbox" checked={!!get('overdue')} onChange={(e) => update({ overdue: e.target.checked ? '1' : '' })} /> Overdue
           </label>
+          {get('projectId') && (
+            <span className="chip wo-chip">
+              Project: {get('projectId') === 'none' ? 'none' : (data?.items.find((t) => t.projectId === get('projectId'))?.projectName ?? get('projectId'))}
+              <button type="button" aria-label="Remove project filter" onClick={() => update({ projectId: '' })}>×</button>
+            </span>
+          )}
           <button type="button" className="link-btn small" onClick={() => { setSearch(''); resetFilters(); }}>Reset</button>
           <div className="wo-tools">
             <Menu label="Views" plain right>
@@ -419,6 +426,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
               <span className={STATUS_BADGE[t.status] ?? 'badge'}>{t.status}</span>
             </div>
             <b>{t.subject}</b>
+            {t.projectName && <span className="small">Project: {t.projectName}</span>}
             <span className="small muted">
               {!customerId && `${t.customerName} · `}
               {t.siteName}

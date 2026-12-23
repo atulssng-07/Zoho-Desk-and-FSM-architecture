@@ -622,6 +622,12 @@ export const tickets = pgTable(
     feedbackSource: varchar('feedback_source', { length: 20 }), // 'Staff' | 'Customer link'
     feedbackBy: varchar('feedback_by', { length: 140 }).notNull().default(''),
     feedbackToken: varchar('feedback_token', { length: 64 }).unique(), // customer's feedback link
+    // ERPNext Project of this work order (ERPNext Project ID); visits and reports follow it through the work order
+    projectId: varchar('project_id', { length: 140 }).references((): AnyPgColumn => erpProjects.name, { onUpdate: 'cascade' }),
+    projectSetAt: timestamp('project_set_at', { withTimezone: true }),
+    projectSetBy: integer('project_set_by'),
+    /** Why a project of another customer was used (empty when it matches). */
+    projectMismatchReason: text('project_mismatch_reason').notNull().default(''),
     parentTicketId: bigint('parent_ticket_id', { mode: 'number' }).references((): AnyPgColumn => tickets.id, { onDelete: 'restrict' }),
     fsmWoId: varchar('fsm_wo_id', { length: 60 }).notNull().default(''),
     /** Serial number of the item the complaint is about, verified against ERPNext (copy of the check at logging time). */
@@ -631,6 +637,7 @@ export const tickets = pgTable(
     ...audit,
   },
   (t) => [
+    index('tickets_project_idx').on(t.projectId),
     index('tickets_customer_idx').on(t.customerId),
     index('tickets_site_idx').on(t.siteId),
     index('tickets_status_idx').on(t.status),
@@ -1910,4 +1917,38 @@ export const userGuidePrefs = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.guideKey] }), check('user_guide_prefs_state_check', sql`${t.state} in ('expanded', 'collapsed', 'dismissed')`)],
+);
+
+// ---- ERPNext Projects (read-only copy; ERPNext is the master) ---------------------------------
+
+/**
+ * Projects synced from ERPNext. `name` is the ERPNext Project ID — the stable reference work orders keep.
+ * `id` is only a short local key for addresses (/projects/12). Nothing is written back to ERPNext.
+ */
+export const erpProjects = pgTable(
+  'erp_projects',
+  {
+    id: serial('id').primaryKey(),
+    name: varchar('name', { length: 140 }).notNull().unique(),
+    projectName: varchar('project_name', { length: 255 }).notNull().default(''),
+    status: varchar('status', { length: 40 }).notNull().default(''),
+    projectType: varchar('project_type', { length: 140 }).notNull().default(''),
+    priority: varchar('priority', { length: 40 }).notNull().default(''),
+    customerErpnextId: varchar('customer_erpnext_id', { length: 140 }).notNull().default(''),
+    customerId: bigint('customer_id', { mode: 'number' }).references(() => customers.id, { onDelete: 'set null' }),
+    company: varchar('company', { length: 140 }).notNull().default(''),
+    department: varchar('department', { length: 140 }).notNull().default(''),
+    salesOrder: varchar('sales_order', { length: 140 }).notNull().default(''),
+    expectedStart: date('expected_start', { mode: 'string' }),
+    expectedEnd: date('expected_end', { mode: 'string' }),
+    actualStart: date('actual_start', { mode: 'string' }),
+    actualEnd: date('actual_end', { mode: 'string' }),
+    percentComplete: numeric('percent_complete', { precision: 5, scale: 1, mode: 'number' }),
+    notes: text('notes').notNull().default(''),
+    isActive: boolean('is_active').notNull().default(true),
+    erpModifiedAt: timestamp('erp_modified_at', { withTimezone: true }),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('erp_projects_customer_idx').on(t.customerId), index('erp_projects_status_idx').on(t.status)],
 );

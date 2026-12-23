@@ -169,7 +169,7 @@ export type Chart =
 export type Metric = { key: string; label: string; value: number | null; prev?: number | null; unit: '' | '%' | 'h' | 'min' | '★' | 'd'; upIsGood?: boolean; hint: string; n?: number };
 
 export type Dashboard360 = {
-  kind: 'customer' | 'engineer' | 'user';
+  kind: 'customer' | 'engineer' | 'user' | 'project';
   header: { title: string; code: string; typeLabel: string; status: string; statusTone: 'good' | 'warn' | 'bad' | 'muted'; subtitle: string; lastActivityAt: string | null };
   range: Range;
   filters: Record<string, { value: string; label: string }[]>;
@@ -179,6 +179,8 @@ export type Dashboard360 = {
   metrics: Metric[];
   timelineTypes: { value: string; label: string }[];
   actions: { label: string; href: string; primary?: boolean }[];
+  /** Project dashboards: the ERPNext project's own details. */
+  project?: Record<string, unknown>;
 };
 
 /** Average or null when nothing to average (never 0 for "no data"). */

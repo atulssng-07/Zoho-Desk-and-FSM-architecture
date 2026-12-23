@@ -148,7 +148,7 @@ export async function resetPrefs(db: Db, raw: unknown, ctx: Ctx) {
 
 // ---- Breadcrumb names --------------------------------------------------------------------------
 
-const KINDS = ['customer', 'contact', 'site', 'asset', 'amc', 'ticket', 'call', 'report', 'engineer', 'policy', 'category'] as const;
+const KINDS = ['customer', 'contact', 'site', 'asset', 'amc', 'ticket', 'call', 'report', 'engineer', 'policy', 'category', 'project'] as const;
 
 /**
  * Display names for the records in the current address (?ticket=3&customer=26 …).
@@ -183,6 +183,8 @@ export async function navNames(db: Db, q: Record<string, unknown>, ctx: Ctx) {
         return may('Engineer') ? row(sql`select engineer_name as name from engineers where id = ${id} and deleted_at is null`) : row(sql`select engineer_name as name from engineers where id = ${id} and user_id = ${ctx.userId} and deleted_at is null`);
       case 'policy':
         return may('SLA Policy') ? row(sql`select policy_name as name from sla_policies where id = ${id}`) : null;
+      case 'project':
+        return may('Project') ? row(sql`select project_name as name from erp_projects where id = ${id}`) : null;
       case 'category':
         return may('Ticket Category') ? row(sql`select category_name as name from ticket_categories where id = ${id}`) : null;
     }

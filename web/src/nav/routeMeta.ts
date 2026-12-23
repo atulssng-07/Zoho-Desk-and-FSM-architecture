@@ -9,7 +9,7 @@ import { matchPath } from 'react-router';
 import type { Doctype } from '../api';
 import { SETTINGS_SECTIONS } from '../pages/settings/sections';
 
-export type NameKind = 'customer' | 'contact' | 'site' | 'asset' | 'amc' | 'ticket' | 'call' | 'report' | 'engineer' | 'policy' | 'category';
+export type NameKind = 'customer' | 'contact' | 'site' | 'asset' | 'amc' | 'ticket' | 'call' | 'report' | 'engineer' | 'policy' | 'category' | 'project';
 type Label = string | { kind: NameKind; param: string; fallback: string } | { param: string };
 export type RouteNode = { path: string; label: Label; parent?: string; guide?: string; doc?: Doctype };
 
@@ -35,6 +35,8 @@ const NODES: RouteNode[] = [
   R('/service-reports', 'Service Reports', undefined, 'service-reports', 'Service Report'),
   R('/service-reports/:reportId', name('report', 'reportId', 'Service Report'), '/service-reports', 'service-reports', 'Service Report'),
   R('/feedback', 'Customer Feedback', undefined, 'feedback', 'Customer Feedback'),
+  R('/projects', 'Projects', undefined, 'projects', 'Project'),
+  R('/projects/:projectId', name('project', 'projectId', 'Project'), '/projects', 'project-detail', 'Project'),
   R('/serials', 'Serial Numbers', undefined, 'serials', 'Serial Number'),
   R('/serials/:serial', { param: 'serial' }, '/serials', 'serials', 'Serial Number'),
   // Customers

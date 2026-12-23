@@ -293,7 +293,7 @@ describe('Sync now button (API)', () => {
 
     const res = await api.post('/api/sync/erpnext').expect(200);
     expect(res.body.ok).toBe(true);
-    expect(res.body.logs.map((l: { entity: string }) => l.entity)).toEqual(['customers', 'contacts', 'sites']);
+    expect(res.body.logs.map((l: { entity: string }) => l.entity)).toEqual(['customers', 'contacts', 'sites', 'projects']);
 
     const latest = await api.get('/api/sync/erpnext/latest').expect(200);
     expect(latest.body.customers.status).toBe('success');
@@ -380,7 +380,7 @@ describe('site sync (ERPNext Address -> sites)', () => {
     erp.state.addresses = [addr()];
     const r = await sync();
     expect(r.ok).toBe(true);
-    expect(r.logs.map((l) => l.entity)).toEqual(['customers', 'contacts', 'sites']);
+    expect(r.logs.map((l) => l.entity)).toEqual(['customers', 'contacts', 'sites', 'projects']);
     const [s] = await db.select().from(sites);
     expect(s).toMatchObject({ latitude: null, erpnextAddressId: 'IIT Roorkee-Shipping' });
     expect((await logsFor('sites'))[0]!.message).toMatch(/no latitude\/longitude fields/);

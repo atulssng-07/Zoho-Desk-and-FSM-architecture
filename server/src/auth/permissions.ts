@@ -68,6 +68,11 @@ export const DOCTYPES = {
     owner: true,
     note: 'Road km base → site per visit. Own = the engineer\'s own claims. Write = correct km (with a reason). Approve here = approve / reject / mark paid. Travel settings: Admin.',
   },
+  Project: {
+    actions: ['read', 'sync', 'write', 'report', 'export'],
+    owner: false,
+    note: 'ERPNext Projects (read-only copy). Read = see projects and choose one on a new work order. Write = change the project of an existing work order. Sync = pull projects from ERPNext. Report = Project 360° Dashboard. Export = project reports.',
+  },
   'Customer Feedback': {
     actions: ['read', 'generate', 'send', 'resend', 'export', 'settings'],
     owner: false,
@@ -115,7 +120,7 @@ export const DOCTYPE_NAMES = Object.keys(DOCTYPES) as Doctype[];
 
 /** Module of each document type (filter in the permission manager). */
 export const MODULE_OF: Record<Doctype, string> = {
-  Ticket: 'Service', 'Service Call': 'Service', 'Serial Number': 'Service', 'Service Report': 'Service', 'Customer Feedback': 'Service', Attachment: 'Service', Communication: 'Service', 'Rate Card': 'Service',
+  Ticket: 'Service', 'Service Call': 'Service', 'Serial Number': 'Service', 'Service Report': 'Service', 'Customer Feedback': 'Service', Project: 'Service', Attachment: 'Service', Communication: 'Service', 'Rate Card': 'Service',
   Customer: 'Customers', Contact: 'Customers', Site: 'Customers', Asset: 'Customers', 'AMC Contract': 'Customers',
   Engineer: 'Field', 'Engineer Performance': 'Field', 'Live Location': 'Field', 'Travel Allowance': 'Field', Skill: 'Field',
   Zone: 'Setup', 'Ticket Category': 'Setup', 'SLA Policy': 'Setup', Holiday: 'Setup', 'Dropdown Option': 'Setup', 'Sync Log': 'Setup',

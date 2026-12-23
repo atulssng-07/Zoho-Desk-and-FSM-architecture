@@ -6,13 +6,13 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { ErpnextSettings } from '../config.js';
 import { writeContact } from '../customers/contacts.service.js';
 import type { Db } from '../db/client.js';
-import { contacts, customers, selectOptions, sites, syncLogs, zones, type SyncLog } from '../db/schema.js';
+import { contacts, customers, erpProjects, selectOptions, sites, syncLogs, zones, type SyncLog } from '../db/schema.js';
 import { isValidMobile } from '../lib/phone.js';
 import { ErpnextClient, ErpnextError, type FetchFn } from './client.js';
 import { withSyncLog, type Counts, type RunMeta } from './sync-log.js';
 
 type Row = Record<string, unknown>;
-type Entity = 'customers' | 'contacts' | 'sites';
+type Entity = 'customers' | 'contacts' | 'sites' | 'projects';
 
 const CUSTOMER_FIELDS = ['name', 'customer_name', 'customer_group', 'gstin', 'primary_address', 'disabled', 'modified'];
 const CONTACT_FIELDS = [
@@ -279,6 +279,8 @@ export async function runErpnextSync(
   if (options.only === 'sites' || (!options.only && settings.syncSites)) {
     logs.push(await syncSites(db, client, settings, options.full, options));
   }
+  // Projects after customers (a project links to its customer)
+  if (!options.only || options.only === 'projects') logs.push(await syncProjects(db, client, settings, options.full, options));
   return { configured: true, logs, ok: logs.every((l) => l.status === 'success') };
 }
 
@@ -391,6 +393,91 @@ export function syncSites(db: Db, client: ErpnextClient, settings: ErpnextSettin
       const name = same ? `${siteName} (${erpnextId})`.slice(0, 140) : siteName;
       await db.insert(sites).values({ ...common, siteName: name, customerId: customer.id, zoneId, erpnextAddressId: erpnextId, ...(pin ? { ...pin, locationSource: 'ERPNext', locationSetAt: new Date() } : {}) });
       counts.created++;
+    }
+  });
+}
+
+// ---- ERPNext Project -> erp_projects (read-only copy) ----------------------------------------
+
+const PROJECT_FIELDS = [
+  'name', 'project_name', 'status', 'project_type', 'priority', 'customer', 'company', 'department', 'sales_order',
+  'expected_start_date', 'expected_end_date', 'actual_start_date', 'actual_end_date', 'percent_complete', 'notes', 'is_active', 'modified',
+];
+const PROJECT_BASIC_FIELDS = ['name', 'project_name', 'status', 'customer', 'expected_start_date', 'expected_end_date', 'modified'];
+const isoDate = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+const plain = (v: unknown) =>
+  str(v)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+/** Save one ERPNext Project row. Missing values in the answer never blank out what is already stored. */
+export async function upsertProject(db: Db, row: Row): Promise<'created' | 'updated' | 'skipped'> {
+  const name = str(row.name);
+  if (!name) return 'skipped';
+  const customerErp = str(row.customer);
+  const [cust] = customerErp ? await db.select({ id: customers.id }).from(customers).where(eq(customers.erpnextId, customerErp)).limit(1) : [];
+  const [existing] = await db.select().from(erpProjects).where(eq(erpProjects.name, name)).limit(1);
+  const keep = <T,>(v: T | null | '', old: T | null | undefined) => (v === null || v === '' ? (old ?? null) : v);
+  const pct = row.percent_complete === null || row.percent_complete === undefined ? null : Number(row.percent_complete);
+  const values = {
+    projectName: (str(row.project_name) || existing?.projectName || name).slice(0, 255),
+    status: (str(row.status) || existing?.status || '').slice(0, 40),
+    projectType: (str(row.project_type) || existing?.projectType || '').slice(0, 140),
+    priority: (str(row.priority) || existing?.priority || '').slice(0, 40),
+    customerErpnextId: customerErp.slice(0, 140) || (existing?.customerErpnextId ?? ''),
+    customerId: cust?.id ?? (customerErp ? null : (existing?.customerId ?? null)),
+    company: (str(row.company) || existing?.company || '').slice(0, 140),
+    department: (str(row.department) || existing?.department || '').slice(0, 140),
+    salesOrder: (str(row.sales_order) || existing?.salesOrder || '').slice(0, 140),
+    expectedStart: keep(isoDate(row.expected_start_date), existing?.expectedStart),
+    expectedEnd: keep(isoDate(row.expected_end_date), existing?.expectedEnd),
+    actualStart: keep(isoDate(row.actual_start_date), existing?.actualStart),
+    actualEnd: keep(isoDate(row.actual_end_date), existing?.actualEnd),
+    percentComplete: pct !== null && Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : (existing?.percentComplete ?? null),
+    notes: 'notes' in row ? plain(row.notes).slice(0, 5000) : (existing?.notes ?? ''),
+    isActive: row.is_active === undefined ? (existing?.isActive ?? true) : !(row.is_active === 'No' || row.is_active === 0 || row.is_active === false),
+    erpModifiedAt: typeof row.modified === 'string' ? new Date(row.modified.replace(' ', 'T')) : (existing?.erpModifiedAt ?? null),
+    lastSyncedAt: new Date(),
+  };
+  if (existing) {
+    await db.update(erpProjects).set(values).where(eq(erpProjects.id, existing.id));
+    return 'updated';
+  }
+  await db.insert(erpProjects).values({ ...values, name });
+  return 'created';
+}
+
+/** ERPNext Project -> erp_projects. Matched on the ERPNext Project ID; nothing is written to ERPNext. */
+export function syncProjects(db: Db, client: ErpnextClient, settings: ErpnextSettings, full = false, meta: RunMeta = {}) {
+  return runEntity(db, settings, 'projects', full, meta, async (since, counts) => {
+    const read = async function* () {
+      try {
+        yield* client.list('Project', PROJECT_FIELDS, (since ? [['modified', '>=', erpnextDateTime(since, settings.timezone)]] : []), 'modified asc');
+      } catch (err) {
+        // Some ERPNext set-ups refuse a field (removed / restricted): read the basic fields only
+        if (!/not permitted|DataError|Unknown column|417/i.test((err as Error).message)) throw err;
+        note(counts, `ERPNext refused some Project fields (${(err as Error).message.slice(0, 160)}); read the basic fields only.`);
+        yield* client.list('Project', PROJECT_BASIC_FIELDS, (since ? [['modified', '>=', erpnextDateTime(since, settings.timezone)]] : []), 'modified asc');
+      }
+    };
+    for await (const row of read()) {
+      try {
+        const r = await upsertProject(db, row);
+        if (r === 'skipped') {
+          counts.skipped++;
+          note(counts, 'Skipped a project row with no name.');
+        } else counts[r]++;
+      } catch (err) {
+        counts.skipped++;
+        note(counts, `Project ${str(row.name)}: ${(err as Error).message}`);
+      }
     }
   });
 }

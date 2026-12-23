@@ -90,6 +90,18 @@ function CallDetailInner() {
                 <Link to={`/tickets/${c.ticket.id}`} className="link">
                   Work Order {c.ticket.ticketNo}
                 </Link>
+                {c.ticket.projectId && (
+                  <>
+                    {' · '}
+                    {c.ticket.projectKey ? (
+                      <Link to={`/projects/${c.ticket.projectKey}`} className="link" title="Project 360° Dashboard">
+                        Project {c.ticket.projectName ?? c.ticket.projectId}
+                      </Link>
+                    ) : (
+                      <span>Project {c.ticket.projectName ?? c.ticket.projectId}</span>
+                    )}
+                  </>
+                )}
                 {c.ticket.serialNo && (
                   <>
                     {' · '}

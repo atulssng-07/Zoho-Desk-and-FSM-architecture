@@ -24,11 +24,14 @@ import { createLocationRequest, publicLocationRequest, saveLocationFromDevice, s
 import { apiKeyMatches, ingestPushedLocations, jobMap, liveBoard, publicTrack, recordMyLocations, resetTrackToken, routeBetween, trackShare, trail, tripAction } from './maps/tracking.service.js';
 import { adjustClaim, claimsCsv, claimsForCompletedCall, decideClaims, getTravelSettings, listClaims, recalculateClaim, saveTravelSettings } from './maps/travel.service.js';
 import { fieldReadable, loadAccess } from './auth/permissions.js';
-import { can, level, refuse, type Action, type Doctype } from './auth/permissions.js';
+import { can, canOnTicket, level, refuse, type Action, type Doctype } from './auth/permissions.js';
 import { assertAdminLeft, changeOwnPassword, createUser, listUsers, resetPassword, updateUser } from './users/users.service.js';
 import { createRole, deleteProfile, deleteRole, listProfiles, listRoles, saveProfile, updateRole } from './users/roles.service.js';
 import type { Config } from './config.js';
 import { customer360, customerTimeline } from './dashboards/customer360.js';
+import { getTicket } from './tickets/tickets.service.js';
+import { listProjects, projectCard, projectSettings, saveProjectSettings, searchProjects, syncProjectsNow } from './projects/projects.service.js';
+import { project360, projectAnalysis, projectTimeline } from './projects/project360.js';
 import { adminGuides, myGuides, navNames, resetPrefs, restoreGuide, saveGlobal, saveGuide, savePref } from './guides/guides.service.js';
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
@@ -293,6 +296,9 @@ export function apiRoutes(
     [/^\/customers\/\d+\/sites\/\d+\/assets$/, 'Asset', { GET: 'read' }],
     [/^\/customers\/\d+\/sites\/\d+\/location-request$/, 'Site', { POST: 'write' }],
     [/^\/customers\/\d+\/sites\/\d+\/floors/, 'Site', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
+    [/^\/projects\/sync$/, 'Project', { POST: 'sync' }],
+    [/^\/projects\/\d+\/(dashboard|analysis)/, 'Project', { GET: 'report' }],
+    [/^\/projects(\/|$)/, 'Project', { GET: 'read' }],
     [/^\/feedback\/export/, 'Customer Feedback', { GET: 'export' }],
     [/^\/feedback(\/|$)/, 'Customer Feedback', { GET: 'read' }],
     [/^\/settings\/feedback$/, 'Customer Feedback', { GET: 'read' }], // PUT: settings, checked in the service
@@ -413,8 +419,36 @@ export function apiRoutes(
     res.json(await resetPrefs(db, req.body, gctx(req)));
   });
 
-  // 360° dashboards (Customer; Engineer and User follow)
+  // ERPNext Projects (read-only copy) and the Project 360° dashboard
   const d360 = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone, erpUrl: config.erpnext.url });
+  const projCtx = (req: Request) => ({ userId: req.user!.id, access: req.access!, timezone: config.timezone });
+  api.get('/projects', async (req, res) => {
+    res.json(await listProjects(db, req.query as Record<string, unknown>, projCtx(req)));
+  });
+  api.get('/projects/search', async (req, res) => {
+    res.json(await searchProjects(db, req.query as Record<string, unknown>, projCtx(req), { config, fetchFn: erpnextFetch }));
+  });
+  api.post('/projects/sync', async (req, res) => {
+    res.json(await syncProjectsNow(db, config, projCtx(req), erpnextFetch));
+  });
+  api.get('/projects/:projectId/dashboard', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await project360(db, Number(req.params.projectId), req.query as Record<string, unknown>, d360(req)));
+  });
+  api.get('/projects/:projectId/dashboard/timeline', async (req, res) => {
+    res.json(await projectTimeline(db, Number(req.params.projectId), req.query as Record<string, unknown>, d360(req)));
+  });
+  api.get('/projects/:projectId/analysis', async (req, res) => {
+    res.json(await projectAnalysis(db, Number(req.params.projectId), req.query as Record<string, unknown>, d360(req)));
+  });
+  api.get('/settings/projects', async (_req, res) => {
+    res.json(await projectSettings(db));
+  });
+  api.put('/settings/projects', async (req, res) => {
+    res.json(await saveProjectSettings(db, req.body, { access: req.access! }));
+  });
+
+  // 360° dashboards (Customer; Engineer and User follow)
   api.get('/customers/:customerId/dashboard', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(await customer360(db, Number(req.params.customerId), req.query as Record<string, unknown>, d360(req)));
@@ -940,6 +974,7 @@ export function apiRoutes(
     overdue: z.enum(['1', 'true']).optional().transform((v) => !!v),
     categoryId: optionalId,
     engineerId: optionalId,
+    projectId: z.string().max(140).optional().or(z.literal('').transform(() => undefined)),
     sort: z.enum(TICKET_SORTS).optional().or(z.literal('').transform(() => undefined)),
     dir: z.enum(['asc', 'desc']).optional().or(z.literal('').transform(() => undefined)),
     withCounts: z.enum(['1', 'true']).optional().transform((v) => !!v),
@@ -971,7 +1006,7 @@ export function apiRoutes(
     const { items, total } = await listTickets(db, { ...parsed.data, page: 1, pageSize: 10_000, withCounts: false }, config.timezone, viewer(req));
     const company = (await getCompany(db)).companyName;
     const f = parsed.data;
-    const filters = [f.q && `search "${f.q}"`, f.status && `status ${f.status}`, f.priority, f.sla && `SLA ${f.sla}`, f.coverage, f.from && `from ${f.from}`, f.to && `to ${f.to}`, f.overdue && 'overdue', f.ids && `${f.ids.length} selected`].filter(Boolean).join(', ');
+    const filters = [f.q && `search "${f.q}"`, f.status && `status ${f.status}`, f.priority, f.sla && `SLA ${f.sla}`, f.coverage, f.from && `from ${f.from}`, f.to && `to ${f.to}`, f.overdue && 'overdue', f.projectId && `project ${f.projectId}`, f.ids && `${f.ids.length} selected`].filter(Boolean).join(', ');
     const buf = await ticketsWorkbook(items, { hideCharge: !fieldReadable(req.access!, 'Ticket', 'serviceCharge'), company, by: req.user!.fullName || req.user!.username, filters: total > items.length ? `${filters} (first ${items.length} of ${total})` : String(filters), timezone: config.timezone });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="work-orders-${today()}.xlsx"`);
@@ -1046,6 +1081,12 @@ export function apiRoutes(
     res.json(await changeStatus(db, tid(req), req.body, ctx(req)));
   });
 
+  // ERPNext Project on a work order (card with totals)
+  api.get('/tickets/:ticketId/project', async (req, res) => {
+    const t = await getTicket(db, Number(req.params.ticketId));
+    if (!canOnTicket(req.access!, req.user!.id, t, 'read')) throw notFound('Ticket');
+    res.json(await projectCard(db, t.projectId, { userId: req.user!.id, access: req.access!, timezone: config.timezone }));
+  });
   // Customer Feedback portal: the work order's feedback request
   const fb = (req: Request) => ({ userId: req.user!.id, access: req.access!, secret: config.sessionSecret, baseUrl: baseUrl(req), timezone: config.timezone });
   api.get('/tickets/:ticketId/feedback-request', async (req, res) => {
@@ -1189,6 +1230,7 @@ export function apiRoutes(
     customerId: optionalId,
     siteId: optionalId,
     ticketId: optionalId,
+    projectId: z.string().max(140).optional().or(z.literal('').transform(() => undefined)),
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
     unscheduled: z.enum(['1', 'true']).optional().transform((v) => !!v),

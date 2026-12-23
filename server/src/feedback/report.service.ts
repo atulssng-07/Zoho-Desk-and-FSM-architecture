@@ -33,6 +33,7 @@ function where(q: Record<string, unknown>, ctx: FbCtx, opts: { state?: boolean }
   if (customerId) parts.push(sql`f.customer_id = ${customerId}`);
   const engineerId = intOrNull(q.engineerId);
   if (engineerId) parts.push(sql`f.engineer_id = ${engineerId}`);
+  if (typeof q.projectId === 'string' && q.projectId && q.projectId.length <= 140) parts.push(sql`t.project_id = ${q.projectId}`);
   const ticketId = intOrNull(q.ticketId);
   if (ticketId) parts.push(sql`f.ticket_id = ${ticketId}`);
   const rating = intOrNull(q.rating);

@@ -34,6 +34,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 
 export type Doctype =
   | 'Customer Feedback'
+  | 'Project'
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
   | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location' | 'Communication' | 'Engineer Performance' | 'Service Report' | 'Serial Number';
 export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call' | 'submit' | 'print' | 'export' | 'report' | 'generate' | 'send' | 'resend' | 'settings';
@@ -398,6 +399,8 @@ export type TicketRow = {
   id: number;
   ticketNo: string;
   subject: string;
+  projectId?: string | null;
+  projectName?: string | null;
   status: string;
   priority: string;
   coverage: string;
@@ -469,6 +472,8 @@ export type Ticket = {
   fsmWoId: string;
   serialNo?: string;
   floorId?: number | null;
+  projectId?: string | null;
+  projectMismatchReason?: string;
   floorName?: string | null;
   serialInfo?: { serialNo: string; itemCode: string; itemName: string; customer: string | null; salesOrder: string | null; deliveryNote: string | null; deliveryDate: string | null; warrantyStart: string | null; warrantyExpiry: string | null; warrantyStatus: string; ownership: string; checkedAt: string } | null;
   createdAt: string;
@@ -615,7 +620,7 @@ export type CallDetail = {
   contact: { id: number; contactName: string; mobile: string; designation: string } | null;
   categoryName: string;
   skillName: string | null;
-  ticket: { id: number; ticketNo: string; status: string; resolutionDueAt: string; serialNo?: string; warrantyStatus?: string | null } | null;
+  ticket: { id: number; ticketNo: string; status: string; resolutionDueAt: string; serialNo?: string; warrantyStatus?: string | null; projectId?: string | null; projectName?: string | null; projectKey?: number | null } | null;
   coordinatorName: string | null;
   parentCall: { id: number; callNo: string } | null;
   followUps: { id: number; callNo: string; status: string }[];

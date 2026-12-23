@@ -27,7 +27,7 @@ import {
   X,
   type LucideIcon,
   FileCheck2,
-  ScanBarcode, MessageSquareHeart } from 'lucide-react';
+  ScanBarcode, MessageSquareHeart, FolderKanban } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { api, type User } from '../api';
@@ -50,6 +50,7 @@ const GROUPS: Group[] = [
       { to: '/my-jobs', label: 'My Jobs', icon: Briefcase, show: (u) => !!u.engineerId },
       { to: '/tickets', label: 'Work Orders', icon: ClipboardList, show: (u) => read(u, 'Ticket') },
       { to: '/service-reports', label: 'Service Reports', icon: FileCheck2, show: (u) => read(u, 'Service Report') },
+      { to: '/projects', label: 'Projects', icon: FolderKanban, show: (u) => read(u, 'Project') },
       { to: '/feedback', label: 'Customer Feedback', icon: MessageSquareHeart, show: (u) => read(u, 'Customer Feedback') },
       { to: '/serials', label: 'Serial Numbers', icon: ScanBarcode, show: (u) => read(u, 'Serial Number') },
       { to: '/planner', label: 'Call Planner', icon: CalendarDays, show: (u) => read(u, 'Service Call') && (u.perms['Service Call']!.read === 'all' || !u.engineerId) },
