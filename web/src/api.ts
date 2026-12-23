@@ -33,9 +33,10 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 // ---- Shapes the API returns ---------------------------------------------
 
 export type Doctype =
+  | 'Customer Feedback'
   | 'Ticket' | 'Attachment' | 'Customer' | 'Contact' | 'Site' | 'Zone' | 'Asset' | 'AMC Contract'
   | 'Engineer' | 'Skill' | 'Ticket Category' | 'SLA Policy' | 'Holiday' | 'User' | 'Role' | 'Service Call' | 'Rate Card' | 'Sync Log' | 'Dropdown Option' | 'Travel Allowance' | 'Live Location' | 'Communication' | 'Engineer Performance' | 'Service Report' | 'Serial Number';
-export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call' | 'submit' | 'print' | 'export' | 'report';
+export type Action = 'read' | 'create' | 'write' | 'delete' | 'status' | 'cancel' | 'close' | 'reopen' | 'sync' | 'assign' | 'overbook' | 'charges' | 'approve' | 'billing' | 'complete' | 'whatsapp' | 'email' | 'call' | 'submit' | 'print' | 'export' | 'report' | 'generate' | 'send' | 'resend' | 'settings';
 export type Perms = Partial<Record<Doctype, Partial<Record<Action, 'all' | 'own'>>>>;
 /** On screen the Ticket module is called Work Orders (permission keys stay the same). */
 export const docLabel = (d: string) => ({ Ticket: 'Work Order', 'Ticket Category': 'Work Order Category' } as Record<string, string>)[d] ?? d;

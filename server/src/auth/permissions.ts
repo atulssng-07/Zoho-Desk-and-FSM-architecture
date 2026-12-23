@@ -41,6 +41,10 @@ export const ACTION_LABELS = {
   whatsapp: 'WhatsApp',
   email: 'Send email',
   call: 'Call (dial)',
+  generate: 'Generate feedback link',
+  send: 'Send feedback request',
+  resend: 'Resend / replace link',
+  settings: 'Manage settings',
 } as const;
 export type Action = keyof typeof ACTION_LABELS;
 
@@ -63,6 +67,11 @@ export const DOCTYPES = {
     actions: ['read', 'write', 'approve'],
     owner: true,
     note: 'Road km base → site per visit. Own = the engineer\'s own claims. Write = correct km (with a reason). Approve here = approve / reject / mark paid. Travel settings: Admin.',
+  },
+  'Customer Feedback': {
+    actions: ['read', 'generate', 'send', 'resend', 'export', 'settings'],
+    owner: false,
+    note: 'Feedback links sent after a work order is completed, and the answers. Send = open WhatsApp with the link. Resend = replace an unanswered link with a new one. Settings = Google Review link, link validity.',
   },
   'Live Location': { actions: ['read'], owner: false, note: 'Live map of engineers and their GPS trail.' },
   'Service Report': {
@@ -106,7 +115,7 @@ export const DOCTYPE_NAMES = Object.keys(DOCTYPES) as Doctype[];
 
 /** Module of each document type (filter in the permission manager). */
 export const MODULE_OF: Record<Doctype, string> = {
-  Ticket: 'Service', 'Service Call': 'Service', 'Serial Number': 'Service', 'Service Report': 'Service', Attachment: 'Service', Communication: 'Service', 'Rate Card': 'Service',
+  Ticket: 'Service', 'Service Call': 'Service', 'Serial Number': 'Service', 'Service Report': 'Service', 'Customer Feedback': 'Service', Attachment: 'Service', Communication: 'Service', 'Rate Card': 'Service',
   Customer: 'Customers', Contact: 'Customers', Site: 'Customers', Asset: 'Customers', 'AMC Contract': 'Customers',
   Engineer: 'Field', 'Engineer Performance': 'Field', 'Live Location': 'Field', 'Travel Allowance': 'Field', Skill: 'Field',
   Zone: 'Setup', 'Ticket Category': 'Setup', 'SLA Policy': 'Setup', Holiday: 'Setup', 'Dropdown Option': 'Setup', 'Sync Log': 'Setup',

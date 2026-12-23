@@ -283,6 +283,28 @@ export async function customer360(db: Db, customerId: number, query: Record<stri
     kpis.push({ key: 'followups', label: 'Pending follow-ups', value: followUps, period: false, tone: followUps ? 'warn' : undefined, icon: 'repeat', hint: 'Submitted reports that need a further visit not booked yet.', href: `/service-reports?${qs({ customerId: C, status: 'all' })}` });
     comm.items.push({ key: 'followups', label: 'Pending Follow-ups', count: followUps, href: `/service-reports?${qs({ customerId: C, status: 'all' })}` });
   }
+  // Customer feedback (portal answers and feedback taken by phone)
+  if (T && (a.isAdmin || can(a, 'Customer Feedback', 'read'))) {
+    const FW = sql`f.customer_id = ${C} and t.deleted_at is null and ${T} ${f.siteId ? sql`and t.site_id = ${f.siteId}` : sql``}`;
+    const p = async (from: string | null, to: string) =>
+      (await db.execute(sql`
+        select count(*)::int as n, count(*) filter (where f.resolution = 'Yes')::int as yes, count(*) filter (where f.resolution is not null)::int as answered
+        from feedback_requests f join tickets t on t.id = f.ticket_id
+        where ${FW} and f.submitted_at is not null and ${inRange(sql`f.submitted_at`, from, to, tz)}`)).rows[0] as Record<string, unknown>;
+    const cur = await p(range.from, range.to);
+    const prev = range.prevTo ? await p(range.prevFrom, range.prevTo) : null;
+    const pct = (r: Record<string, unknown> | null) => (r && num(r.answered) ? Math.round((num(r.yes) / num(r.answered)) * 1000) / 10 : null);
+    kpis.push({ key: 'feedbackIn', label: 'Feedback received', value: num(cur.n), prev: prev ? num(prev.n) : null, period: true, upIsGood: true, icon: 'message', hint: 'Customer feedback received in the period.', href: `/feedback?${qs({ customerId: C, state: 'Received' })}` });
+    metrics.push({ key: 'resolvedPct', label: 'Said issue resolved', value: pct(cur), prev: pct(prev), unit: '%', upIsGood: true, n: num(cur.answered), hint: 'Share of feedback answers saying "Yes, completely resolved" (portal answers only).' });
+    const life = (await db.execute(sql`
+      select count(*) filter (where f.submitted_at is not null)::int as received,
+             count(*) filter (where f.submitted_at is null and f.status <> 'Revoked' and (f.expires_at is null or f.expires_at >= now()))::int as pending
+      from feedback_requests f join tickets t on t.id = f.ticket_id where ${FW}`)).rows[0] as Record<string, unknown>;
+    comm.items.push(
+      { key: 'feedback', label: 'Customer Feedback', count: num(life.received), href: `/feedback?${qs({ customerId: C, state: 'Received' })}` },
+      { key: 'feedbackPending', label: 'Feedback awaited', count: num(life.pending), href: `/feedback?${qs({ customerId: C, state: 'Pending' })}` },
+    );
+  }
   if (comm.items.length) connections.push(comm);
 
   // ---- Commercial (from the ERPNext serial number sync; only what was synced) ----

@@ -7,8 +7,8 @@ import './styles.css';
 import { registerServiceWorker } from './push';
 import { resumeTrip } from './tracker';
 
-// Customer links (/l/… site location, /t/… live tracking, /f/… feedback) open without a login
-const isPublic = /^\/(l|t|f)\//.test(window.location.pathname);
+// Customer links (/l/… site location, /t/… live tracking, /feedback/… and old /f/… feedback) open without a login
+const isPublic = /^\/(l|t|f|feedback)\//.test(window.location.pathname);
 const PublicApp = lazy(() => import('./public/PublicApp').then((m) => ({ default: m.PublicApp })));
 
 if (!isPublic) {

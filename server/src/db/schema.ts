@@ -1810,3 +1810,75 @@ export const assignmentAudits = pgTable(
   },
   (t) => [index('assignment_audits_call_idx').on(t.callId), index('assignment_audits_engineer_idx').on(t.engineerId)],
 );
+
+// ---- Customer feedback portal -------------------------------------------------------------
+
+export const FEEDBACK_STATUSES = ['Link Generated', 'WhatsApp Opened', 'Sent', 'Received', 'Revoked'] as const;
+export const FEEDBACK_BEHAVIOUR = ['Excellent', 'Good', 'Average', 'Poor'] as const;
+export const FEEDBACK_RESOLUTION = ['Yes', 'Partial', 'No'] as const;
+
+/**
+ * One feedback request per completed work order (a new one only when the old link is replaced or the
+ * work order is reopened after feedback). The link token is stored as a SHA-256 hash (lookup) and
+ * encrypted (so staff can copy the same link again); the public form never sees any database id.
+ */
+export const feedbackRequests = pgTable(
+  'feedback_requests',
+  {
+    id: serial('id').primaryKey(),
+    feedbackNo: varchar('feedback_no', { length: 20 }).notNull().unique(),
+    ticketId: integer('ticket_id').notNull().references(() => tickets.id),
+    customerId: integer('customer_id').notNull().references(() => customers.id),
+    contactId: integer('contact_id').references(() => contacts.id),
+    contactName: varchar('contact_name', { length: 140 }).notNull().default(''),
+    contactMobile: varchar('contact_mobile', { length: 20 }).notNull().default(''),
+    engineerId: integer('engineer_id').references(() => engineers.id),
+    callId: integer('call_id').references(() => serviceCalls.id),
+    reportId: integer('report_id').references(() => serviceReports.id),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    tokenHash: varchar('token_hash', { length: 64 }).notNull().unique(),
+    tokenEnc: text('token_enc'),
+    status: varchar('status', { length: 20 }).notNull().default('Link Generated'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    openedAt: timestamp('opened_at', { withTimezone: true }),
+    whatsappOpenedAt: timestamp('whatsapp_opened_at', { withTimezone: true }),
+    whatsappTo: varchar('whatsapp_to', { length: 20 }).notNull().default(''),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    overallRating: integer('overall_rating'),
+    behaviour: varchar('behaviour', { length: 12 }),
+    resolution: varchar('resolution', { length: 10 }),
+    comment: text('comment').notNull().default(''),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    source: varchar('source', { length: 20 }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: integer('revoked_by').references(() => users.id),
+    revokedReason: text('revoked_reason').notNull().default(''),
+    createdBy: integer('created_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('feedback_requests_one_active').on(t.ticketId).where(sql`${t.status} <> 'Revoked' and ${t.submittedAt} is null`),
+    index('feedback_requests_ticket_idx').on(t.ticketId),
+    index('feedback_requests_customer_idx').on(t.customerId, t.submittedAt),
+    index('feedback_requests_engineer_idx').on(t.engineerId, t.submittedAt),
+    check('feedback_requests_status_check', sql`${t.status} in ('Link Generated', 'WhatsApp Opened', 'Sent', 'Received', 'Revoked')`),
+    check('feedback_requests_rating_check', sql`${t.overallRating} is null or ${t.overallRating} between 1 and 5`),
+    check('feedback_requests_behaviour_check', sql`${t.behaviour} is null or ${t.behaviour} in ('Excellent', 'Good', 'Average', 'Poor')`),
+    check('feedback_requests_resolution_check', sql`${t.resolution} is null or ${t.resolution} in ('Yes', 'Partial', 'No')`),
+  ],
+);
+
+/** What happened to a feedback request: generated, WhatsApp opened, link copied, opened by the customer, received, replaced. */
+export const feedbackEvents = pgTable(
+  'feedback_events',
+  {
+    id: serial('id').primaryKey(),
+    requestId: integer('request_id').notNull().references(() => feedbackRequests.id, { onDelete: 'cascade' }),
+    event: varchar('event', { length: 30 }).notNull(),
+    detail: text('detail').notNull().default(''),
+    userId: integer('user_id').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('feedback_events_request_idx').on(t.requestId, t.createdAt)],
+);

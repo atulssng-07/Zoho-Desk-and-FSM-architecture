@@ -17,6 +17,7 @@ const MOVE_LABEL: Record<string, string> = {
 };
 
 import { RecordShell } from '../../components/RecordShell';
+import { FeedbackRequestPanel } from './FeedbackRequest';
 
 function TicketDetailInner() {
   const { ticketId } = useParams();
@@ -33,6 +34,7 @@ function TicketDetailInner() {
   const [params, setParams] = useSearchParams();
   const [changeFb, setChangeFb] = useState(false);
   const canWa = useCan('Communication', 'whatsapp');
+  const canFeedback = useCan('Customer Feedback', 'read');
   const [feedbackError, setFeedbackError] = useState('');
   const [note, setNote] = useState({ activityType: 'Note', message: '' });
   const [noteError, setNoteError] = useState('');
@@ -245,17 +247,13 @@ function TicketDetailInner() {
       )}
 
       {/* Feedback, needed before closing */}
-      {(t.feedbackAt || (t.status === 'Resolved' && t.canWork)) && (
-        <section className="card">
+      {(t.feedbackAt || t.status === 'Resolved' || t.status === 'Closed') && (
+        <section className="card" id="customer-feedback">
           <div className="section-head">
-            <h2 className="section-title">Customer feedback {t.feedbackAt ? '' : '(needed before closing)'}</h2>
-            {t.status === 'Resolved' && t.canWork && canWa && !t.feedbackAt && (
-              <button type="button" className="btn btn-whatsapp btn-small" onClick={() => setWa({ kind: 'feedback' })}>
-                Send feedback link
-              </button>
-            )}
+            <h2 className="section-title">Customer Feedback {t.feedbackAt ? '' : '(needed before closing)'}</h2>
           </div>
-          {t.feedbackAt ? (
+          {canFeedback && <FeedbackRequestPanel ticketId={t.id} onChanged={() => void load()} />}
+          {t.feedbackAt && canFeedback && t.feedbackSource === 'Customer link' ? null : t.feedbackAt ? (
             <div className="fb-result">
               <div className="fb-row">
                 <span>Service</span>
@@ -279,7 +277,7 @@ function TicketDetailInner() {
               </p>
             </div>
           ) : (
-            <p className="hint">Send the link on WhatsApp — the customer rates it on their phone — or enter what they said on the phone below.</p>
+            <p className="hint">Send the feedback link on WhatsApp — the customer answers on their phone — or enter what they said on the phone below.</p>
           )}
           {t.status === 'Resolved' && t.canWork && t.feedbackAt && !changeFb && (
             <button type="button" className="link-btn small" onClick={() => setChangeFb(true)}>

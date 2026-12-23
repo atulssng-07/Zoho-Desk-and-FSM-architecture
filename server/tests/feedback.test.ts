@@ -1,7 +1,9 @@
 /** Ticket feedback (customer link + staff) and WhatsApp messages. */
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { loggedIn, makeContact, makeCustomer, testApp, ZONE } from './helpers.js';
+import { eq } from 'drizzle-orm';
+import { feedbackRequests } from '../src/db/schema.js';
+import { db, loggedIn, makeContact, makeCustomer, makeUser, testApp, ZONE } from './helpers.js';
 
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const workday = (n: number) => {
@@ -59,58 +61,110 @@ describe('WhatsApp messages', () => {
   });
 });
 
-describe('customer feedback link', () => {
-  it('opens once resolved; rates service, experience and each engineer; once only; ticket can then close', async () => {
-    const { app, coord, ticket, rahul, amit, resolve } = await setup();
-    await resolve();
-    const wa = (await coord.get(`/api/tickets/${ticket.id}/whatsapp`).expect(200)).body;
-    expect(wa.defaultKind).toBe('feedback');
-    const token = String(wa.feedbackUrl).split('/f/')[1]!;
-    expect(token.length).toBeGreaterThanOrEqual(20);
-    // Same link every time
-    expect(String((await coord.get(`/api/tickets/${ticket.id}/whatsapp`)).body.feedbackUrl).endsWith(`/f/${token}`)).toBe(true);
+describe('customer feedback portal', () => {
+  const tokenOf = (url: string) => url.split('/feedback/')[1]!;
 
+  it('link made when resolved; WhatsApp opened (not "sent"); 4 questions; once only; Google review always shown; ticket can then close', async () => {
+    const { app, coord, ticket, rahul, resolve } = await setup();
+    // Not before the work order is finished
+    expect((await coord.get(`/api/tickets/${ticket.id}/feedback-request`).expect(200)).body).toMatchObject({ eligible: false, status: 'Not Sent', current: null });
+    await coord.post(`/api/tickets/${ticket.id}/feedback-request`).expect(409);
+    await resolve();
+    const fb = (await coord.get(`/api/tickets/${ticket.id}/feedback-request`).expect(200)).body;
+    expect(fb.status).toBe('Link Generated'); // made automatically
+    expect(fb.current).toMatchObject({ contactName: 'Rakesh Kumar', engineerName: 'Rahul Negi', whatsappTo: '9876511111' });
+    expect(fb.link).toMatch(/\/feedback\/[A-Za-z0-9_-]{30,}$/);
+    expect(fb.message).toContain(`Our service team has completed Work Order ${ticket.ticketNo} for Woodstock School.`);
+    expect(fb.message).toContain(fb.link);
+    const token = tokenOf(fb.link);
+    // Same link again; the WhatsApp template uses it too
+    expect(tokenOf((await coord.get(`/api/tickets/${ticket.id}/feedback-request`)).body.link)).toBe(token);
+    expect(tokenOf((await coord.get(`/api/tickets/${ticket.id}/whatsapp`)).body.feedbackUrl)).toBe(token);
+    expect(tokenOf((await coord.post(`/api/tickets/${ticket.id}/feedback-request`).expect(200)).body.link)).toBe(token); // no second link
+
+    // WhatsApp: opens wa.me with the message; recorded as "WhatsApp Opened", never "Sent"
+    const wa = (await coord.post(`/api/tickets/${ticket.id}/feedback-request/whatsapp`, {}).expect(200)).body;
+    expect(wa.url).toMatch(/^https:\/\/wa\.me\/919876511111\?text=/);
+    expect(decodeURIComponent(wa.url.split('text=')[1])).toContain(`/feedback/${token}`);
+    expect((await coord.get(`/api/tickets/${ticket.id}/feedback-request`)).body.status).toBe('WhatsApp Opened');
+
+    // Public form: no login, no internal ids, only what the form shows
     const pub = request(app);
     await pub.get('/api/public/feedback/not-a-real-token-at-all-xx').expect(404);
     const info = (await pub.get(`/api/public/feedback/${token}`).expect(200)).body;
-    expect(info).toMatchObject({ status: 'open', ticketNo: ticket.ticketNo, subject: 'Gate camera down', customerName: 'Woodstock School' });
-    expect(info.engineers.map((e: { name: string }) => e.name)).toEqual(['Amit Rawat', 'Rahul Negi']);
+    expect(info).toMatchObject({ state: 'open', ticketNo: ticket.ticketNo, customerName: 'Woodstock School', contactName: 'Rakesh Kumar', engineerName: 'Rahul Negi', googleReviewUrl: 'https://g.page/r/CUKAqZJ1L3Z0EBM/review' });
+    expect(JSON.stringify(info)).not.toMatch(/"(id|ticketId|customerId|engineerId|mobile|contactMobile)"/);
 
     const send = (body: object) => pub.post(`/api/public/feedback/${token}`).set('X-Requested-With', 'HelpDeskPro').send(body);
-    expect((await send({ serviceRating: 4 }).expect(422)).body.fields).toHaveProperty('experienceRating');
-    await send({ serviceRating: 4, experienceRating: 5, comment: 'Quick and neat', name: 'Thomas', engineers: [{ engineerId: rahul.id, rating: 5 }, { engineerId: amit.id, rating: 4 }, { engineerId: 99999, rating: 1 }] }).expect(200);
-    expect((await send({ serviceRating: 1, experienceRating: 1 }).expect(409)).body.error).toMatch(/already received/);
-    expect((await pub.get(`/api/public/feedback/${token}`).expect(200)).body.status).toBe('done');
+    const bad = (await send({ behaviour: 'Great', ticketId: 1 }).expect(422)).body.fields;
+    expect(Object.keys(bad).sort()).toEqual(['behaviour', 'overallRating', 'resolution']);
+    const ok = (await send({ overallRating: 4, behaviour: 'Excellent', resolution: 'Partial', comment: 'Quick and neat' }).expect(200)).body;
+    expect(ok).toEqual({ ok: true, ticketNo: ticket.ticketNo, googleReviewUrl: 'https://g.page/r/CUKAqZJ1L3Z0EBM/review' });
+    expect((await send({ overallRating: 1, resolution: 'No' }).expect(409)).body.error).toMatch(/already received/);
+    expect((await pub.get(`/api/public/feedback/${token}`).expect(200)).body).toMatchObject({ state: 'done', googleReviewUrl: expect.any(String) });
 
+    // On the work order (closing rules and engineer ratings use it)
     const t = (await coord.get(`/api/tickets/${ticket.id}`).expect(200)).body;
-    expect(t).toMatchObject({ feedbackRating: 4, feedbackExperience: 5, feedbackComment: 'Quick and neat', feedbackSource: 'Customer link', feedbackBy: 'Thomas' });
-    expect(t.engineerRatings).toEqual([
-      { engineerId: amit.id, name: 'Amit Rawat', rating: 4 },
-      { engineerId: rahul.id, name: 'Rahul Negi', rating: 5 },
-    ]);
-    expect(t.timeline[0].message).toMatch(/Customer feedback \(from link, Thomas\): Service 4\/5 · Experience 5\/5 · Rahul Negi 5\/5 · Amit Rawat 4\/5 – Quick and neat/);
-    // No feedback template once received
-    expect((await coord.get(`/api/tickets/${ticket.id}/whatsapp`)).body.templates.map((x: { kind: string }) => x.kind)).not.toContain('feedback');
+    expect(t).toMatchObject({ feedbackRating: 4, feedbackComment: 'Quick and neat', feedbackSource: 'Customer link', feedbackBy: 'Rakesh Kumar' });
+    expect(t.engineerRatings).toEqual([{ engineerId: rahul.id, name: 'Rahul Negi', rating: 5 }]); // Excellent → 5
+    expect(t.timeline[0].message).toMatch(/Customer feedback FB-\d{4}-\d{4} \(from link, Rakesh Kumar\): 4★ · Issue resolved: Partially resolved · Engineer: Excellent – Quick and neat/);
+    const after = (await coord.get(`/api/tickets/${ticket.id}/feedback-request`)).body;
+    expect(after).toMatchObject({ status: 'Received', link: null, current: { overallRating: 4, behaviour: 'Excellent', resolution: 'Partial', resolutionLabel: 'Partially resolved' } });
+    expect(after.events.map((e: { event: string }) => e.event)).toEqual(['Received', 'Customer Opened', 'WhatsApp Opened', 'Link Generated']);
+    await coord.post(`/api/tickets/${ticket.id}/feedback-request/replace`, { reason: 'Customer wants to change it' }).expect(409); // answers are kept
     await coord.post(`/api/tickets/${ticket.id}/status`, { status: 'Closed' }).expect(200);
 
-    // Engineers dashboard rating comes from the per-engineer ratings
-    const eng = (await coord.get('/api/dashboard/engineers').expect(200)).body.engineers;
-    expect(eng.find((e: { id: number }) => Number(e.id) === rahul.id)?.rating).toBe(5);
+    // Module: list, summary, CSV
+    const list = (await coord.get('/api/feedback?state=Received').expect(200)).body;
+    expect(list.items).toEqual([expect.objectContaining({ ticketNo: ticket.ticketNo, customerName: 'Woodstock School', engineerName: 'Rahul Negi', overallRating: 4, state: 'Received' })]);
+    const sum = (await coord.get('/api/feedback/summary').expect(200)).body;
+    expect(sum).toMatchObject({ requested: 1, received: 1, responseRate: 100, avgRating: 4, resolution: { Yes: 0, Partial: 1, No: 0 } });
+    const csv = (await coord.get('/api/feedback/export.csv').expect(200)).text;
+    expect(csv.split('\r\n')[0]).toContain('Feedback ID,Work Order,Customer');
+    expect(csv).toContain('Partially resolved');
   });
 
-  it('not before resolved; staff can enter it too (old single rating still works); reopening clears it', async () => {
-    const { app, coord, ticket, rahul, resolve } = await setup();
-    // A link is only made once resolved, so there is no token yet: unknown link
-    await request(app).get('/api/public/feedback/abcdefghijklmnopqrstuvwxyz').expect(404);
+  it('replace link (old stops working), expiry, staff entry closes the link, reopen keeps history, permissions', async () => {
+    const { app, coord, ticket, resolve } = await setup();
     await resolve();
-    await coord.post(`/api/tickets/${ticket.id}/feedback`, { rating: 6 }).expect(422);
-    await coord.post(`/api/tickets/${ticket.id}/feedback`, { serviceRating: 3, experienceRating: 4, engineers: [{ engineerId: rahul.id, rating: 3 }] }).expect(200);
-    let t = (await coord.get(`/api/tickets/${ticket.id}`).expect(200)).body;
-    expect(t).toMatchObject({ feedbackRating: 3, feedbackExperience: 4, feedbackSource: 'Staff', feedbackBy: 'Test Coordinator' });
-    expect(t.engineerRatings).toHaveLength(1);
+    const first = (await coord.get(`/api/tickets/${ticket.id}/feedback-request`)).body;
+    await coord.post(`/api/tickets/${ticket.id}/feedback-request/replace`, { reason: 'x' }).expect(422);
+    const second = (await coord.post(`/api/tickets/${ticket.id}/feedback-request/replace`, { reason: 'Sent to the wrong number' }).expect(200)).body;
+    expect(tokenOf(second.link)).not.toBe(tokenOf(first.link));
+    expect(second.history).toEqual([expect.objectContaining({ status: 'Revoked', revokedReason: 'Sent to the wrong number' })]);
+    const pub = request(app);
+    expect((await pub.get(`/api/public/feedback/${tokenOf(first.link)}`).expect(200)).body.state).toBe('replaced');
+    await pub.post(`/api/public/feedback/${tokenOf(first.link)}`).set('X-Requested-With', 'HelpDeskPro').send({ overallRating: 5, resolution: 'Yes' }).expect(410);
+
+    // Expired link
+    await db.update(feedbackRequests).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(feedbackRequests.ticketId, ticket.id));
+    expect((await pub.get(`/api/public/feedback/${tokenOf(second.link)}`).expect(200)).body.state).toBe('expired');
+    await pub.post(`/api/public/feedback/${tokenOf(second.link)}`).set('X-Requested-With', 'HelpDeskPro').send({ overallRating: 5, resolution: 'Yes' }).expect(410);
+    await db.update(feedbackRequests).set({ expiresAt: null }).where(eq(feedbackRequests.ticketId, ticket.id));
+
+    // Staff take it by phone: the open link is answered with it
+    await coord.post(`/api/tickets/${ticket.id}/feedback`, { serviceRating: 3, experienceRating: 4 }).expect(200);
+    expect((await pub.get(`/api/public/feedback/${tokenOf(second.link)}`).expect(200)).body.state).toBe('done');
+    expect((await coord.get(`/api/tickets/${ticket.id}/feedback-request`)).body.current).toMatchObject({ source: 'Staff', overallRating: 3 });
+
+    // Reopen + resolve again: the answer stays as history, a new link is made
     await coord.post(`/api/tickets/${ticket.id}/status`, { status: 'In Progress', note: 'Camera down again' }).expect(200);
-    t = (await coord.get(`/api/tickets/${ticket.id}`).expect(200)).body;
-    expect(t).toMatchObject({ feedbackRating: null, feedbackExperience: null, feedbackSource: null, feedbackAt: null });
-    expect(t.engineerRatings).toEqual([]);
+    const meta = (await coord.get('/api/meta').expect(200)).body;
+    await coord.post(`/api/tickets/${ticket.id}/status`, { status: 'Resolved', resolutionType: meta.resolutionTypes[0], resolutionNotes: 'Replaced the cable' }).expect(200);
+    const again = (await coord.get(`/api/tickets/${ticket.id}/feedback-request`)).body;
+    expect(again.status).toBe('Link Generated');
+    expect(again.history.map((h: { status: string }) => h.status).sort()).toEqual(['Received', 'Revoked']);
+
+    // Permissions: an Engineer has no Customer Feedback rights; settings need "Manage settings"
+    await makeUser('eng', 'test-pass-123', true, 'Engineer');
+    const eng = await loggedIn(app, 'eng');
+    await eng.get('/api/feedback').expect(403);
+    await eng.get('/api/feedback/export.csv').expect(403);
+    await eng.post(`/api/tickets/${ticket.id}/feedback-request/whatsapp`, {}).expect(403);
+    await coord.put('/api/settings/feedback', { googleReviewUrl: 'https://example.com/review', linkDays: 10, autoGenerate: true }).expect(403); // Coordinator: no settings
+    await makeUser('mgr', 'test-pass-123', true, 'Manager');
+    const mgr = await loggedIn(app, 'mgr');
+    await mgr.put('/api/settings/feedback', { googleReviewUrl: 'http://not-https', linkDays: 10, autoGenerate: true }).expect(422);
+    expect((await mgr.put('/api/settings/feedback', { googleReviewUrl: 'https://example.com/review', linkDays: 10, autoGenerate: false }).expect(200)).body).toEqual({ googleReviewUrl: 'https://example.com/review', linkDays: 10, autoGenerate: false });
   });
 });

@@ -67,7 +67,9 @@ import { getPerfSettings, savePerfSettings } from './performance/settings.js';
 
 import { createTemplate, deleteTemplate, listTemplates, updateTemplate } from './communications/templates.service.js';
 import { emailContext, history as commHistory, logContact, saveSignature, sendEmail } from './communications/comms.service.js';
-import { logWhatsApp, publicFeedback, recordFeedback, submitPublicFeedback, whatsappInfo } from './tickets/feedback.service.js';
+import { logWhatsApp, recordFeedback, whatsappInfo } from './tickets/feedback.service.js';
+import { configureFeedback, feedbackSettings, generateForTicket, logCopied, openWhatsApp, publicForm, publicSubmit, replaceLink, saveFeedbackSettings, ticketFeedback } from './feedback/portal.service.js';
+import { feedbackList, feedbackSummary, feedbackCsv } from './feedback/report.service.js';
 import { COVERAGES, RESOLUTION_TYPES, SLA_STATUSES, TICKET_SOURCES, TICKET_STATUSES } from './db/schema.js';
 import { checkAttachmentAccess, getAttachment, listAttachments, parseRef, removeAttachment, saveAttachment, storedPath } from './attachments/attachments.service.js';
 import express from 'express';
@@ -180,6 +182,7 @@ export function apiRoutes(
   lystlocFetch?: LystlocFetch,
 ) {
   const api = Router();
+  configureFeedback(config.sessionSecret);
   const mapsDeps = { db, config, routingFetch };
   // Links sent to customers: PUBLIC_URL, else the address this request came to
   const baseUrl = (req: Request) => config.maps.publicUrl || `${req.protocol}://${req.get('host')}`;
@@ -195,10 +198,12 @@ export function apiRoutes(
   // Customer feedback form (link sent on WhatsApp once the ticket is resolved)
   api.get('/public/feedback/:token', publicLimit, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(await publicFeedback(db, String(req.params.token)));
+    res.setHeader('X-Robots-Tag', 'noindex');
+    res.json(await publicForm(db, String(req.params.token)));
   });
   api.post('/public/feedback/:token', rateLimit(10, 60 * 60_000), async (req, res) => {
-    res.json(await submitPublicFeedback(db, String(req.params.token), req.body));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await publicSubmit(db, String(req.params.token), req.body));
   });
   // Map tile settings (also for the customer pages, so no login)
   // Company name, colour and logo: also for the login page
@@ -287,6 +292,9 @@ export function apiRoutes(
     [/^\/customers\/\d+\/sites\/\d+\/assets$/, 'Asset', { GET: 'read' }],
     [/^\/customers\/\d+\/sites\/\d+\/location-request$/, 'Site', { POST: 'write' }],
     [/^\/customers\/\d+\/sites\/\d+\/floors/, 'Site', { GET: 'read', POST: 'write', PUT: 'write', DELETE: 'write' }],
+    [/^\/feedback\/export/, 'Customer Feedback', { GET: 'export' }],
+    [/^\/feedback(\/|$)/, 'Customer Feedback', { GET: 'read' }],
+    [/^\/settings\/feedback$/, 'Customer Feedback', { GET: 'read' }], // PUT: settings, checked in the service
     [/^\/settings\/repeat-rules$/, 'Ticket', { GET: 'read' }], // PUT: Admin, checked below
     [/^\/customers\/\d+\/(sites|sites\/\d+)$/, 'Site', { GET: 'read', ...W }],
     [/^\/customers\/\d+\/assets/, 'Asset', { GET: 'read', ...W }],
@@ -1008,6 +1016,43 @@ export function apiRoutes(
     res.json(await changeStatus(db, tid(req), req.body, ctx(req)));
   });
 
+  // Customer Feedback portal: the work order's feedback request
+  const fb = (req: Request) => ({ userId: req.user!.id, access: req.access!, secret: config.sessionSecret, baseUrl: baseUrl(req), timezone: config.timezone });
+  api.get('/tickets/:ticketId/feedback-request', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await ticketFeedback(db, Number(req.params.ticketId), fb(req)));
+  });
+  api.post('/tickets/:ticketId/feedback-request', async (req, res) => {
+    res.json(await generateForTicket(db, Number(req.params.ticketId), fb(req)));
+  });
+  api.post('/tickets/:ticketId/feedback-request/replace', async (req, res) => {
+    res.json(await replaceLink(db, Number(req.params.ticketId), req.body, fb(req)));
+  });
+  api.post('/tickets/:ticketId/feedback-request/whatsapp', async (req, res) => {
+    res.json(await openWhatsApp(db, Number(req.params.ticketId), req.body, fb(req)));
+  });
+  api.post('/tickets/:ticketId/feedback-request/copied', async (req, res) => {
+    res.json(await logCopied(db, Number(req.params.ticketId), fb(req)));
+  });
+  // Customer Feedback module (list, analytics, export) and its settings
+  api.get('/feedback', async (req, res) => {
+    res.json(await feedbackList(db, req.query as Record<string, unknown>, fb(req)));
+  });
+  api.get('/feedback/summary', async (req, res) => {
+    res.json(await feedbackSummary(db, req.query as Record<string, unknown>, fb(req)));
+  });
+  api.get('/feedback/export.csv', async (req, res) => {
+    const csv = await feedbackCsv(db, req.query as Record<string, unknown>, fb(req));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="customer-feedback-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(csv);
+  });
+  api.get('/settings/feedback', async (_req, res) => {
+    res.json(await feedbackSettings(db));
+  });
+  api.put('/settings/feedback', async (req, res) => {
+    res.json(await saveFeedbackSettings(db, req.body, { userId: req.user!.id, access: req.access! }));
+  });
   api.post('/tickets/:ticketId/feedback', async (req, res) => {
     res.json(await recordFeedback(db, tid(req), req.body, { ...ctx(req), userName: req.user!.fullName || req.user!.username }));
   });

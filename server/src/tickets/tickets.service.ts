@@ -22,6 +22,7 @@ import type { SerialSnapshot } from '../db/schema.js';
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
+import { autoGenerate } from '../feedback/portal.service.js';
 import { siteFloors,
   ACTIVITY_TYPES,
   amcContractSites,
@@ -996,6 +997,8 @@ export async function changeStatus(db: Db, ticketId: number, raw: unknown, ctx: 
   return db.transaction(async (tx) => {
     const [row] = await tx.update(tickets).set(set).where(eq(tickets.id, ticketId)).returning();
     if (reopened) await tx.delete(ticketEngineerRatings).where(eq(ticketEngineerRatings.ticketId, ticketId));
+    // Customer feedback link, made when the work order is resolved (one open link per work order)
+    if (to === 'Resolved') await autoGenerate(tx, ticketId, ctx.userId);
     await log(tx, ticketId, 'Status change', note ? `${message} ${reopened || to === 'Cancelled' ? 'Reason' : 'Note'}: ${note}` : message, ctx.userId);
     return row!;
   });

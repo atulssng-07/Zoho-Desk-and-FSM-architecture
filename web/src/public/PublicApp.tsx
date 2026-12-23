@@ -8,7 +8,12 @@ import { BrandingProvider, Logo, useBranding } from '../branding';
 export function PublicApp() {
   return (
     <BrandingProvider>
-      <PublicFrame />
+      <Routes>
+        {/* The feedback portal has its own light, customer-facing look */}
+        <Route path="/feedback/:token" element={<FeedbackForm />} />
+        <Route path="/f/:token" element={<FeedbackForm />} />
+        <Route path="*" element={<PublicFrame />} />
+      </Routes>
     </BrandingProvider>
   );
 }
@@ -25,7 +30,6 @@ function PublicFrame() {
         <Routes>
           <Route path="/l/:token" element={<ShareSiteLocation />} />
           <Route path="/t/:token" element={<TrackVisit />} />
-          <Route path="/f/:token" element={<FeedbackForm />} />
           <Route path="*" element={<p className="muted">This link is not valid.</p>} />
         </Routes>
       </main>

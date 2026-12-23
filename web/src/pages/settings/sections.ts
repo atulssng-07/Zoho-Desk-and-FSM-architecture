@@ -14,6 +14,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     links: [
       { to: '/ticket-categories', label: 'Work Order Categories', hint: 'Categories, sub-categories, default priority and skill', doc: 'Ticket Category' },
       { to: '/sla', label: 'SLA Policies', hint: 'Response and resolution times, business hours, holidays', doc: 'SLA Policy' },
+      { to: '/settings/feedback', label: 'Customer Feedback', hint: 'Google Review link, link validity, automatic links', doc: 'Customer Feedback' },
       { to: '/settings/report-photos', label: 'Service Report Photos', hint: 'Which photo categories engineers must add', adminOnly: true },
       { to: '/settings/recommendation', label: 'Engineer Recommendation', hint: 'Skill-based ranking weights and override rules', adminOnly: true },
       { to: '/settings/history', label: 'Repeat Complaint Rules', hint: 'When the work order history says “Repeated Complaint”', adminOnly: true },

@@ -19,15 +19,12 @@ import { canOnTicket, canWorkOnTicket, type Access } from '../auth/permissions.j
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
 import { notify } from '../notifications/notifications.service.js';
-import { randomBytes } from 'node:crypto';
-
-const newToken = () => randomBytes(24).toString('base64url');
+import { closeWithStaffFeedback, feedbackMessage, markWhatsAppOpened, openFeedbackLink } from '../feedback/portal.service.js';
 
 type Viewer = { userId: number; access: Access };
 const notPermitted = (action: string, access: Access) =>
   new HttpError(403, `Not permitted: ${action} on this Ticket. Your roles: ${access.roles.join(', ') || 'no role'}. Ask an Admin to change it in Role Permissions.`);
 const FEEDBACK_OPEN = ['Resolved', 'Closed'];
-const LABELS = ['Very poor', 'Poor', 'OK', 'Good', 'Excellent'];
 
 async function loadTicket(db: Db, id: number) {
   const [t] = await db.select().from(tickets).where(and(eq(tickets.id, id), isNull(tickets.deletedAt))).limit(1);
@@ -54,13 +51,6 @@ export async function engineerRatings(db: Db, ticketId: number) {
     .innerJoin(engineers, eq(engineers.id, ticketEngineerRatings.engineerId))
     .where(eq(ticketEngineerRatings.ticketId, ticketId))
     .orderBy(asc(engineers.engineerName));
-}
-
-async function ensureFeedbackToken(db: Db, ticketId: number) {
-  const t = await loadTicket(db, ticketId);
-  if (t.feedbackToken) return t.feedbackToken;
-  await db.update(tickets).set({ feedbackToken: newToken() }).where(and(eq(tickets.id, ticketId), isNull(tickets.feedbackToken)));
-  return (await loadTicket(db, ticketId)).feedbackToken!;
 }
 
 // ---- Saving feedback (staff or customer) ------------------------------------------------
@@ -141,65 +131,15 @@ export async function recordFeedback(db: Db, ticketId: number, raw: unknown, ctx
   if (ctx.access && !canOnTicket(ctx.access, ctx.userId, t, 'write')) throw notPermitted('Write', ctx.access);
   if (t.status !== 'Resolved') throw new HttpError(409, 'Feedback is taken once the work order is Resolved.');
   try {
-    return await saveFeedback(db, ticketId, raw, 'Staff', ctx.userId, ctx.userName ?? '');
+    const row = await saveFeedback(db, ticketId, raw, 'Staff', ctx.userId, ctx.userName ?? '');
+    // The open feedback link is answered by this (one answer per work order)
+    await db.transaction((tx) => closeWithStaffFeedback(tx, ticketId, row.feedbackRating!, row.feedbackComment, ctx.userId));
+    return row;
   } catch (err) {
     // The staff form's single rating field is called "rating"
     if (err instanceof HttpError && err.fields?.serviceRating) throw invalid({ ...err.fields, rating: err.fields.serviceRating });
     throw err;
   }
-}
-
-// ---- Customer link ---------------------------------------------------------------------
-
-const tokenOk = (token: string) => /^[A-Za-z0-9_-]{20,64}$/.test(token);
-
-async function ticketByToken(db: Db, token: string) {
-  if (!tokenOk(token)) throw notFound('Link');
-  const [t] = await db.select().from(tickets).where(and(eq(tickets.feedbackToken, token), isNull(tickets.deletedAt))).limit(1);
-  if (!t) throw notFound('Link');
-  return t;
-}
-
-/** What the customer sees when they open the feedback link. */
-export async function publicFeedback(db: Db, token: string) {
-  const t = await ticketByToken(db, token);
-  const [site] = await db.select({ siteName: sites.siteName, city: sites.city }).from(sites).where(eq(sites.id, t.siteId)).limit(1);
-  const [customer] = await db.select({ name: customers.customerName }).from(customers).where(eq(customers.id, t.customerId)).limit(1);
-  const status = t.feedbackAt ? 'done' : FEEDBACK_OPEN.includes(t.status) ? 'open' : 'not-ready';
-  return {
-    status,
-    ticketNo: t.ticketNo,
-    subject: t.subject,
-    customerName: customer?.name ?? '',
-    siteName: site?.siteName ?? '',
-    city: site?.city ?? '',
-    resolvedAt: t.resolvedAt,
-    engineers: status === 'open' ? (await ticketEngineers(db, t.id)).map((e) => ({ id: e.id, name: e.name, designation: e.designation })) : [],
-    labels: LABELS,
-  };
-}
-
-/** Customer sends the form (once). The ticket's agent is told. */
-export async function submitPublicFeedback(db: Db, token: string, raw: unknown) {
-  const t = await ticketByToken(db, token);
-  if (t.feedbackAt) throw new HttpError(409, 'Thank you — feedback for this work order was already received.');
-  if (!FEEDBACK_OPEN.includes(t.status)) throw new HttpError(409, 'This work order is not finished yet. Please use the link once the work is done.');
-  const row = await saveFeedback(db, t.id, raw, 'Customer link', null);
-  const low = (row.feedbackRating ?? 5) <= 2 || (row.feedbackExperience ?? 5) <= 2;
-  await notify(
-    db,
-    [t.agentId],
-    {
-      kind: 'ticket.feedback',
-      title: `${low ? '⚠ Low feedback' : 'Customer feedback'}: ${t.ticketNo}`,
-      body: `Service ${row.feedbackRating}/5${row.feedbackExperience ? ` · Experience ${row.feedbackExperience}/5` : ''}${row.feedbackComment ? ` – ${row.feedbackComment}` : ''}`,
-      link: `/tickets/${t.id}`,
-      refModule: 'Ticket',
-      refId: t.id,
-    },
-    null,
-  );
-  return { ok: true };
 }
 
 // ---- WhatsApp -------------------------------------------------------------------------
@@ -240,7 +180,7 @@ export async function whatsappInfo(db: Db, ticketId: number, baseUrl: string, vi
   const greet = (name: string) => `Namaste${name ? ` ${name.split(' ')[0]}` : ''},`;
   const where = site ? ` at ${site.siteName}${site.city ? `, ${site.city}` : ''}` : '';
   const feedbackReady = FEEDBACK_OPEN.includes(t.status);
-  const feedbackUrl = feedbackReady && !t.feedbackAt ? `${baseUrl}/f/${await ensureFeedbackToken(db, t.id)}` : null;
+  const feedbackUrl = feedbackReady && !t.feedbackAt ? await openFeedbackLink(db, t.id, baseUrl) : null;
   const when = (d: string | null, s: string | null) => (d ? `${new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}${s ? ` at ${s.slice(0, 5)}` : ''}` : '');
 
   const templates: { kind: WaKind; label: string; text: (name: string) => string }[] = [
@@ -257,13 +197,10 @@ export async function whatsappInfo(db: Db, ticketId: number, baseUrl: string, vi
         `${greet(n)} update on your ticket *${t.ticketNo}* (${t.subject}): status is now *${t.status}*.${visit?.date ? `\nEngineer visit (${visit.callNo}) planned for ${when(visit.date, visit.slotStart)}.` : ''}\n– Team Dreamzcraft`,
     },
   ];
-  if (feedbackUrl)
-    templates.push({
-      kind: 'feedback',
-      label: 'Feedback link',
-      text: (n) =>
-        `${greet(n)} your work order *${t.ticketNo}* (${t.subject}) has been resolved.\n\nPlease rate our service and engineer — it takes 30 seconds:\n${feedbackUrl}\n\nThank you for choosing Dreamzcraft.`,
-    });
+  if (feedbackUrl) {
+    const fbText = await feedbackMessage(db, t.id, feedbackUrl, '{name}');
+    templates.push({ kind: 'feedback', label: 'Feedback link', text: () => fbText });
+  }
 
   const defaultKind: WaKind = feedbackUrl ? 'feedback' : t.status === 'New' ? 'created' : 'update';
   return {
@@ -292,5 +229,6 @@ export async function logWhatsApp(db: Db, ticketId: number, raw: unknown, viewer
   await db.insert(ticketActivities).values({ ticketId, activityType: 'WhatsApp', message: `WhatsApp (${what}) sent to ${name ? `${name} ` : ''}${mobile}`, isPublic: false, userId: viewer.userId });
   // Also in the customer's communication history
   await db.insert(communications).values({ channel: 'WhatsApp', customerId: t.customerId, ticketId, toAddress: mobile, body: `${t.ticketNo}: ${what}${name ? ` to ${name}` : ''}`, userId: viewer.userId });
+  if (p.data.kind === 'feedback') await markWhatsAppOpened(db, ticketId, mobile, viewer.userId);
   return { ok: true };
 }
