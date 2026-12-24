@@ -1,4 +1,5 @@
 /** Call Planner: List, Day timeline, Week by engineer (dispatch), Month, Kanban, Map, Reschedules. */
+import { useMoreFilters } from '../../components/MoreFilters';
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -186,10 +187,11 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
     e.preventDefault();
     update({ q: search.trim() });
   };
-  const select = (key: string, label: string, options: (string | [string, string])[]) => {
+  const more = useMoreFilters(['priority', 'engineerId', 'from', 'to'].filter((k) => get(k)).length, 'Engineer & date');
+  const select = (key: string, label: string, options: (string | [string, string])[], extra = '') => {
     const advanced = advancedKeys.includes(key);
     return (
-      <label className="wo-filter-group">
+      <label className={`wo-filter-group${extra}`}>
         <span className="wo-filter-label">{label}</span>
         <select value={advanced ? draft[key] ?? '' : get(key)} aria-label={label} onChange={e => {
           const value = e.target.value;
@@ -205,7 +207,7 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
 
   return (
     <div className="wo service-list">
-      <form className="wo-toolbar planner-filters" onSubmit={submit}>
+      <form className={`wo-toolbar planner-filters${more.moreClass}`} onSubmit={submit}>
         <label className="wo-filter-group wo-filter-search">
           <span className="wo-filter-label">Search</span>
           <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search call, work order, customer or site..." aria-label="Search calls" />
@@ -221,9 +223,10 @@ function ListView({ meta, zones, engineers }: { meta: Meta | null; zones: Zone[]
             ))}
           </select>
         </label>
-        {select('priority', 'Priority', ['P1', 'P2', 'P3', 'P4'])}
-        {select('engineerId', 'Engineer', engineers.map(e => [String(e.id), e.engineerName]))}
-        <div className="wo-filter-group wo-filter-date">
+        {more.toggle}
+        {select('priority', 'Priority', ['P1', 'P2', 'P3', 'P4'], ' wo-filter-more')}
+        {select('engineerId', 'Engineer', engineers.map(e => [String(e.id), e.engineerName]), ' wo-filter-more')}
+        <div className="wo-filter-group wo-filter-date wo-filter-more">
           <span className="wo-filter-label">Scheduled date</span>
           <DateRange from={get('from')} to={get('to')} apply={update} />
         </div>

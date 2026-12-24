@@ -1,4 +1,5 @@
 /** Customer Feedback module: answers to the feedback links, filters, analytics and CSV export. */
+import { PageActions } from '../../components/PageNav';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Download, Settings } from 'lucide-react';
@@ -67,6 +68,7 @@ export function FeedbackModule() {
           <h1>Customer Feedback</h1>
           <p className="muted">Answers from the feedback links sent after completed work orders.</p>
         </div>
+        <PageActions>
         <div className="head-actions">
           {canExport && (
             <a className="btn btn-secondary btn-small" href={`/api/feedback/export.csv?${query}`}>
@@ -79,6 +81,7 @@ export function FeedbackModule() {
             </Link>
           )}
         </div>
+        </PageActions>
       </div>
 
       {sum && (

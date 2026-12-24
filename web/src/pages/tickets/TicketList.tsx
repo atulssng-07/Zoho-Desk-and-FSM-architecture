@@ -3,6 +3,8 @@
  * sortable / resizable / hideable columns, row selection with bulk assign, Excel and PDF export,
  * server-side paging. Phones get cards instead of a wide table.
  */
+import { PageActions } from '../../components/PageNav';
+import { useMoreFilters } from '../../components/MoreFilters';
 import { ArrowDown, ArrowUp, MoreHorizontal, Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -197,6 +199,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
   const anyFilter = ['q', 'priority', 'sla', 'agentId', 'coverage', 'categoryId', 'engineerId', 'from', 'to', 'overdue', 'customerId'].some((k) => get(k)) || status !== 'open';
   const columnWidth = (c: Col) => Math.max(c.key === 'ticketNo' ? 150 : 90, widths[c.key] ?? c.width);
   const canWrite = !!user?.perms.Ticket?.write;
+  const more = useMoreFilters(['priority', 'agentId', 'from', 'to'].filter((k) => get(k)).length);
   const newUrl = customerId ? `/tickets/new?customerId=${customerId}` : '/tickets/new';
   const first = data ? (data.page - 1) * data.pageSize + 1 : 0;
   const last = data ? Math.min(data.total, data.page * data.pageSize) : 0;
@@ -205,14 +208,14 @@ export function TicketList({ customerId }: { customerId?: number }) {
   return (
     <div className="wo">
       <Can doc="Ticket" action="create">
-        <div className="page-actions-right">
+        <PageActions>
           <Link to={newUrl} className="btn btn-small btn-ico">
             <Plus size={15} aria-hidden="true" /> New Work Order
           </Link>
-        </div>
+        </PageActions>
       </Can>
 
-      <form className="wo-toolbar" onSubmit={submit}>
+      <form className={`wo-toolbar${more.moreClass}`} onSubmit={submit}>
         <div className="wo-filter-group wo-filter-search">
           <label className="wo-filter-label" htmlFor="wo-search">Search</label>
           <input id="wo-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="WO no., subject, customer…" aria-label="Search work orders" className="wo-search" />
@@ -227,7 +230,8 @@ export function TicketList({ customerId }: { customerId?: number }) {
             ))}
           </select>
         </div>
-        <div className="wo-filter-group">
+        {more.toggle}
+        <div className="wo-filter-group wo-filter-more">
           <label className="wo-filter-label" htmlFor="wo-priority">Priority</label>
           <select id="wo-priority" value={get('priority')} onChange={(e) => update({ priority: e.target.value })} aria-label="Priority">
             <option value="">Any priority</option>
@@ -236,7 +240,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
             ))}
           </select>
         </div>
-        <div className="wo-filter-group">
+        <div className="wo-filter-group wo-filter-more">
           <label className="wo-filter-label" htmlFor="wo-agent">Agent</label>
           <select id="wo-agent" value={get('agentId')} onChange={(e) => update({ agentId: e.target.value })} aria-label="Agent">
             <option value="">Any agent</option>
@@ -250,7 +254,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
               ))}
           </select>
         </div>
-        <div className="wo-filter-group wo-filter-date">
+        <div className="wo-filter-group wo-filter-date wo-filter-more">
           <span className="wo-filter-label">Date range</span>
           <DateRange from={get('from')} to={get('to')} apply={update} />
         </div>

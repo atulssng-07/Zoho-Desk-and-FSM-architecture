@@ -1,4 +1,5 @@
 /** 1.8 SLA Policies: each with its P1-P4 times. */
+import { PageActions } from '../components/PageNav';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, formatHours, type SlaPolicyRow } from '../api';
@@ -23,6 +24,7 @@ export function SlaPolicyList() {
           <h1>SLA Policies</h1>
           <p className="muted">First response and resolution times per priority. Work Orders with no AMC use the default policy.</p>
         </div>
+        <PageActions>
         <div className="row-actions">
           <Link to="/sla/calendar" className="btn btn-secondary">
             Business hours & holidays
@@ -33,6 +35,7 @@ export function SlaPolicyList() {
           </Link>
           </Can>
         </div>
+        </PageActions>
       </div>
 
       {error && (

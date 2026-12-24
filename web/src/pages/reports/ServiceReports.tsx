@@ -1,4 +1,5 @@
 /** Service Reports module: list with filters, and the report page (read, PDF, verify / send back, history). */
+import { useMoreFilters } from '../../components/MoreFilters';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { DateRange, ListEmpty } from '../../components/ListControls';
@@ -70,10 +71,11 @@ export function ServiceReportList() {
     : data?.counts.find(c => c.status === key)?.n ?? 0;
   const filtered = count('all') > 0 || ['q', 'from', 'to', 'rating', 'page', ...LINK_FILTERS].some(key => sp.get(key));
   const linked = LINK_FILTERS.filter(k => sp.get(k));
+  const more = useMoreFilters(['rating', 'from', 'to'].filter(k => sp.get(k)).length);
 
   return (
     <div className="wo service-list">
-      <form className="wo-toolbar report-filters" onSubmit={e => { e.preventDefault(); param('q', q.trim()); }}>
+      <form className={`wo-toolbar report-filters${more.moreClass}`} onSubmit={e => { e.preventDefault(); param('q', q.trim()); }}>
         <label className="wo-filter-group wo-filter-search">
           <span className="wo-filter-label">Search</span>
           <input type="search" placeholder="Search report, work order, visit, customer or site..." value={q} onChange={e => setQ(e.target.value)} />
@@ -86,14 +88,15 @@ export function ServiceReportList() {
             ))}
           </select>
         </label>
-        <label className="wo-filter-group">
+        {more.toggle}
+        <label className="wo-filter-group wo-filter-more">
           <span className="wo-filter-label">Rating</span>
           <select value={sp.get('rating') ?? ''} onChange={e => param('rating', e.target.value)} aria-label="Rating">
             <option value="">Any rating</option>
             {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{n} ★</option>)}
           </select>
         </label>
-        <div className="wo-filter-group wo-filter-date">
+        <div className="wo-filter-group wo-filter-date wo-filter-more">
           <span className="wo-filter-label">Visit date</span>
           <DateRange from={sp.get('from') ?? ''} to={sp.get('to') ?? ''} apply={update} />
         </div>

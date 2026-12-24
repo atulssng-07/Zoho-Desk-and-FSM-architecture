@@ -7,6 +7,7 @@
  * ModuleInstructionBox shows the page's guide; each user's expanded / collapsed / hidden choice is
  * saved on the server (per user), so it follows them to other devices and sessions.
  */
+import { createPortal } from 'react-dom';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ArrowLeft, ChevronDown, ChevronRight, HelpCircle, Home, Info, X } from 'lucide-react';
@@ -19,12 +20,13 @@ import { crumbsFor, findNode, type Crumb } from '../nav/routeMeta';
 type Guide = { title: string; summary: string; steps: string[]; notes: string[]; version: number };
 type GuideState = 'expanded' | 'collapsed' | 'dismissed';
 type GuidesData = { enabled: boolean; defaultState: 'expanded' | 'collapsed'; guides: Record<string, Guide>; prefs: Record<string, { state: GuideState; version: number }> };
-type Ctx = { data: GuidesData | null; setState: (key: string, state: GuideState) => void; reload: () => void };
-const GuideCtx = createContext<Ctx>({ data: null, setState: () => undefined, reload: () => undefined });
+type Ctx = { data: GuidesData | null; setState: (key: string, state: GuideState) => void; reload: () => void; actionsEl: HTMLElement | null; setActionsEl: (el: HTMLElement | null) => void };
+const GuideCtx = createContext<Ctx>({ data: null, setState: () => undefined, reload: () => undefined, actionsEl: null, setActionsEl: () => undefined });
 export const useGuides = () => useContext(GuideCtx);
 
 export function GuideProvider({ user, children }: { user: User | null; children: ReactNode }) {
   const [data, setData] = useState<GuidesData | null>(null);
+  const [actionsEl, setActionsEl] = useState<HTMLElement | null>(null);
   const reload = useCallback(() => {
     if (!user) return setData(null);
     api<GuidesData>('GET', '/guides')
@@ -36,7 +38,20 @@ export function GuideProvider({ user, children }: { user: User | null; children:
     setData((d) => (d ? { ...d, prefs: { ...d.prefs, [key]: { state, version: d.guides[key]?.version ?? 1 } } } : d));
     void api('PUT', `/guides/prefs/${key}`, { state }).catch(() => undefined);
   }, []);
-  return <GuideCtx.Provider value={{ data, setState, reload }}>{children}</GuideCtx.Provider>;
+  return <GuideCtx.Provider value={{ data, setState, reload, actionsEl, setActionsEl }}>{children}</GuideCtx.Provider>;
+}
+
+/** Where a page's main actions (+ New, Export, Sync…) appear: right end of the breadcrumb row. */
+function PageActionsSlot() {
+  const { setActionsEl } = useGuides();
+  return <div className="pn-actions" ref={setActionsEl} />;
+}
+
+/** Puts a page's main action buttons in the standard header position (breadcrumb row, right). */
+export function PageActions({ children }: { children: ReactNode }) {
+  const { actionsEl } = useGuides();
+  if (!actionsEl) return <div className="page-actions-right">{children}</div>;
+  return createPortal(<>{children}</>, actionsEl);
 }
 
 /** The state a guide shows in for this user: their own choice, else the administrator's default. */
@@ -234,6 +249,7 @@ export function PageNav() {
         <BackNavigationButton fallback={parent} />
         <BreadcrumbNavigation crumbs={info.crumbs} user={user} />
         {info.guide && <GuideReopen guideKey={info.guide} />}
+        <PageActionsSlot />
       </div>
       {info.guide && <ModuleInstructionBox guideKey={info.guide} />}
     </>

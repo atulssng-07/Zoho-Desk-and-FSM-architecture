@@ -1,4 +1,5 @@
 /** 1.6 Engineers: search and filter by zone, skill, status, lead. */
+import { PageActions } from '../components/PageNav';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, getMeta, getSkills, getZones, type EngineerList as ListData, type Skill, type Zone } from '../api';
@@ -62,12 +63,12 @@ export function EngineerList() {
 
   return (
     <>
-      <div className="page-actions-right">
+      <PageActions>
         <Link to="/skills" className="skills-link">Skills List</Link>
         <Can doc="Engineer" action="create">
           <Link to="/engineers/new" className="btn">+ Add engineer</Link>
         </Can>
-      </div>
+      </PageActions>
 
       {error && (
         <div className="alert alert-error" role="alert">

@@ -1,4 +1,5 @@
 /** Travel allowance: road km base → site per visit, × rate per km. Approve, pay, export. */
+import { PageActions } from '../components/PageNav';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, todayIST, type TravelClaim, type TravelList, type TravelSettings } from '../api';
@@ -89,7 +90,7 @@ export function TravelAllowance() {
 
   return (
     <>
-      <div className="page-actions-right">
+      <PageActions>
         {!own && (
           <a className="btn btn-secondary" href={`/api/travel/claims?${query}&format=csv`}>
             Download CSV
@@ -100,7 +101,7 @@ export function TravelAllowance() {
             Settings
           </button>
         )}
-      </div>
+      </PageActions>
 
       {settings && !settings.office && <div className="alert alert-warn">Set the office location in Settings: without it, distances can&apos;t be worked out for engineers with no base.</div>}
       {settings && settings.ratePerKm === 0 && <div className="alert alert-warn">The rate per km is ₹0. {user?.isAdmin ? 'Set it in Settings.' : 'Ask an Admin to set it.'}</div>}

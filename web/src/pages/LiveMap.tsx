@@ -1,4 +1,5 @@
 /** Live map for coordinators: where every engineer is, today's job sites, a day's GPS trail. */
+import { PageActions } from '../components/PageNav';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink } from 'react-router';
 import { api, ApiError, getZones, todayIST, type LiveBoard, type LiveEngineer, type Trail, type Zone } from '../api';
@@ -92,6 +93,7 @@ export function LiveMap() {
             Engineers&apos; last known position (phone app during trips, Lystloc otherwise) and today&apos;s job sites. Refreshes every 20 seconds{updated ? ` · updated ${hhmm(updated.toISOString())}` : ''}.
           </p>
         </div>
+        <PageActions>
         <div className="head-actions">
           <button type="button" className="btn btn-secondary btn-small" disabled={lyBusy} onClick={() => void readLystloc()} title="Read engineers' latest positions from Lystloc now">
             {lyBusy ? 'Reading…' : 'Refresh from Lystloc'}
@@ -105,6 +107,7 @@ export function LiveMap() {
             ))}
           </select>
         </div>
+        </PageActions>
       </div>
       <nav className="tabs record-tabs" aria-label="Field">
         <NavLink to="/live">Live Map</NavLink>

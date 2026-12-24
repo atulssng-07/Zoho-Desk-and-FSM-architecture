@@ -1,4 +1,5 @@
 /** Lystloc field data: day attendance with site visits, Lystloc customers + contacts, staff ↔ engineer links. */
+import { PageActions } from '../../components/PageNav';
 import { CalendarDays } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router';
@@ -115,7 +116,7 @@ export function LystlocAttendance() {
 
   return (
     <>
-      <div className="page-actions-right">
+      <PageActions>
         <label className="date-picker-control">
           <CalendarDays size={16} aria-hidden="true" />
           <span aria-hidden="true">{day ? day.split('-').reverse().join('-') : 'DD-MM-YYYY'}</span>
@@ -124,7 +125,7 @@ export function LystlocAttendance() {
         <button type="button" className="btn btn-secondary btn-small" disabled={busy || (board !== null && !board.configured)} onClick={() => void refresh()}>
           {busy ? 'Reading…' : 'Refresh from Lystloc'}
         </button>
-      </div>
+      </PageActions>
       <Tabs />
       {error && <div className="alert alert-error">{error}</div>}
       {board && !board.configured && <div className="alert alert-warn">Lystloc API key is not set. Add LYSTLOC_API_KEY to the server .env and restart.</div>}
@@ -318,6 +319,7 @@ export function LystlocCustomers() {
           <h1>Lystloc customers</h1>
           <p className="muted">Customers your field staff added in Lystloc, with their location and contacts. Link one to a HelpDesk site to use its pin. {data?.lastSync ? `Last read ${formatDateTime(data.lastSync)}.` : ''}</p>
         </div>
+        <PageActions>
         {data?.canRefresh && (
           <div className="head-actions">
             <button type="button" className="btn btn-secondary btn-small" disabled={busy || !data.configured} onClick={() => void refresh()}>
@@ -325,6 +327,7 @@ export function LystlocCustomers() {
             </button>
           </div>
         )}
+        </PageActions>
       </div>
       <Tabs />
       {msg && <div className="alert alert-success">{msg}</div>}
@@ -593,6 +596,7 @@ export function LystlocStaff() {
           <h1>Lystloc staff ↔ engineers</h1>
           <p className="muted">Lystloc emp_id must match the engineer&apos;s Lystloc ID (or ERPNext Employee ID). Linking sets the engineer&apos;s Lystloc ID, so attendance, site visits and live position go to them.</p>
         </div>
+        <PageActions>
         {canRefresh && (
           <div className="head-actions">
             <button type="button" className="btn btn-secondary btn-small" disabled={busy} onClick={() => void readLive()}>
@@ -600,6 +604,7 @@ export function LystlocStaff() {
             </button>
           </div>
         )}
+        </PageActions>
       </div>
       <Tabs />
       {msg && <div className="alert alert-success">{msg}</div>}

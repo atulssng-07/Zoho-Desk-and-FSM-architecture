@@ -1,4 +1,5 @@
 /** 1.13 Users and roles (Admin only). */
+import { PageActions } from '../components/PageNav';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, formatDateTime } from '../api';
 import { useAuth, useCan } from '../App';
@@ -114,11 +115,13 @@ export function UserList() {
           <h1>Users and roles</h1>
           <p className="muted">Who can log in and what each person can do. Users are never deleted: switch them off instead.</p>
         </div>
+        <PageActions>
         {canCreate && (
           <button type="button" className="btn" onClick={() => open('new')}>
             + Add user
           </button>
         )}
+        </PageActions>
       </div>
 
       {message && (

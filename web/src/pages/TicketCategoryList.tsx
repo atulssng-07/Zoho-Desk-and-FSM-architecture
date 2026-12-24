@@ -1,4 +1,5 @@
 /** 1.7 Ticket Categories: category > sub-category tree. */
+import { PageActions } from '../components/PageNav';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, type TicketCategoryRow } from '../api';
@@ -27,11 +28,13 @@ export function TicketCategoryList() {
           <h1>Work Order Categories</h1>
           <p className="muted">What a work order is about. The default priority, skill and time fill in on a new work order and guide dispatch.</p>
         </div>
+        <PageActions>
         <Can doc="Ticket Category" action="create">
         <Link to="/ticket-categories/new" className="btn">
           + Add category
         </Link>
         </Can>
+        </PageActions>
       </div>
 
       {error && (

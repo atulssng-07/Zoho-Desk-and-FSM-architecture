@@ -1,4 +1,5 @@
 /** Setup → Zones: zones by state, with the cities / areas each covers. */
+import { PageActions } from '../components/PageNav';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, getMeta, type Zone } from '../api';
 import { useCan } from '../App';
@@ -79,11 +80,13 @@ export function ZoneList() {
             Service zones by state. List the cities, districts or areas each zone covers: a new site in one of them gets its zone automatically.
           </p>
         </div>
+        <PageActions>
         {canCreate && !form && (
           <button type="button" className="btn" onClick={() => { setFields({}); setForm(EMPTY); }}>
             + New zone
           </button>
         )}
+        </PageActions>
       </div>
 
       {message && (
