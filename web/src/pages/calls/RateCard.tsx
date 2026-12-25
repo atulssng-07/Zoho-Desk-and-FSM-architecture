@@ -18,13 +18,14 @@ export function RateCard() {
   const [editId, setEditId] = useState<number | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const load = useCallback(
     () =>
       api<{ rates: Rate[]; defaultTaxRate: number }>('GET', '/rate-card').then((r) => {
         setRates(r.rates);
         setTax(String(r.defaultTaxRate));
-      }),
+      }).catch((e) => setLoadError(e instanceof ApiError ? e.message : 'Could not load the rate card.')),
     [],
   );
   useEffect(() => {
@@ -72,6 +73,7 @@ export function RateCard() {
           <p className="muted">Standard charges the coordinator picks when estimating a chargeable call. Amounts can still be changed on each call.</p>
         </div>
       </div>
+      {loadError && <div className="alert alert-error">{loadError}</div>}
       {message && (
         <div className="alert alert-success" role="status">
           {message}

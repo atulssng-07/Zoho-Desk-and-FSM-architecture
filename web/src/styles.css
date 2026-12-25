@@ -2104,10 +2104,65 @@ td.empty { padding: 28px; }
 .container > .page-head:has(> div > h1 + p):not(:has(> :nth-child(2))) { display: none; }
 @media (max-width: 700px) {
     .pn-actions { flex: 1 1 100%; justify-content: flex-start; }
-    .pn-actions .btn { min-height: 38px; }
+    .pn-actions .btn { min-height: var(--ctl-h-2); }
 }
 @media (max-width: 700px) {
     .wo-toolbar > .more-filters-btn { grid-area: auto; align-self: end; justify-self: stretch; min-height: var(--ctl-h); }
     .wo-toolbar > .btn:not(.more-filters-btn) { grid-area: auto; grid-column: 1 / -1; }
     .wo-toolbar.more-open .more-filters-btn { background: var(--teal-light); }
 }
+/* Card/section headers with their own search + actions */
+.head-actions input[type=search] { width: 240px; max-width: 100%; }
+@media (max-width: 700px) {
+    .section-head { flex-wrap: wrap; gap: 8px; }
+    .section-head .head-actions, .page-head .head-actions { flex: 1 1 100%; flex-shrink: 1; min-width: 0; }
+    .head-actions input[type=search] { flex: 1 1 160px; width: auto; min-width: 0; }
+    /* editable rows inside forms (business hours, rate card lines…) scroll inside their card */
+    .child-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .child-table input[type=time] { min-width: 112px; }
+}
+/* inputs written without a type attribute follow the same tokens */
+main input:not([type]):not(.chip-input input), .inline-add input { min-height: var(--ctl-h); padding: 6px var(--ctl-px); font-size: var(--ctl-fs); border: 1px solid var(--line); border-radius: var(--ctl-radius); line-height: 1.3; }
+.inline-add .btn { min-height: var(--ctl-h); }
+@media (max-width: 700px) { main input:not([type]):not(.chip-input input), .inline-add input { font-size: 16px; } }
+.inline-add input[type=search] { flex: 0 1 460px; }
+@media (max-width: 700px) { .inline-add input[type=search] { flex: 1 1 100%; } }
+.inline-add input[type=search] { padding-left: 30px; }
+/* ---- Icon buttons & dialogs (shared) ---- */
+:root { --icon-btn: 32px; --modal-sm: 440px; --modal-md: 560px; --modal-lg: 820px; }
+.icon-btn { width: var(--icon-btn); height: var(--icon-btn); display: inline-grid; place-items: center; padding: 0; border-radius: var(--ctl-radius); flex-shrink: 0; }
+.icon-btn svg { width: 16px; height: 16px; }
+.qa-box { max-width: var(--modal-sm); padding: 18px; max-height: calc(100vh - 14vh - 16px); overflow-y: auto; border-radius: 12px; }
+.qa-box h2, .qa-box h3 { margin-top: 0; }
+.qa-box .actions, .qa-box .form-actions { justify-content: flex-end; flex-wrap: wrap; position: sticky; bottom: -18px; background: #fff; padding: 10px 0 0; }
+.wa-box, .em-box.em-small { max-width: var(--modal-md); }
+.em-box, .qa-box.pm-wide { max-width: var(--modal-lg); }
+.menu-panel a, .menu-panel > button { padding: 7px 10px; }
+@media (max-width: 700px) {
+    :root { --icon-btn: 38px; }
+    .qa-backdrop { padding: 6vh 10px 10px; }
+    .qa-box { padding: 14px; max-height: calc(100vh - 6vh - 10px); }
+    .qa-box .actions, .qa-box .form-actions { bottom: -14px; }
+    .qa-box .actions .btn, .qa-box .form-actions .btn { flex: 1 1 auto; }
+}
+td.empty { text-align: left; color: var(--muted); }
+/* App bar on phones: menus fit the screen; search shows as an icon box */
+@media (max-width: 700px) {
+    .appbar .qcreate .menu-panel, .appbar .umenu .menu-panel { position: fixed; top: calc(var(--appbar-h) - 4px); left: 8px; right: 8px; min-width: 0; max-width: none; }
+    .appbar .gsearch input { font-size: 16px; }
+    .appbar .gsearch input:not(:focus)::placeholder { color: transparent; }
+}
+@media (max-width: 700px) {
+    .pm-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+    .pm-filters label { min-width: 0; }
+    .pm-filters select { min-width: 0; width: 100%; }
+    .pm-actions { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+    .pm-actions .btn { flex: 1 1 auto; }
+}
+@media (max-width: 700px) {
+    .appbar .gsearch:not(:focus-within) { flex: 0 0 42px; }
+    .appbar .gsearch:not(:focus-within) input { padding-right: 0; cursor: pointer; }
+}
+/* Search boxes never stretch across a wide screen */
+@media (min-width: 701px) { main input[type=search]:not(.pp-input input) { max-width: 480px; } }
+.empty-card { text-align: center; padding: 22px 14px; }

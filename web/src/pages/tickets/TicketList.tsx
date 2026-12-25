@@ -419,6 +419,7 @@ export function TicketList({ customerId }: { customerId?: number }) {
 
       {/* Phones: cards */}
       <div className="wo-cards">
+        {data && data.items.length === 0 && <div className="card empty-card muted">No work orders match.{anyFilter ? ' Try clearing the filters or resetting.' : ''}</div>}
         {data?.items.map((t) => (
           <article key={t.id} className="card wo-card">
             <div className="wo-card-top">

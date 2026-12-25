@@ -47,22 +47,28 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
 export function usePermMeta() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [loadError, setLoadError] = useState('');
   const reload = useCallback(async () => {
-    const [m, r] = await Promise.all([api<Meta>('GET', '/permissions/meta'), api<Role[]>('GET', '/roles')]);
-    setMeta(m);
-    setRoles(r);
+    try {
+      const [m, r] = await Promise.all([api<Meta>('GET', '/permissions/meta'), api<Role[]>('GET', '/roles')]);
+      setMeta(m);
+      setRoles(r);
+      setLoadError('');
+    } catch (e) {
+      setLoadError(e instanceof ApiError ? e.message : 'Could not load the permissions.');
+    }
   }, []);
   useEffect(() => {
     void reload();
   }, [reload]);
-  return { meta, roles, reload };
+  return { meta, roles, reload, loadError };
 }
 
 // ---- Rule grid --------------------------------------------------------------------------
 
 export function PermissionManager() {
   const { user } = useAuth();
-  const { meta, roles, reload } = usePermMeta();
+  const { meta, roles, reload, loadError } = usePermMeta();
   const [doctype, setDoctype] = useState('');
   const [roleId, setRoleId] = useState('');
   const [module, setModule] = useState('');
@@ -129,7 +135,7 @@ export function PermissionManager() {
     }
   };
 
-  if (!meta) return <div className="muted">Loading…</div>;
+  if (!meta) return loadError ? <div className="alert alert-error">{loadError}</div> : <div className="muted">Loading…</div>;
   const cols = meta.columns;
   return (
     <div className="pm">
@@ -554,7 +560,7 @@ function Restore({ meta, initialDoctype, onClose, onDone }: { meta: Meta; initia
 
 export function PermissionLevels() {
   const { user } = useAuth();
-  const { meta, reload } = usePermMeta();
+  const { meta, reload, loadError } = usePermMeta();
   const [rules, setRules] = useState<Rule[]>([]);
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
@@ -574,7 +580,7 @@ export function PermissionLevels() {
       setError(msg(e, 'Not saved.'));
     }
   };
-  if (!meta) return <div className="muted">Loading…</div>;
+  if (!meta) return loadError ? <div className="alert alert-error">{loadError}</div> : <div className="muted">Loading…</div>;
   return (
     <div className="pm">
       <p className="muted">
