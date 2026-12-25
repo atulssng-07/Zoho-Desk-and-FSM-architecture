@@ -122,6 +122,7 @@ import type { FetchFn } from './erpnext/client.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
 import { listSyncLogs, syncSummary } from './erpnext/sync-log.js';
 import { retrySync, runSync } from './erpnext/sync-runner.js';
+import { getWoSettings, initialConfirm, initialPreview, prepareErpnext, prepareInfo, retryFailed, retryTicket, reviewConflict, runWoSync, saveWoSettings, ticketSyncInfo, woHealth, woLog } from './erpnext/wo-sync.js';
 import { activeOptions, addOption, allOptions, deleteOption, listOptionSetup, reorderOptions, updateOption } from './options/options.service.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
 import { GEOFENCE_DEFAULT, INDIAN_STATES } from './sites/constants.js';
@@ -288,6 +289,7 @@ export function apiRoutes(
   const W = { POST: 'create', PUT: 'write', DELETE: 'delete' } as const;
   const RULES: [RegExp, Doctype, Partial<Record<string, Action>>][] = [
     [/^\/sync\/(logs|summary|run)/, 'Sync Log', { GET: 'read', POST: 'sync' }],
+    [/^\/erp-wo-sync(\/|$)/, 'Sync Log', { GET: 'read', POST: 'sync', PUT: 'sync' }],
     [/^\/serials/, 'Serial Number', { GET: 'read', POST: 'sync' }], // export / print / refresh: checked below
     [/^\/sync\//, 'Customer', { GET: 'read', POST: 'sync' }],
     [/^\/holidays\/sync-erpnext$/, 'Holiday', { POST: 'sync' }],
@@ -1086,6 +1088,63 @@ export function apiRoutes(
     const t = await getTicket(db, Number(req.params.ticketId));
     if (!canOnTicket(req.access!, req.user!.id, t, 'read')) throw notFound('Ticket');
     res.json(await projectCard(db, t.projectId, { userId: req.user!.id, access: req.access!, timezone: config.timezone }));
+  });
+  // ERPNext two-way work order sync (Phase 1: HelpDesk Pro → ERPNext Maintenance Visit)
+  const woDeps = () => ({ db, erp: config.erpnext, tz: config.timezone, fetchFn: erpnextFetch, sleep: erpnextSleep });
+  const woAdmin = (req: Request, what: string) => {
+    if (!req.access!.isAdmin) throw new HttpError(403, `Only an Admin can ${what}.`);
+  };
+  api.get('/tickets/:ticketId/erp-sync', async (req, res) => {
+    const t = await getTicket(db, Number(req.params.ticketId));
+    if (!canOnTicket(req.access!, req.user!.id, t, 'read')) throw notFound('Ticket');
+    const info = await ticketSyncInfo(db, t.id, config.erpnext.url);
+    res.json({ ...info, canRetry: can(req.access!, 'Sync Log', 'sync') });
+  });
+  api.get('/erp-wo-sync', async (_req, res) => {
+    res.json({ ...(await woHealth(db)), configured: !!(config.erpnext.url && config.erpnext.apiKey && config.erpnext.apiSecret), erpUrl: config.erpnext.url });
+  });
+  api.get('/erp-wo-sync/log', async (req, res) => {
+    res.json(await woLog(db, req.query as Record<string, unknown>));
+  });
+  api.put('/erp-wo-sync/settings', async (req, res) => {
+    woAdmin(req, 'change the ERPNext work order sync');
+    res.json(await saveWoSettings(db, (req.body ?? {}) as Record<string, unknown>));
+  });
+  api.get('/erp-wo-sync/prepare', async (req, res) => {
+    woAdmin(req, 'prepare ERPNext');
+    res.json(await prepareInfo(woDeps()));
+  });
+  api.post('/erp-wo-sync/prepare', async (req, res) => {
+    woAdmin(req, 'prepare ERPNext');
+    res.json(await prepareErpnext(woDeps(), req.user!.id));
+  });
+  api.post('/erp-wo-sync/run', async (_req, res) => {
+    if (!(await getWoSettings(db)).enabled) throw new HttpError(400, 'The work order sync is switched off.');
+    res.json(await runWoSync(woDeps()));
+  });
+  api.post('/erp-wo-sync/retry-failed', async (_req, res) => {
+    if (!(await getWoSettings(db)).enabled) throw new HttpError(400, 'The work order sync is switched off.');
+    res.json(await retryFailed(woDeps()));
+  });
+  api.post('/erp-wo-sync/tickets/:ticketId/retry', async (req, res) => {
+    if (!(await getWoSettings(db)).enabled) throw new HttpError(400, 'The work order sync is switched off.');
+    const t = await getTicket(db, Number(req.params.ticketId));
+    const result = await retryTicket(woDeps(), t.id, !!(req.body as { recreate?: boolean } | undefined)?.recreate);
+    res.json({ result, ...(await ticketSyncInfo(db, t.id, config.erpnext.url)) });
+  });
+  api.post('/erp-wo-sync/log/:logId/review', async (req, res) => {
+    res.json(await reviewConflict(db, Number(req.params.logId), req.user!.id));
+  });
+  api.get('/erp-wo-sync/initial/preview', async (req, res) => {
+    woAdmin(req, 'run the initial sync');
+    const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : undefined;
+    res.json(await initialPreview(woDeps(), from));
+  });
+  api.post('/erp-wo-sync/initial/confirm', async (req, res) => {
+    woAdmin(req, 'run the initial sync');
+    const raw = (req.body as { from?: unknown } | undefined)?.from;
+    const from = typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : undefined;
+    res.json(await initialConfirm(woDeps(), req.user!.id, from));
   });
   // Customer Feedback portal: the work order's feedback request
   const fb = (req: Request) => ({ userId: req.user!.id, access: req.access!, secret: config.sessionSecret, baseUrl: baseUrl(req), timezone: config.timezone });

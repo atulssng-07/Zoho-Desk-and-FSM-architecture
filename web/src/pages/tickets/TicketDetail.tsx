@@ -19,6 +19,7 @@ const MOVE_LABEL: Record<string, string> = {
 import { RecordShell } from '../../components/RecordShell';
 import { FeedbackRequestPanel } from './FeedbackRequest';
 import { ProjectInfoCard } from './ProjectInfo';
+import { ErpSyncLine } from '../settings/ErpWoSync';
 
 function TicketDetailInner() {
   const { ticketId } = useParams();
@@ -241,6 +242,8 @@ function TicketDetailInner() {
           </div>
         </form>
       )}
+
+      <ErpSyncLine key={`${t.id}-${t.status}-${t.priority}`} ticketId={t.id} />
 
       {/* Feedback, needed before closing */}
       {(t.feedbackAt || t.status === 'Resolved' || t.status === 'Closed') && (

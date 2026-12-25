@@ -288,6 +288,13 @@
       "when": 1798008181991,
       "tag": "0040_erp_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798183532615,
+      "tag": "0041_erp_wo_sync",
+      "breakpoints": true
     }
   ]
 }

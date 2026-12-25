@@ -6,6 +6,7 @@ import { deleteOldCheckins, syncErpnextCheckins, syncLystlocCheckins } from './p
 import { getPerfSettings } from './performance/settings.js';
 import { refreshAttendance, saveAttendance, syncLiveTracking, syncLystlocCustomers } from './lystloc/lystloc.service.js';
 import { appSettings } from './db/schema.js';
+import { runWoSync, setWoSyncKick } from './erpnext/wo-sync.js';
 
 const config = loadConfig();
 assertSessionSecret(config);
@@ -45,6 +46,25 @@ const checkinSync = async () => {
 };
 setTimeout(() => void checkinSync(), 90_000).unref();
 setInterval(() => void checkinSync(), 15 * 60_000).unref();
+// ERPNext work order sync (HelpDesk Pro → ERPNext Maintenance Visit): every 2 minutes and a few seconds after a change.
+// ERPNext being down never blocks work here: the worker retries with back-off.
+const woSync = () =>
+  runWoSync({ db, erp: config.erpnext, tz: config.timezone })
+    .then((r) => {
+      if (r.processed) console.log(`ERPNext WO sync: ${r.created} created, ${r.linked} linked, ${r.updated} updated, ${r.failed} failed, ${r.skipped} skipped${r.stoppedBy ? ` (stopped: ${r.stoppedBy})` : ''}`);
+    })
+    .catch((err) => console.error('ERPNext WO sync failed:', err instanceof Error ? err.message : err));
+let woTimer: NodeJS.Timeout | null = null;
+setWoSyncKick(() => {
+  if (woTimer) clearTimeout(woTimer);
+  woTimer = setTimeout(() => {
+    woTimer = null;
+    void woSync();
+  }, 5_000);
+  woTimer.unref();
+});
+setTimeout(() => void woSync(), 45_000).unref();
+setInterval(() => void woSync(), 2 * 60_000).unref();
 setTimeout(cleanup, 60_000).unref();
 setInterval(cleanup, 24 * 60 * 60_000).unref();
 

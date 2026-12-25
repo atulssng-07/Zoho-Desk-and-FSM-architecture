@@ -58,6 +58,7 @@ const SiteForm = lazy(() => import('./pages/SiteForm').then((m) => ({ default: m
 const ServiceReportWizard = lazy(() => import('./pages/reports/ServiceReportWizard').then((m) => ({ default: m.ServiceReportWizard })));
 const ProjectList = lazy(() => import('./pages/projects/Projects').then((m) => ({ default: m.ProjectList })));
 const ProjectDashboard = lazy(() => import('./pages/projects/Projects').then((m) => ({ default: m.ProjectDashboard })));
+const ErpWoSync = lazy(() => import('./pages/settings/ErpWoSync').then((m) => ({ default: m.ErpWoSync })));
 const ProjectSettings = lazy(() => import('./pages/projects/ProjectSettings').then((m) => ({ default: m.ProjectSettings })));
 const FeedbackModule = lazy(() => import('./pages/feedback/FeedbackModule').then((m) => ({ default: m.FeedbackModule })));
 const FeedbackSettingsPage = lazy(() => import('./pages/feedback/FeedbackModule').then((m) => ({ default: m.FeedbackSettings })));
@@ -215,6 +216,7 @@ export function App() {
           <Route path="/projects" element={page(<ProjectList />)} />
           <Route path="/projects/:projectId" element={page(<ProjectDashboard />)} />
           <Route path="/settings/projects" element={page(<ProjectSettings />)} />
+          <Route path="/settings/erp-wo-sync" element={page(<ErpWoSync />)} />
           <Route path="/settings/feedback" element={page(<FeedbackSettingsPage />)} />
           <Route path="/serials" element={page(<SerialSearch />)} />
           <Route path="/serials/:serial" element={page(<SerialPage />)} />

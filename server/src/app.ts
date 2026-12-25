@@ -1,4 +1,5 @@
 import type { LystlocFetch } from './performance/lystloc-adapter.js';
+import { kickWoSync } from './erpnext/wo-sync.js';
 import connectPgSimple from 'connect-pg-simple';
 import { configurePush, type PushSender } from './notifications/notifications.service.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -74,6 +75,15 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
     res.json({ ok: true });
   });
 
+  // ERPNext work order sync: a change to work orders, visits, reports or feedback wakes the sync worker
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' && /^\/(tickets|calls|service-reports|feedback|public)/.test(req.path)) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) kickWoSync();
+      });
+    }
+    next();
+  });
   app.use('/api', apiRoutes(db, config, erpnextFetch, erpnextSleep, routingFetch, lystlocFetch));
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
 

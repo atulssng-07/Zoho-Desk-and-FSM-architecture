@@ -634,9 +634,31 @@ export const tickets = pgTable(
     floorId: bigint('floor_id', { mode: 'number' }).references(() => siteFloors.id, { onDelete: 'restrict' }),
     serialNo: varchar('serial_no', { length: 140 }).notNull().default(''),
     serialInfo: jsonb('serial_info').$type<SerialSnapshot | null>(),
+    // ---- Two-way sync with ERPNext (Maintenance Visit) ----
+    /** The ERPNext Maintenance Visit that mirrors this work order (one per work order, never two). */
+    erpMvName: varchar('erp_mv_name', { length: 140 }),
+    /** Where the work order was first created: 'helpdesk' or 'erpnext'. */
+    erpSource: varchar('erp_source', { length: 10 }).notNull().default('helpdesk'),
+    /** Old work order approved for sending in the initial sync. */
+    erpInclude: boolean('erp_include').notNull().default(false),
+    /** null = not synced (before the sync start); pending | synced | failed | skipped | conflict */
+    erpSyncStatus: varchar('erp_sync_status', { length: 12 }),
+    erpSyncedAt: timestamp('erp_synced_at', { withTimezone: true }),
+    erpSyncError: text('erp_sync_error').notNull().default(''),
+    erpAttempts: integer('erp_attempts').notNull().default(0),
+    erpNextRetryAt: timestamp('erp_next_retry_at', { withTimezone: true }),
+    /** Hash of the fields last sent: a change in HelpDesk Pro shows up as a different hash. */
+    erpPayloadHash: varchar('erp_payload_hash', { length: 64 }),
+    /** Hash of the data of the last failed try: unchanged data that failed for a data reason is not sent again. */
+    erpAttemptHash: varchar('erp_attempt_hash', { length: 64 }),
+    /** The values last written to ERPNext, to tell an edit made in ERPNext since (a conflict). */
+    erpPushed: jsonb('erp_pushed').$type<Record<string, unknown> | null>(),
+    erpDocstatus: integer('erp_docstatus'),
     ...audit,
   },
   (t) => [
+    uniqueIndex('tickets_erp_mv_unique').on(t.erpMvName),
+    index('tickets_erp_sync_idx').on(t.erpSyncStatus),
     index('tickets_project_idx').on(t.projectId),
     index('tickets_customer_idx').on(t.customerId),
     index('tickets_site_idx').on(t.siteId),
@@ -1951,4 +1973,32 @@ export const erpProjects = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('erp_projects_customer_idx').on(t.customerId), index('erp_projects_status_idx').on(t.status)],
+);
+
+/** Two-way work order sync with ERPNext: one row per attempt or event (successes, failures, conflicts, skips). */
+export const erpWoSyncLog = pgTable(
+  'erp_wo_sync_log',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    ticketId: bigint('ticket_id', { mode: 'number' }).references(() => tickets.id, { onDelete: 'cascade' }),
+    customerId: bigint('customer_id', { mode: 'number' }),
+    /** hdp_to_erp | erp_to_hdp */
+    direction: varchar('direction', { length: 12 }).notNull(),
+    /** create | link | update | submit | skip | conflict | prepare | initial */
+    operation: varchar('operation', { length: 12 }).notNull(),
+    /** success | failed | skipped | conflict */
+    status: varchar('status', { length: 10 }).notNull(),
+    sourceDoc: varchar('source_doc', { length: 140 }).notNull().default(''),
+    destDoc: varchar('dest_doc', { length: 140 }).notNull().default(''),
+    message: text('message').notNull().default(''),
+    attempt: integer('attempt').notNull().default(1),
+    nextRetryAt: timestamp('next_retry_at', { withTimezone: true }),
+    /** What was sent; for a conflict, the ERPNext values that were replaced (kept for review). */
+    sent: jsonb('sent').$type<Record<string, unknown> | null>(),
+    previous: jsonb('previous').$type<Record<string, unknown> | null>(),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    reviewedBy: integer('reviewed_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('erp_wo_sync_log_ticket_idx').on(t.ticketId), index('erp_wo_sync_log_created_idx').on(t.createdAt), index('erp_wo_sync_log_status_idx').on(t.status)],
 );

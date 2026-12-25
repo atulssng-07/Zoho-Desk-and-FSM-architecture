@@ -2166,3 +2166,33 @@ td.empty { text-align: left; color: var(--muted); }
 /* Search boxes never stretch across a wide screen */
 @media (min-width: 701px) { main input[type=search]:not(.pp-input input) { max-width: 480px; } }
 .empty-card { text-align: center; padding: 22px 14px; }
+
+/* ERPNext Work Order Sync */
+.erpwo-status-head { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; align-items: baseline; margin-bottom: 12px; }
+.erpwo-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 8px 0; }
+.erpwo-kpi { background: #f6f8fa; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.erpwo-kpi b { font-size: 20px; line-height: 1.2; }
+.erpwo-kpi span { font-size: var(--fs-xs); color: var(--muted); }
+.erpwo-kpi.tone-red b { color: var(--red); }
+.erpwo-kpi.tone-amber b { color: #a15c00; }
+.erpwo-steps { margin: 0; padding-left: 22px; display: grid; gap: 14px; }
+.erpwo-steps li > div:first-child { font-size: var(--ctl-fs); line-height: 1.45; }
+.erpwo-steps li.done::marker { color: var(--green, #1a7f37); font-weight: 700; }
+.erpwo-steps li.done > div:first-child b::after { content: ' ✓'; color: var(--green, #1a7f37); }
+.erpwo-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 8px; }
+.erpwo-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 8px; }
+.erpwo-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; min-width: 200px; flex: 0 1 260px; }
+.erpwo-map summary { cursor: pointer; }
+.erpwo-map .table-wrap { margin-top: 10px; }
+.erpwo-msg { max-width: 420px; }
+.erpwo-diff { margin-top: 6px; border-collapse: collapse; font-size: 12px; }
+.erpwo-diff th, .erpwo-diff td { padding: 3px 8px; border: 1px solid var(--line); text-align: left; }
+.erpwo-filters input[type=search] { width: 200px; }
+.erpwo-filters input[type=date] { width: 150px; }
+.row-warn td { background: #fff8e6; }
+.nowrap { white-space: nowrap; }
+.erp-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font-size: var(--ctl-fs); }
+.erp-line-label { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.erp-line-err { color: var(--red); flex-basis: 100%; }
+.erp-line.erp-failed { border-color: #f3c2c2; background: #fff7f7; }
+@media (max-width: 700px) { .erpwo-form label { flex: 1 1 100%; } .erpwo-filters input[type=search], .erpwo-filters input[type=date] { width: auto; flex: 1 1 140px; } }
