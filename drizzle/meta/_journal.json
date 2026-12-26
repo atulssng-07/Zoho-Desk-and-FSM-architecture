@@ -302,6 +302,48 @@
       "when": 1798260806393,
       "tag": "0042_password_resets",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798283738902,
+      "tag": "0043_runo_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798283739902,
+      "tag": "0044_runo_api_budget",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798283740902,
+      "tag": "0045_runo_call_followups",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798283741902,
+      "tag": "0046_runo_user_directory",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798283742902,
+      "tag": "0047_runo_snapshot_follow_ups",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798283743902,
+      "tag": "0048_runo_snapshot_customer_links",
+      "breakpoints": true
     }
   ]
 }

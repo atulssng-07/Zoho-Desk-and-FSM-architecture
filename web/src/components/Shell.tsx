@@ -9,6 +9,7 @@ import {
   CalendarDays,
   Car,
   ChevronDown,
+  ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,
@@ -27,6 +28,7 @@ import {
   X,
   type LucideIcon,
   FileCheck2,
+  PhoneCall,
   ScanBarcode, MessageSquareHeart, FolderKanban } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
@@ -69,15 +71,22 @@ const GROUPS: Group[] = [
     items: [
       { to: '/engineers', label: 'Engineers', icon: HardHat, show: (u) => read(u, 'Engineer') },
       { to: '/live', label: 'Live Map', icon: MapIcon, show: (u) => read(u, 'Live Location') },
-      { to: '/lystloc', label: 'Attendance', icon: UserCheck, show: (u) => read(u, 'Live Location') },
+      { to: '/lystloc', label: 'Attendance', icon: UserCheck, show: (u) => read(u, 'Attendance') },
       { to: '/performance', label: 'Performance', icon: BarChart3, show: (u) => read(u, 'Engineer Performance') && !u.engineerId },
       { to: '/travel', label: 'Travel', icon: Car, show: (u) => read(u, 'Travel Allowance') },
     ],
   },
 ];
 
+export function canSeeSettingsLink(u: User, l: { doc?: keyof User['perms']; action?: keyof NonNullable<User['perms'][keyof User['perms']]>; adminOnly?: boolean }) {
+  if (u.isAdmin) return true;
+  if (l.adminOnly) return false;
+  if (!l.doc) return false;
+  return !!u.perms[l.doc]?.[l.action ?? 'read'];
+}
+
 export function canSeeSettings(u: User) {
-  return u.isAdmin || SETTINGS_SECTIONS.some((s) => s.links.some((l) => !l.doc || u.perms[l.doc]?.read));
+  return u.isAdmin || SETTINGS_SECTIONS.some((s) => s.links.some((l) => canSeeSettingsLink(u, l)));
 }
 
 const LS_KEY = 'hdp.sidebar.collapsed';
@@ -89,12 +98,26 @@ function readCollapsed() {
   }
 }
 
+const CALL_SUBMENU: { to: string; label: string; end?: boolean; adminOnly?: boolean }[] = [
+  { to: '/call-management', label: 'Dashboard', end: true },
+  { to: '/call-management/workspace', label: 'My Workspace' },
+  { to: '/call-management/logs', label: 'Call Logs' },
+  { to: '/call-management/missed', label: 'Missed Calls' },
+  { to: '/call-management/follow-ups', label: 'Follow-ups' },
+  { to: '/call-management/matching', label: 'Customer Matching' },
+  { to: '/call-management/mappings', label: 'User Mapping', adminOnly: true },
+  { to: '/call-management/status', label: 'Integration Status', adminOnly: true },
+];
+
 export function Shell({ children }: { children: ReactNode }) {
   const { user, setUser } = useAuth();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const inCalls = pathname === '/call-management' || pathname.startsWith('/call-management/');
+  const [callsOpen, setCallsOpen] = useState(inCalls);
+  useEffect(() => { if (inCalls) setCallsOpen(true); }, [inCalls]);
   useEffect(() => setMobileOpen(false), [pathname]);
 
   const toggle = () =>
@@ -113,7 +136,9 @@ export function Shell({ children }: { children: ReactNode }) {
   };
 
   if (!user) return <main className="login-page">{children}</main>;
-  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.show(user)) })).filter((g) => g.items.length);
+  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.show(user)) })).filter(
+    (g) => g.items.length > 0 || (g.title === 'Service' && read(user, 'Call Management')),
+  );
 
   return (
     <GuideProvider user={user}>
@@ -132,6 +157,30 @@ export function Shell({ children }: { children: ReactNode }) {
                   <span>{i.to === '/tickets' && user.perms.Ticket?.read === 'own' ? 'My Work Orders' : i.label}</span>
                 </NavLink>
               ))}
+              {g.title === 'Service' && read(user, 'Call Management') && (
+                <div className="sidebar-expand">
+                  <button
+                    type="button"
+                    className={`sidebar-parent${inCalls ? ' active-parent' : ''}`}
+                    aria-expanded={callsOpen}
+                    title={collapsed ? 'Call Management' : undefined}
+                    onClick={() => (collapsed ? navigate('/call-management') : setCallsOpen((o) => !o))}
+                  >
+                    <PhoneCall size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span>Call Management</span>
+                    {!collapsed && (callsOpen ? <ChevronDown size={15} className="sidebar-chevron" aria-hidden="true" /> : <ChevronRight size={15} className="sidebar-chevron" aria-hidden="true" />)}
+                  </button>
+                  {!collapsed && callsOpen && (
+                    <div className="sidebar-subnav" role="group" aria-label="Call Management submenu">
+                      {CALL_SUBMENU.filter((s) => !s.adminOnly || user.isAdmin).map((s) => (
+                        <NavLink key={s.to} to={s.to} end={s.end ?? false}>
+                          <span>{s.label}</span>
+                        </NavLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ))}
           {canSeeSettings(user) && (

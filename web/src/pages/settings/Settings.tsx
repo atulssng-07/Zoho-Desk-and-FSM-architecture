@@ -6,11 +6,12 @@ import { api, ApiError } from '../../api';
 import { useAuth } from '../../App';
 import { applyColour, Logo, useBranding } from '../../branding';
 import { SETTINGS_SECTIONS } from './sections';
+import { canSeeSettingsLink } from '../../components/Shell';
 
 export function SettingsHub() {
   const { user } = useAuth();
   if (!user) return null;
-  const sections = SETTINGS_SECTIONS.map((s) => ({ ...s, links: s.links.filter((l) => (l.adminOnly ? user.isAdmin : user.isAdmin || !l.doc || !!user.perms[l.doc]?.read)) })).filter((s) => s.links.length);
+  const sections = SETTINGS_SECTIONS.map((s) => ({ ...s, links: s.links.filter((l) => canSeeSettingsLink(user, l)) })).filter((s) => s.links.length);
   if (!sections.length) return <Navigate to="/" replace />;
   return (
     <>

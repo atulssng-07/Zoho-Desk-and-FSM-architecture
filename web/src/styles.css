@@ -2332,3 +2332,144 @@ td.empty { text-align: left; color: var(--muted); }
     .tabs::-webkit-scrollbar { display: none; }
     .tabs a { flex: 0 0 auto; white-space: nowrap; padding: 10px 12px; }
 }
+
+/* ---- Call Management (Runo Phase 5A) ---- */
+.cm-demo-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--amber-light);
+    border: 1px solid #f2cf94;
+    color: var(--amber);
+    margin-bottom: 16px;
+}
+.cm-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+}
+.cm-kpi-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cm-kpi-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cm-kpi { margin-bottom: 0; padding: 14px 16px; text-align: left; }
+.cm-kpi-btn { cursor: pointer; width: 100%; font: inherit; color: inherit; transition: border-color .15s, background .15s; }
+.cm-kpi-btn:hover { border-color: var(--teal); }
+.cm-kpi-btn.active { border-color: var(--teal); background: var(--teal-light); }
+.cm-kpi-label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.cm-kpi-value { font-size: 24px; font-weight: 700; letter-spacing: -.01em; color: var(--ink); font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+.cm-val-blue { color: var(--teal); }
+.cm-val-green { color: var(--green); }
+.cm-val-red { color: var(--red); }
+.cm-val-amber { color: var(--amber); }
+
+.cm-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.cm-split > .card { margin-bottom: 0; }
+.cm-bar-row { display: grid; grid-template-columns: 92px 1fr 32px; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13.5px; }
+.cm-bar-row:last-child { margin-bottom: 0; }
+.cm-bar { height: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.cm-bar-fill { height: 100%; border-radius: 999px; }
+.cm-fill-blue { background: var(--teal); }
+.cm-fill-green { background: var(--green); }
+.cm-fill-red { background: var(--red); }
+.cm-fill-amber { background: var(--amber); }
+.cm-fill-muted { background: var(--muted); }
+
+.cm-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.cm-badge-blue { background: var(--teal-light); color: var(--teal-dark); }
+.cm-badge-green { background: var(--green-light); color: var(--green); }
+.cm-badge-red { background: var(--red-light); color: var(--red); }
+.cm-badge-amber { background: var(--amber-light); color: var(--amber); }
+.cm-badge-muted { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+
+.cm-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.cm-filters input, .cm-filters select {
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13.5px;
+}
+.cm-filters input[type="search"] { flex: 1 1 220px; min-width: 180px; }
+.cm-btn-sm { padding: 5px 10px; font-size: 12.5px; }
+.cm-empty { text-align: center; padding: 28px 12px; }
+.cm-detail-row td { background: var(--bg); }
+.cm-detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; font-size: 13px; padding: 4px 0; }
+.cm-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+.cm-pager-actions { display: inline-flex; align-items: center; gap: 8px; }
+
+@media (max-width: 1024px) {
+    .cm-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cm-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+    .cm-kpi-grid, .cm-kpi-grid-3, .cm-kpi-grid-2, .cm-split, .cm-detail-grid { grid-template-columns: 1fr; }
+    .cm-filters input, .cm-filters select { width: 100%; }
+}
+
+/* ---- Service Employee Call Workspace (Runo Phase 5B) ---- */
+.ew-scope-switch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ew-scope-switch select { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 13.5px; }
+.ew-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(290px, 1fr); gap: 16px; align-items: start; }
+.ew-row-selected td { background: var(--teal-light); }
+.ew-ctx { display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+.ew-ctx-title { font-size: 16px; font-weight: 700; color: var(--ink); }
+.ew-list { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+.ew-ctx-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ew-unmapped { text-align: center; padding: 36px 20px; }
+.ew-unmapped-title { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ew-unmapped-title h2 { margin: 0; }
+.ew-modal-backdrop { position: fixed; inset: 0; background: rgba(16, 26, 51, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
+.ew-modal { width: 100%; max-width: 540px; margin: 0; }
+.ew-form { display: flex; flex-direction: column; gap: 10px; }
+.ew-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.ew-form input, .ew-form select, .ew-form textarea { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-weight: 400; color: var(--ink); background: #fff; }
+.ew-form-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ew-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+@media (max-width: 1100px) {
+    .ew-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+    .ew-form-row { grid-template-columns: 1fr; }
+}
+
+/* ---- Expandable sidebar group (Call Management) ---- */
+.sidebar-expand { display: flex; flex-direction: column; }
+.sidebar-parent {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sidebar-text);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background .12s, color .12s;
+}
+.sidebar-parent:hover { background: var(--sidebar-hover); color: #fff; }
+.sidebar-parent.active-parent { color: #fff; }
+.sidebar-chevron { margin-left: auto; opacity: .75; }
+.sidebar-subnav {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 2px 0 4px 18px;
+    padding-left: 10px;
+    border-left: 1px solid rgba(255, 255, 255, .14);
+}
+.sidebar-subnav a {
+    padding: 6px 10px !important;
+    font-size: 13px !important;
+    border-radius: 6px;
+}
+.shell.collapsed .sidebar-parent { justify-content: center; padding: 10px 0; }
+.shell.collapsed .sidebar-parent span { display: none; }

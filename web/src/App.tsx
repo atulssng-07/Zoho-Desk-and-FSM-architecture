@@ -10,6 +10,14 @@ const RolePermissions = lazy(() => import('./pages/RolePermissions').then((m) =>
 const MyJobs = lazy(() => import('./pages/MyJobs').then((m) => ({ default: m.MyJobs })));
 const Notifications = lazy(() => import('./pages/Notifications').then((m) => ({ default: m.Notifications })));
 const CallDetail = lazy(() => import('./pages/calls/CallDetail').then((m) => ({ default: m.CallDetail })));
+const CallDashboard = lazy(() => import('./pages/runo/CallManagement').then((m) => ({ default: m.CallDashboard })));
+const EmployeeCallWorkspace = lazy(() => import('./pages/runo/EmployeeCallWorkspace').then((m) => ({ default: m.EmployeeCallWorkspace })));
+const CallLogs = lazy(() => import('./pages/runo/CallManagement').then((m) => ({ default: m.CallLogs })));
+const CallMissed = lazy(() => import('./pages/runo/CallManagement').then((m) => ({ default: m.CallMissed })));
+const CallFollowUps = lazy(() => import('./pages/runo/CallManagement').then((m) => ({ default: m.CallFollowUps })));
+const CallUserMapping = lazy(() => import('./pages/runo/CallManagement').then((m) => ({ default: m.CallUserMapping })));
+const CallCustomerMatching = lazy(() => import('./pages/runo/CallManagement').then((m) => ({ default: m.CallCustomerMatching })));
+const CallIntegrationStatus = lazy(() => import('./pages/runo/CallManagement').then((m) => ({ default: m.CallIntegrationStatus })));
 const CallForm = lazy(() => import('./pages/calls/CallForm').then((m) => ({ default: m.CallForm })));
 const CallPlanner = lazy(() => import('./pages/calls/CallPlanner').then((m) => ({ default: m.CallPlanner })));
 const RateCard = lazy(() => import('./pages/calls/RateCard').then((m) => ({ default: m.RateCard })));
@@ -90,6 +98,7 @@ export function homeFor(user: User | null) {
   // Dashboards: anyone who reads calls, tickets, AMC or engineers
   if (user.perms.Ticket?.report || user.perms['Service Call']?.report || user.perms['AMC Contract']?.report || user.perms.Engineer?.report) return '/home';
   if (user.perms['Service Call']?.read) return '/planner';
+  if (user.perms['Call Management']?.read) return '/call-management/workspace';
   if (user.perms.Customer?.read) return '/customers';
   return '/account';
 }
@@ -244,6 +253,14 @@ export function App() {
           <Route path="/users" element={page(<UserList />)} />
           <Route path="/permissions" element={page(<RolePermissions />)} />
           <Route path="/planner" element={page(<CallPlanner />)} />
+          <Route path="/call-management" element={page(<CallDashboard />)} />
+          <Route path="/call-management/workspace" element={page(<EmployeeCallWorkspace />)} />
+          <Route path="/call-management/logs" element={page(<CallLogs />)} />
+          <Route path="/call-management/missed" element={page(<CallMissed />)} />
+          <Route path="/call-management/follow-ups" element={page(<CallFollowUps />)} />
+          <Route path="/call-management/mappings" element={page(<CallUserMapping />)} />
+          <Route path="/call-management/matching" element={page(<CallCustomerMatching />)} />
+          <Route path="/call-management/status" element={page(<CallIntegrationStatus />)} />
           <Route path="/my-jobs" element={page(<MyJobs />)} />
           <Route path="/notifications" element={page(<Notifications />)} />
           <Route path="/calls/new" element={page(<CallForm />)} />

@@ -9,6 +9,7 @@ import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, CALL_STATUS_BADGE, formatDateTime, getMeta, todayIST, type Meta } from '../../api';
 import { useAuth } from '../../App';
 import { BarList, Card } from '../Home';
+import { UnifiedOpsPanel } from './UnifiedOpsPanel';
 
 type Row = Record<string, unknown>;
 type Point = { label: string; start: string; logged: number; resolved: number };
@@ -373,6 +374,7 @@ export function CommandCentre({ picker }: { picker?: ReactNode }) {
               )}
             />
           </div>
+          <UnifiedOpsPanel />
         </>
       )}
     </div>

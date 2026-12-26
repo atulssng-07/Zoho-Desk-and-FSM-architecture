@@ -15,8 +15,9 @@ const { db, pool } = createDatabase(config.databaseUrl);
 await runMigrations(db);
 const app = createApp({ db, pool, config });
 
-const server = app.listen(config.port, '0.0.0.0', () => {
-  console.log(`HelpDesk Pro listening on http://0.0.0.0:${config.port}`);
+const listenHost = process.env.HOST?.trim() || '0.0.0.0';
+const server = app.listen(config.port, listenHost, () => {
+  console.log(`HelpDesk Pro listening on http://${listenHost}:${config.port}`);
 });
 
 // GPS points are kept LOCATION_KEEP_DAYS days (default 90): clean up once a day
@@ -44,29 +45,31 @@ const checkinSync = async () => {
     console.error('Check-in sync failed:', err instanceof Error ? err.message : err);
   }
 };
-setTimeout(() => void checkinSync(), 90_000).unref();
-setInterval(() => void checkinSync(), 15 * 60_000).unref();
-// ERPNext work order sync (HelpDesk Pro → ERPNext Maintenance Visit): every 2 minutes and a few seconds after a change.
-// ERPNext being down never blocks work here: the worker retries with back-off.
-const woSync = () =>
-  runWoSync({ db, erp: config.erpnext, tz: config.timezone })
-    .then((r) => {
-      if (r.processed) console.log(`ERPNext WO sync: ${r.created} created, ${r.linked} linked, ${r.updated} updated, ${r.failed} failed, ${r.skipped} skipped${r.stoppedBy ? ` (stopped: ${r.stoppedBy})` : ''}`);
-    })
-    .catch((err) => console.error('ERPNext WO sync failed:', err instanceof Error ? err.message : err));
-let woTimer: NodeJS.Timeout | null = null;
-setWoSyncKick(() => {
-  if (woTimer) clearTimeout(woTimer);
-  woTimer = setTimeout(() => {
-    woTimer = null;
-    void woSync();
-  }, 5_000);
-  woTimer.unref();
-});
-setTimeout(() => void woSync(), 45_000).unref();
-setInterval(() => void woSync(), 2 * 60_000).unref();
-setTimeout(cleanup, 60_000).unref();
-setInterval(cleanup, 24 * 60 * 60_000).unref();
+if (config.env !== 'test') {
+  setTimeout(() => void checkinSync(), 90_000).unref();
+  setInterval(() => void checkinSync(), 15 * 60_000).unref();
+  // ERPNext work order sync (HelpDesk Pro → ERPNext Maintenance Visit): every 2 minutes and a few seconds after a change.
+  // ERPNext being down never blocks work here: the worker retries with back-off.
+  const woSync = () =>
+    runWoSync({ db, erp: config.erpnext, tz: config.timezone })
+      .then((r) => {
+        if (r.processed) console.log(`ERPNext WO sync: ${r.created} created, ${r.linked} linked, ${r.updated} updated, ${r.failed} failed, ${r.skipped} skipped${r.stoppedBy ? ` (stopped: ${r.stoppedBy})` : ''}`);
+      })
+      .catch((err) => console.error('ERPNext WO sync failed:', err instanceof Error ? err.message : err));
+  let woTimer: NodeJS.Timeout | null = null;
+  setWoSyncKick(() => {
+    if (woTimer) clearTimeout(woTimer);
+    woTimer = setTimeout(() => {
+      woTimer = null;
+      void woSync();
+    }, 5_000);
+    woTimer.unref();
+  });
+  setTimeout(() => void woSync(), 45_000).unref();
+  setInterval(() => void woSync(), 2 * 60_000).unref();
+  setTimeout(cleanup, 60_000).unref();
+  setInterval(cleanup, 24 * 60 * 60_000).unref();
+}
 
 const shutdown = () => {
   server.close(() => void pool.end().then(() => process.exit(0)));
@@ -75,7 +78,7 @@ process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
 // Lystloc API: live positions every N min (setting), today's attendance every 5 min, customers daily
-if (config.lystloc.apiKey) {
+if (config.env !== 'test' && config.lystloc.apiKey) {
   let liveBusy = false;
   let lastLive = 0;
   setInterval(() => {
