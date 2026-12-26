@@ -1,4 +1,5 @@
 import type { LystlocFetch } from './performance/lystloc-adapter.js';
+import compression from 'compression';
 import { kickWoSync } from './erpnext/wo-sync.js';
 import connectPgSimple from 'connect-pg-simple';
 import { configurePush, type PushSender } from './notifications/notifications.service.js';
@@ -37,6 +38,8 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
   // Map tiles (OpenStreetMap) need the site address in the Referer header, else they show "Access blocked"
+  // gzip text answers (scripts, styles, JSON): the first load is about 70% smaller
+  app.use(compression({ threshold: 1024 }));
   app.use((_req, res, next) => {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
@@ -94,7 +97,11 @@ export function createApp({ db, pool, config, erpnextFetch, erpnextSleep, webDis
       res.setHeader('Cache-Control', 'no-cache');
       next();
     });
-    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, file) => file.endsWith('sw.js') && res.setHeader('Cache-Control', 'no-cache') }));
+    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, file) => {
+          if (file.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
+          // Built files carry a content hash in their name: safe to keep for a year
+          else if (/[\\/]assets[\\/]/.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } }));
     app.get('/{*page}', (_req, res) => res.sendFile(path.join(webDir, 'index.html')));
   }
 

@@ -43,20 +43,30 @@ export const hashPassword = (password: string) => bcrypt.hash(password, 12);
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 
 export async function verifyLogin(db: Db, username: string, password: string): Promise<User | null> {
-  // Log in with the username or the email
+  const r = await checkCredentials(db, username, password);
+  return r.status === 'ok' ? r.user : null;
+}
+
+/**
+ * Username (or email) + password. 'disabled' is told only after the right password,
+ * so it never reveals anything to someone guessing.
+ */
+export async function checkCredentials(db: Db, username: string, password: string): Promise<{ status: 'ok'; user: User } | { status: 'bad' | 'disabled' }> {
   const login = username.trim().toLowerCase();
   const [user] = await db.select().from(users).where(or(eq(users.username, login), sql`lower(${users.email}) = ${login}`)).limit(1);
   const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-  if (!(user && ok && user.isActive)) return null;
+  if (!user || !ok) return { status: 'bad' };
+  if (!user.isActive) return { status: 'disabled' };
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
-  return user;
+  return { status: 'ok', user };
 }
 
 /** Every /api route after this needs a logged-in, active user. */
 export function requireLogin(db: Db) {
   return async (req: Request, _res: Response, next: NextFunction) => {
     const userId = req.session.userId;
-    if (!userId) throw new HttpError(401, 'Please log in.');
+    // A session cookie that no longer matches a session = it ended (timed out, or signed out elsewhere)
+    if (!userId) throw new HttpError(401, 'Please log in.', undefined, /(?:^|;\s*)hdp\.sid=/.test(req.headers.cookie ?? '') ? { reason: 'expired' } : undefined);
 
     const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!user || !user.isActive) {

@@ -64,6 +64,15 @@ export function configureMail(mail: MailSettings, fake?: MailSender) {
   };
 }
 
+/** Can the server send email at all (SMTP or Microsoft 365)? */
+export const mailReady = () => !!sender && fromList.length > 0;
+
+/** A system email (password reset…) from the first allowed sender address. */
+export async function sendSystemMail(to: string, subject: string, html: string, text: string) {
+  if (!sender || !fromList.length) throw new Error('Email is not configured.');
+  return sender({ from: fromList[0]!, to: [to], cc: [], bcc: [], subject, html, text, attachments: [] });
+}
+
 type Viewer = { userId: number; access: Access };
 const can = (v: Viewer, action: 'read' | 'whatsapp' | 'email' | 'call') => v.access.isAdmin || !!v.access.perms.Communication?.[action];
 const refuse = (v: Viewer, what: string) =>

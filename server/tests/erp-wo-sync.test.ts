@@ -86,7 +86,7 @@ describe('ERPNext work order sync — HelpDesk Pro → ERPNext', () => {
     expect((await run()).processed).toBe(0);
     await admin.post(`/api/tickets/${t.id}/status`, { status: 'Acknowledged' }).expect(200);
     const call = (await admin.post('/api/calls', { ticketId: t.id, callType: 'Complaint' }).expect(201)).body;
-    await admin.put(`/api/calls/${call.id}/schedule`, { scheduledDate: TODAY, slotStart: '10:00', slotEnd: '12:00', leadEngineerId: rahul.id, helperIds: [], skillOverrideReason: 'Only engineer' }).expect(200);
+    await admin.put(`/api/calls/${call.id}/schedule`, { scheduledDate: TODAY, slotStart: '10:00', slotEnd: '12:00', leadEngineerId: rahul.id, helperIds: [], skillOverrideReason: 'Only engineer', confirmWarnings: true }).expect(200);
     r = await run();
     expect(r).toMatchObject({ processed: 1, updated: 1, created: 0 });
     expect(visits()).toHaveLength(1);

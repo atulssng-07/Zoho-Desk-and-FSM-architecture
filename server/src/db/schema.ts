@@ -2002,3 +2002,18 @@ export const erpWoSyncLog = pgTable(
   },
   (t) => [index('erp_wo_sync_log_ticket_idx').on(t.ticketId), index('erp_wo_sync_log_created_idx').on(t.createdAt), index('erp_wo_sync_log_status_idx').on(t.status)],
 );
+
+/** Password reset links (Forgot password). Only a hash of the token is stored; one use; short life. */
+export const passwordResets = pgTable(
+  'password_resets',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: varchar('token_hash', { length: 64 }).notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    requestedIp: varchar('requested_ip', { length: 64 }).notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('password_resets_user_idx').on(t.userId)],
+);

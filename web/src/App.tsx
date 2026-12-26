@@ -1,8 +1,9 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { api, type Action, type Doctype, type User } from './api';
+import { api, ApiError, type Action, type Doctype, type User } from './api';
 import { BrandingProvider } from './branding';
-import { Shell } from './components/Shell';
+// The app frame (menu, header, search) loads after login, not on the login page
+const Shell = lazy(() => import('./components/Shell').then((m) => ({ default: m.Shell })));
 
 // Each page loads when first opened (smaller first load)
 const RolePermissions = lazy(() => import('./pages/RolePermissions').then((m) => ({ default: m.RolePermissions })));
@@ -54,6 +55,8 @@ const CustomerList = lazy(() => import('./pages/CustomerList').then((m) => ({ de
 const SettingsHub = lazy(() => import('./pages/settings/Settings').then((m) => ({ default: m.SettingsHub })));
 const CompanySettings = lazy(() => import('./pages/settings/Settings').then((m) => ({ default: m.CompanySettings })));
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const ForgotPassword = lazy(() => import('./pages/Login').then((m) => ({ default: m.ForgotPassword })));
+const ResetPassword = lazy(() => import('./pages/Login').then((m) => ({ default: m.ResetPassword })));
 const SiteForm = lazy(() => import('./pages/SiteForm').then((m) => ({ default: m.SiteForm })));
 const ServiceReportWizard = lazy(() => import('./pages/reports/ServiceReportWizard').then((m) => ({ default: m.ServiceReportWizard })));
 const ProjectList = lazy(() => import('./pages/projects/Projects').then((m) => ({ default: m.ProjectList })));
@@ -74,7 +77,9 @@ const SiteList = lazy(() => import('./pages/SiteList').then((m) => ({ default: m
 
 // ---- Logged-in user ------------------------------------------------------
 
-type Auth = { user: User | null; setUser: (u: User | null) => void };
+const AUTH_PATHS = new Set(['/login', '/forgot-password', '/reset-password']);
+
+type Auth = { user: User | null; setUser: (u: User | null) => void; expired?: boolean };
 const AuthContext = createContext<Auth>({ user: null, setUser: () => undefined });
 export const useAuth = () => useContext(AuthContext);
 
@@ -125,10 +130,12 @@ function FlashMessage() {
 
 function Layout({ children }: { children: ReactNode }) {
   return (
-    <Shell>
-      <FlashMessage />
-      <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
-    </Shell>
+    <Suspense fallback={<PageSkeleton />}>
+      <Shell>
+        <FlashMessage />
+        <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+      </Shell>
+    </Suspense>
   );
 }
 
@@ -143,24 +150,33 @@ function PageSkeleton() {
 }
 
 function RequireLogin({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, expired } = useAuth();
   const location = useLocation();
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search, expired }} />;
   return <>{children}</>;
 }
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checked, setChecked] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const location = useLocation();
 
   useEffect(() => {
     api<{ user: User }>('GET', '/auth/me')
       .then((r) => setUser(r.user))
-      .catch(() => setUser(null))
+      .catch((e: unknown) => {
+        setUser(null);
+        if (e instanceof ApiError && e.data.reason === 'expired') setExpired(true);
+      })
       .finally(() => setChecked(true));
 
-    // Any 401 from the API (session expired) sends the user to the login page
-    const onLoggedOut = () => setUser(null);
+    // Any 401 from the API (session expired) sends the user to the login page, with a note
+    const onLoggedOut = () =>
+      setUser((u) => {
+        if (u) setExpired(true);
+        return null;
+      });
     window.addEventListener('hdp:logged-out', onLoggedOut);
     return () => window.removeEventListener('hdp:logged-out', onLoggedOut);
   }, []);
@@ -168,13 +184,35 @@ export function App() {
   if (!checked) return <PageSkeleton />;
 
   const page = (el: ReactNode) => <RequireLogin>{el}</RequireLogin>;
+  const signIn = (u: User | null) => {
+    setExpired(false);
+    setUser(u);
+  };
+
+  // Sign-in pages: their own light frame (the app frame and pages are not loaded)
+  if (AUTH_PATHS.has(location.pathname) || !user) {
+    return (
+      <AuthContext.Provider value={{ user, setUser: signIn, expired }}>
+        <BrandingProvider>
+          <Suspense fallback={<div className="auth-boot" aria-busy="true" />}>
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
+              <Route path="*" element={<Navigate to="/login" replace state={{ from: location.pathname + location.search, expired }} />} />
+            </Routes>
+          </Suspense>
+        </BrandingProvider>
+      </AuthContext.Provider>
+    );
+  }
 
   return (
-    <AuthContext.Provider value={{ user, setUser }}>
+    <AuthContext.Provider value={{ user, setUser: signIn, expired }}>
       <BrandingProvider>
       <Layout>
         <Routes>
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<Navigate to={homeFor(user)} replace />} />
           <Route path="/customers" element={page(<CustomerList />)} />
           <Route path="/customers/:customerId" element={page(<CustomerLayout />)}>
             <Route index element={<CustomerOverview />} />

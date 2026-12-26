@@ -74,7 +74,7 @@ describe('ERPNext projects', () => {
 
     // A visit with an engineer, under PROJ-0001
     const call = (await coord.post('/api/calls', { ticketId: t1.id, callType: 'Complaint' }).expect(201)).body;
-    await coord.put(`/api/calls/${call.id}/schedule`, { scheduledDate: TODAY, slotStart: '10:00', slotEnd: '12:00', leadEngineerId: rahul.id, helperIds: [], skillOverrideReason: 'Only engineer' }).expect(200);
+    await coord.put(`/api/calls/${call.id}/schedule`, { scheduledDate: TODAY, slotStart: '10:00', slotEnd: '12:00', leadEngineerId: rahul.id, helperIds: [], skillOverrideReason: 'Only engineer', confirmWarnings: true }).expect(200);
     expect((await coord.get(`/api/calls/${call.id}`).expect(200)).body.ticket).toMatchObject({ projectId: 'PROJ-0001', projectName: 'Woodstock Smart Classroom' }); // visit shows the project
 
     // Project card on the work order

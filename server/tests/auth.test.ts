@@ -54,7 +54,7 @@ describe('login', () => {
     await agent.get('/api/auth/me').expect(401);
   });
 
-  it('refuses a wrong password, an unknown user and an inactive user with the same message', async () => {
+  it('refuses a wrong password, an unknown user and an inactive user (wrong password) with the same message', async () => {
     const { app } = testApp();
     await makeUser('nitin', 'right-password-1');
     await makeUser('leaver', 'right-password-1', false);
@@ -62,11 +62,14 @@ describe('login', () => {
     for (const body of [
       { username: 'nitin', password: 'wrong' },
       { username: 'nobody', password: 'right-password-1' },
-      { username: 'leaver', password: 'right-password-1' },
+      { username: 'leaver', password: 'wrong-password-1' },
     ]) {
       const res = await request(app).post('/api/auth/login').set(h).send(body).expect(401);
       expect(res.body.error).toBe('Username or password is wrong.');
     }
+    // An inactive user is told "disabled" only after giving the right password
+    const res = await request(app).post('/api/auth/login').set(h).send({ username: 'leaver', password: 'right-password-1' }).expect(403);
+    expect(res.body).toMatchObject({ reason: 'disabled', error: 'This account is disabled. Contact your administrator.' });
   });
 
   it('blocks changes that do not come from our screens (no X-Requested-With)', async () => {

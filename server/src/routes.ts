@@ -13,7 +13,8 @@ import { attendanceBoard, linkLystlocCustomerSite, linkStaff, listLystlocCustome
 import type { LystlocFetch } from './performance/lystloc-adapter.js';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { checkPassword, requireLogin, toPublicUser, verifyLogin } from './auth/auth.js';
+import { checkCredentials, checkPassword, requireLogin, toPublicUser } from './auth/auth.js';
+import { checkLock, checkReset, clearFails, doReset, recordFail, requestReset, resetAvailable } from './auth/recovery.js';
 import { rateLimit } from './lib/rate-limit.js';
 import { auditMiddleware } from './records/audit.js';
 import { amcDashboard, callsDashboard, checkKey, dashboardsFor, engineersDashboard, homeDashboard, ticketsDashboard } from './dashboard/dashboard.service.js';
@@ -136,7 +137,7 @@ function id(req: Request, name: string, what: string): number {
   return Number(value);
 }
 
-const loginSchema = z.object({ username: z.string().min(1).max(80), password: z.string().min(1).max(200) });
+const loginSchema = z.object({ username: z.string().trim().min(1).max(200), password: z.string().min(1).max(200), remember: z.boolean().optional() });
 
 const listQuerySchema = z.object({
   q: z.string().max(100).optional(),
@@ -249,24 +250,58 @@ export function apiRoutes(
   });
 
   // --- Login (open) -------------------------------------------------------
-  api.post('/auth/login', async (req, res) => {
-    const parsed = loginSchema.safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, 'Enter username and password.');
+  // What the login screen may offer (only what the server really supports)
+  api.get('/auth/options', publicLimit, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ passwordReset: resetAvailable(config.maps.publicUrl), signup: false, providers: [] as string[] });
+  });
 
-    const user = await verifyLogin(db, parsed.data.username, parsed.data.password);
-    if (!user) throw new HttpError(401, 'Username or password is wrong.');
+  api.post('/auth/login', rateLimit(40, 15 * 60_000), async (req, res) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(400, 'Enter your username or email and your password.');
+    const { username, password, remember } = parsed.data;
+    checkLock(username);
+
+    const result = await checkCredentials(db, username, password);
+    if (result.status === 'bad') {
+      recordFail(username);
+      throw new HttpError(401, 'Username or password is wrong.');
+    }
+    clearFails(username);
+    if (result.status !== 'ok') throw new HttpError(403, 'This account is disabled. Contact your administrator.', undefined, { reason: 'disabled' });
+    const user = result.user;
     const access = await loadAccess(db, user);
-    if (!access.roles.length) throw new HttpError(403, 'Your login has no role yet. Ask an Admin to give you a role.');
+    if (!access.roles.length) throw new HttpError(403, 'Your account is waiting for access: no role has been given yet. Ask an Admin to give you a role.', undefined, { reason: 'pending' });
 
     // New session id on login, so an old cookie can never be reused
     await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
     req.session.userId = user.id;
+    // Remember me: stay signed in on this device for 30 days of inactivity (otherwise 8 hours)
+    if (remember) req.session.cookie.maxAge = 30 * 24 * 60 * 60 * 1000;
     const [eng] = await db.select({ id: engineers.id }).from(engineers).where(and(eq(engineers.userId, user.id), isNull(engineers.deletedAt))).limit(1);
     res.json({ user: { ...toPublicUser(user, access), engineerId: eng?.id ?? null } });
   });
 
+  // Forgot / reset password (open, rate-limited; the answer never tells whether an email exists)
+  api.post('/auth/forgot', rateLimit(10, 15 * 60_000), async (req, res) => {
+    const b = await getBranding(db);
+    await requestReset(db, (req.body as { email?: unknown } | undefined)?.email, config.maps.publicUrl, { appName: b.appName, companyName: b.companyName }, req.ip ?? '');
+    res.json({ ok: true, message: 'If that email belongs to an active login, a reset link is on its way. It works for 30 minutes.' });
+  });
+  api.post('/auth/reset/check', rateLimit(30, 15 * 60_000), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await checkReset(db, (req.body as { token?: unknown } | undefined)?.token));
+  });
+  api.post('/auth/reset', rateLimit(10, 15 * 60_000), async (req, res) => {
+    const b = (req.body ?? {}) as { token?: unknown; password?: unknown; confirm?: unknown };
+    res.json(await doReset(db, b.token, b.password, b.confirm));
+  });
+
   api.post('/auth/logout', (req, res) => {
-    req.session.destroy(() => res.json({ ok: true }));
+    req.session.destroy(() => {
+      res.clearCookie('hdp.sid', { httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, path: '/' });
+      res.json({ ok: true });
+    });
   });
 
   // --- Everything below needs a login ------------------------------------
