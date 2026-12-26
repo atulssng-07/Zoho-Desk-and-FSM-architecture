@@ -1,0 +1,5 @@
+# Test fixtures only (fake passwords / tokens used by automated tests). Real secrets: never.
+server/tests/auth-recovery.test.ts:generic-api-key:115
+server/tests/service-reports.test.ts:generic-api-key:109
+server/tests/service-reports.test.ts:generic-api-key:135
+server/tests/service-reports.test.ts:generic-api-key:139

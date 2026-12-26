@@ -7,3 +7,15 @@ coverage/
 .idea/
 .vscode/
 uploads/
+
+# Secrets: never commit (only .env.example, with empty values, is tracked)
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+secrets/
+*.bundle
