@@ -541,7 +541,39 @@ export async function prepareInfo(deps: WoDeps) {
   } catch {
     /* listed as empty */
   }
+  // Connection: which ERPNext user the keys belong to, and read access to each DocType the sync uses
+  let apiUser = '';
+  try {
+    apiUser = str(await client.method('frappe.auth.get_logged_user', {}));
+  } catch {
+    /* shown as unknown */
+  }
+  const NEED: [string, string][] = [
+    ['Maintenance Visit', 'create, update and submit the visits'],
+    ['Customer', 'link the visit to the customer'],
+    ['Contact', 'contact person on the visit'],
+    ['Address', 'site address on the visit'],
+    ['Project', 'project on the visit'],
+    ['Company', 'company on the visit'],
+    ['Sales Person', 'engineer on the visit (Purposes row)'],
+    ['Custom Field', 'Prepare ERPNext (System Manager)'],
+  ];
+  const checks: { doctype: string; need: string; ok: boolean; message: string }[] = [];
+  for (const [doctype, need] of NEED) {
+    if (doctype === 'Custom Field') {
+      checks.push({ doctype, need, ok: true, message: 'readable' });
+      continue;
+    }
+    try {
+      for await (const _ of client.list(doctype, ['name'], [])) break;
+      checks.push({ doctype, need, ok: true, message: 'readable' });
+    } catch (err) {
+      checks.push({ doctype, need, ok: false, message: (err as Error).message.slice(0, 200) });
+    }
+  }
   return {
+    connection: { url: deps.erp.url, apiUser: apiUser || 'unknown', checkedAt: new Date().toISOString() },
+    checks,
     fields: CUSTOM_FIELDS.map((f) => ({ fieldname: f.fieldname, label: f.label || f.fieldtype, fieldtype: f.fieldtype, exists: have.has(f.fieldname) })),
     missing: CUSTOM_FIELDS.filter((f) => !have.has(f.fieldname)).length,
     canReadVisits,
@@ -587,63 +619,176 @@ function historySql(s: WoSettings, from?: string): SQL {
   return sql`t.erp_source = 'helpdesk' and t.erp_mv_name is null and not t.erp_include ${before} ${since}`;
 }
 
-/** What the initial sync would do — nothing is written. */
-export async function initialPreview(deps: WoDeps, from?: string) {
+type PlanRow = {
+  ticketId: number;
+  workOrder: string;
+  created: string;
+  status: string;
+  customer: string;
+  customerErpId: string;
+  action: 'create' | 'link' | 'skip' | 'blocked';
+  group: 'create' | 'link' | 'missing-customer' | 'invalid-mapping' | 'duplicate' | 'validation-error';
+  visit: string;
+  note: string;
+};
+
+/**
+ * What the initial sync would do — nothing is written anywhere. Reads ERPNext Customers and
+ * Maintenance Visits once, and classifies every older work order:
+ *   create · link (a visit already carries its number) · missing customer (no ERPNext ID) ·
+ *   invalid mapping (customer not in ERPNext, visit of another customer) · duplicate (2+ visits) ·
+ *   validation error (what Maintenance Visit would refuse: no company / Sales Person).
+ * Warnings that do not stop the sync (project or contact not sent) are listed per row.
+ */
+export async function initialPlan(deps: WoDeps, from?: string) {
   const { db } = deps;
   const s = await getWoSettings(db);
-  const r = await db.execute(sql`select t.id, t.ticket_no, t.status, t.created_at, c.customer_name, c.erpnext_id from tickets t join customers c on c.id = t.customer_id where ${historySql(s, from)} order by t.id`);
+  const r = await db.execute(sql`
+    select t.id, t.ticket_no, t.status, t.created_at, c.customer_name, c.erpnext_id, t.project_id, p.name as project_ok,
+      ct.customer_id as contact_customer, ct.erpnext_id as contact_erp, t.customer_id,
+      (select e.erpnext_employee_id from service_calls sc join call_engineers ce on ce.call_id = sc.id join engineers e on e.id = ce.engineer_id
+         where sc.ticket_id = t.id and sc.status <> 'Cancelled' and ce.is_lead order by sc.scheduled_date desc nulls last, sc.id desc limit 1) as lead_employee
+    from tickets t join customers c on c.id = t.customer_id
+      left join erp_projects p on p.name = t.project_id
+      left join contacts ct on ct.id = t.contact_id
+    where ${historySql(s, from)} order by t.id`);
   const rows = r.rows as Row[];
+  const totals = (await db.execute(sql`select count(*) filter (where erp_source = 'helpdesk')::int as all_wo,
+      count(*) filter (where erp_mv_name is not null)::int as linked,
+      count(*) filter (where erp_sync_status = 'synced')::int as synced from tickets`)).rows[0] as Row;
+
   const client = new ErpnextClient(deps.erp, deps.fetchFn, deps.sleep);
-  // Visits in ERPNext that already carry a HelpDesk work order number
-  const inErp = new Map<string, string[]>();
-  let unlinkedErp = 0;
-  let erpError = '';
-  if (client.isConfigured()) {
+  const erpErrors: string[] = [];
+  // ERPNext Customers (to find IDs that no longer exist there)
+  let customers: Map<string, boolean> | null = null;
+  // ERPNext Maintenance Visits by work order number
+  const byWo = new Map<string, { name: string; customer: string }[]>();
+  let erpVisits: number | null = null;
+  let erpWithoutWo = 0;
+  let fieldsMissing = false;
+  if (!client.isConfigured()) erpErrors.push('ERPNext is not configured.');
+  else {
     try {
-      for await (const d of client.list(MV, ['name', 'custom_hdp_work_order'], [])) {
+      customers = new Map();
+      for await (const c of client.list('Customer', ['name', 'disabled'], [])) customers.set(str(c.name), Number(c.disabled ?? 0) === 1);
+    } catch (err) {
+      customers = null;
+      erpErrors.push(`Customers: ${(err as Error).message}`);
+    }
+    try {
+      erpVisits = 0;
+      for await (const d of client.list(MV, ['name', 'customer', 'custom_hdp_work_order'], [])) {
+        erpVisits++;
         const wo = str(d.custom_hdp_work_order);
-        if (!wo) unlinkedErp++;
-        else inErp.set(wo, [...(inErp.get(wo) ?? []), str(d.name)]);
+        if (!wo) erpWithoutWo++;
+        else byWo.set(wo, [...(byWo.get(wo) ?? []), { name: str(d.name), customer: str(d.customer) }]);
       }
     } catch (err) {
-      erpError = (err as Error).message;
+      // Before Prepare ERPNext the custom field does not exist: count the visits without it
+      fieldsMissing = /custom_hdp_work_order|Unknown column|not permitted|417|DataError/i.test((err as Error).message);
+      erpVisits = 0;
+      try {
+        for await (const _ of client.list(MV, ['name'], [])) erpVisits++;
+        erpWithoutWo = erpVisits;
+      } catch (err2) {
+        erpVisits = null;
+        erpErrors.push(`Maintenance Visits: ${(err2 as Error).message}`);
+      }
     }
-  } else erpError = 'ERPNext is not configured.';
-  const byStatus: Record<string, number> = {};
-  let link = 0;
-  let create = 0;
-  let noCustomer = 0;
-  const duplicates: { workOrder: string; visits: string[] }[] = [];
-  const linkList: { workOrder: string; visit: string }[] = [];
-  const noCustomerList: { workOrder: string; customer: string }[] = [];
-  for (const t of rows) {
-    byStatus[str(t.status)] = (byStatus[str(t.status)] ?? 0) + 1;
-    const found = inErp.get(str(t.ticket_no)) ?? [];
-    if (!t.erpnext_id) {
-      noCustomer++;
-      if (noCustomerList.length < 50) noCustomerList.push({ workOrder: str(t.ticket_no), customer: str(t.customer_name) });
-    } else if (found.length > 1) duplicates.push({ workOrder: str(t.ticket_no), visits: found });
-    else if (found.length === 1) {
-      link++;
-      if (linkList.length < 50) linkList.push({ workOrder: str(t.ticket_no), visit: found[0]! });
-    } else create++;
   }
+  const people = new SalesPeople(client);
+  const settingsProblem = !s.company ? 'No ERPNext company chosen in Setup.' : '';
+
+  const plan: PlanRow[] = [];
+  const byStatus: Record<string, number> = {};
+  const hdpNumbers = new Set<string>();
+  for (const t of rows) {
+    const wo = str(t.ticket_no);
+    hdpNumbers.add(wo);
+    byStatus[str(t.status)] = (byStatus[str(t.status)] ?? 0) + 1;
+    const cust = str(t.erpnext_id);
+    const found = byWo.get(wo) ?? [];
+    const warn: string[] = [];
+    if (t.project_id && !t.project_ok) warn.push(`project ${str(t.project_id)} is not in ERPNext (sent blank)`);
+    if (t.contact_customer && Number(t.contact_customer) !== Number(t.customer_id)) warn.push('contact belongs to another customer (not sent)');
+    else if (t.contact_customer && !t.contact_erp) warn.push('contact is not from ERPNext (name/mobile sent as text)');
+    const base = { ticketId: Number(t.id), workOrder: wo, created: new Date(t.created_at as string).toISOString(), status: str(t.status), customer: str(t.customer_name), customerErpId: cust };
+    const add = (action: PlanRow['action'], group: PlanRow['group'], visit: string, note: string) => plan.push({ ...base, action, group, visit, note: [note, ...warn].filter(Boolean).join('; ') });
+    if (!cust) add('skip', 'missing-customer', '', 'Customer has no ERPNext ID');
+    else if (customers && !customers.has(cust)) add('blocked', 'invalid-mapping', '', `ERPNext has no Customer "${cust}" (renamed or deleted?)`);
+    else if (found.length > 1) add('blocked', 'duplicate', found.map((f) => f.name).join(', '), `${found.length} ERPNext visits carry this number`);
+    else if (found.length === 1 && found[0]!.customer && found[0]!.customer !== cust) add('blocked', 'invalid-mapping', found[0]!.name, `Visit ${found[0]!.name} is for customer ${found[0]!.customer}, the work order for ${cust}`);
+    else if (settingsProblem) add('blocked', 'validation-error', found[0]?.name ?? '', settingsProblem);
+    else if (!((await people.forEmployee(str(t.lead_employee))) || s.salesPerson)) add('blocked', 'validation-error', found[0]?.name ?? '', 'No Sales Person: the engineer has none in ERPNext and no default is set');
+    else if (customers?.get(cust)) add(found.length ? 'link' : 'create', found.length ? 'link' : 'create', found[0]?.name ?? '', 'Note: the ERPNext Customer is disabled');
+    else if (found.length === 1) add('link', 'link', found[0]!.name, 'Visit already carries this work order number');
+    else add('create', 'create', '', '');
+  }
+  // ERPNext visits pointing to a work order number HelpDesk Pro does not have (in scope or synced)
+  const known = new Set((await db.execute(sql`select ticket_no from tickets`)).rows.map((x) => str((x as Row).ticket_no)));
+  const orphans = [...byWo.entries()].filter(([wo]) => !known.has(wo)).map(([wo, v]) => ({ workOrder: wo, visits: v.map((x) => x.name) }));
+  const dupInErp = [...byWo.entries()].filter(([, v]) => v.length > 1).map(([wo, v]) => ({ workOrder: wo, visits: v.map((x) => x.name) }));
+  const count = (g: PlanRow['group']) => plan.filter((p) => p.group === g).length;
+  const sample = (g: PlanRow['group']) => plan.filter((p) => p.group === g).slice(0, 20);
   const dates = rows.map((t) => new Date(t.created_at as string).getTime());
   return {
-    total: rows.length,
-    from: from ?? null,
-    oldest: dates.length ? new Date(Math.min(...dates)).toISOString() : null,
-    newest: dates.length ? new Date(Math.max(...dates)).toISOString() : null,
-    byStatus,
-    willCreate: create,
-    willLink: link,
-    noCustomer,
-    duplicates,
-    linkList,
-    noCustomerList,
-    erpnextVisitsWithoutWorkOrder: unlinkedErp,
-    erpError,
+    settings: { company: s.company, salesPerson: s.salesPerson, syncFrom: s.syncFrom, fieldsReady: !!s.fieldsReadyAt },
+    scope: { from: from ?? null, oldest: dates.length ? new Date(Math.min(...dates)).toISOString() : null, newest: dates.length ? new Date(Math.max(...dates)).toISOString() : null, byStatus },
+    metrics: {
+      totalWorkOrders: Number(totals.all_wo),
+      alreadyLinked: Number(totals.linked),
+      inScope: rows.length,
+      existingErpRecords: erpVisits,
+      matching: count('link') + Number(totals.linked),
+      toCreate: count('create'),
+      toUpdate: count('link'),
+      unmatchedErp: erpWithoutWo + orphans.length,
+      duplicateCandidates: count('duplicate') + dupInErp.filter((d) => !hdpNumbers.has(d.workOrder)).length,
+      missingCustomers: count('missing-customer'),
+      invalidMappings: count('invalid-mapping'),
+      validationErrors: count('validation-error'),
+      withWarnings: plan.filter((p) => p.note.includes('(sent blank)') || p.note.includes('(not sent)') || p.note.includes('as text')).length,
+    },
+    samples: { create: sample('create'), link: sample('link'), duplicate: sample('duplicate'), missingCustomer: sample('missing-customer'), invalidMapping: sample('invalid-mapping'), validationError: sample('validation-error') },
+    erpnext: { visitsWithoutWorkOrder: erpWithoutWo, orphans: orphans.slice(0, 50), duplicates: dupInErp.slice(0, 50), fieldsMissing, errors: erpErrors },
+    plan,
   };
+}
+
+/** Preview for the screen (the full row list goes to the CSV). */
+export async function initialPreview(deps: WoDeps, from?: string) {
+  const { plan: _plan, ...rest } = await initialPlan(deps, from);
+  return rest;
+}
+
+/** The whole preview as CSV: one row per older work order, with the planned action and why. */
+export async function initialPreviewCsv(deps: WoDeps, from?: string) {
+  const p = await initialPlan(deps, from);
+  const q = (v: unknown) => {
+    const t = str(v).replace(/^([=+\-@])/, "'$1"); // no spreadsheet formulas
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const m = p.metrics;
+  const head = [
+    ['HelpDesk Pro → ERPNext initial sync preview', new Date().toISOString()],
+    ['Total HelpDesk Pro work orders', m.totalWorkOrders],
+    ['Already linked to an ERPNext visit', m.alreadyLinked],
+    ['Older work orders in this preview', m.inScope],
+    ['Existing ERPNext Maintenance Visits', m.existingErpRecords ?? 'not read'],
+    ['Matching records', m.matching],
+    ['Records to create', m.toCreate],
+    ['Records to update (link)', m.toUpdate],
+    ['Unmatched ERPNext visits', m.unmatchedErp],
+    ['Duplicate candidates', m.duplicateCandidates],
+    ['Missing customers', m.missingCustomers],
+    ['Invalid mappings', m.invalidMappings],
+    ['Validation errors', m.validationErrors],
+    ['Rows with warnings', m.withWarnings],
+    [],
+    ['Work order', 'Created', 'Status', 'Customer', 'ERPNext customer ID', 'Planned action', 'Group', 'ERPNext visit', 'Notes'],
+  ];
+  const body = p.plan.map((r) => [r.workOrder, r.created.slice(0, 10), r.status, r.customer, r.customerErpId, r.action, r.group, r.visit, r.note]);
+  return [...head, ...body].map((row) => row.map(q).join(',')).join('\r\n') + '\r\n';
 }
 
 /** Approve the old work orders for sending; the worker then sends them in batches. */

@@ -112,7 +112,7 @@ export function CustomerLayout() {
           AMC Contracts <span className="count">{counts.amc}</span>
         </NavLink>
         <NavLink to={`${base}/tickets`}>
-          Tickets {counts.openTickets > 0 && <span className="count">{counts.openTickets} open</span>}
+          Work Orders {counts.openTickets > 0 && <span className="count">{counts.openTickets} open</span>}
         </NavLink>
         {canHistory && <NavLink to={`${base}/communications`}>Communication</NavLink>}
         {canSerials && <Link to={`/serials?customerId=${customer.id}`}>Serial Numbers ↗</Link>}

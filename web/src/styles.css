@@ -2318,3 +2318,17 @@ td.empty { text-align: left; color: var(--muted); }
     .auth .auth-input input { font-size: 16px; height: 48px; min-height: 48px; }
     .auth-btn { height: 48px; }
 }
+.erpwo-checks { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; font-size: 13px; }
+.erpwo-checks li.ok span:first-child { color: #1a7f37; font-weight: 700; }
+.erpwo-checks li.bad span:first-child, .erpwo-checks li.bad b { color: var(--red); }
+.erpwo-metrics { max-width: 760px; }
+.erpwo-metrics td.num, .erpwo-metrics th.num { text-align: right; width: 90px; }
+.erpwo-sample { margin: 8px 0; }
+.erpwo-sample summary { cursor: pointer; padding: 4px 0; }
+.erpwo-preview-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 12px; }
+/* Record tabs on phones: one row that scrolls sideways (no 4-row wrap) */
+@media (max-width: 700px) {
+    .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-bottom: 14px; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tabs a { flex: 0 0 auto; white-space: nowrap; padding: 10px 12px; }
+}

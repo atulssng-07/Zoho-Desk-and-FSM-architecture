@@ -123,7 +123,7 @@ import type { FetchFn } from './erpnext/client.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
 import { listSyncLogs, syncSummary } from './erpnext/sync-log.js';
 import { retrySync, runSync } from './erpnext/sync-runner.js';
-import { getWoSettings, initialConfirm, initialPreview, prepareErpnext, prepareInfo, retryFailed, retryTicket, reviewConflict, runWoSync, saveWoSettings, ticketSyncInfo, woHealth, woLog } from './erpnext/wo-sync.js';
+import { getWoSettings, initialConfirm, initialPreview, initialPreviewCsv, prepareErpnext, prepareInfo, retryFailed, retryTicket, reviewConflict, runWoSync, saveWoSettings, ticketSyncInfo, woHealth, woLog } from './erpnext/wo-sync.js';
 import { activeOptions, addOption, allOptions, deleteOption, listOptionSetup, reorderOptions, updateOption } from './options/options.service.js';
 import { HttpError, invalid, notFound } from './lib/errors.js';
 import { GEOFENCE_DEFAULT, INDIAN_STATES } from './sites/constants.js';
@@ -1174,6 +1174,13 @@ export function apiRoutes(
     woAdmin(req, 'run the initial sync');
     const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : undefined;
     res.json(await initialPreview(woDeps(), from));
+  });
+  api.get('/erp-wo-sync/initial/preview.csv', async (req, res) => {
+    woAdmin(req, 'run the initial sync');
+    const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : undefined;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="erpnext-initial-sync-preview-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send('\ufeff' + (await initialPreviewCsv(woDeps(), from)));
   });
   api.post('/erp-wo-sync/initial/confirm', async (req, res) => {
     woAdmin(req, 'run the initial sync');

@@ -18,6 +18,7 @@ async function setup() {
   const coord = await loggedIn(app); // Service Coordinator: Sync Log read only
   const customer = await makeCustomer({ customerName: 'ABC School' });
   erp.state.docs.Customer = { [customer.erpnextId!]: { customer_name: 'ABC School' } };
+  erp.state.customers.push({ name: customer.erpnextId!, customer_name: 'ABC School', disabled: 0 });
   const contact = await makeContact(customer.id, { contactName: 'Rakesh Kumar', mobile: '9876500001' });
   const site = (await admin.post(`/api/customers/${customer.id}/sites`, { siteName: 'Main Campus', address: 'Rajpur Road', city: 'Dehradun', state: 'Uttarakhand', pincode: '248001', zoneId: ZONE.dehradun }).expect(201)).body;
   const r = (p: string) => ({ priority: p, responseHrs: 2, resolutionHrs: 24, businessHoursOnly: false, includeSaturday: true, escalateL1UserId: admin.user.id, escalateL2UserId: admin.user.id });
@@ -199,33 +200,60 @@ describe('ERPNext work order sync — HelpDesk Pro → ERPNext', () => {
     await coord.get('/api/erp-wo-sync/initial/preview').expect(403);
   });
 
-  it('initial sync: preview, link existing visits, confirm, no duplicates', async () => {
-    const { erp, admin, wo, woFor, visits, run, info, enable } = await setup();
+  it('initial sync: full preview (create, link, missing / invalid customers, unmatched, duplicates), CSV, confirm, no duplicates', async () => {
+    const { erp, admin, wo, woFor, visits, run, info, enable, customer } = await setup();
     const a = (await wo({ subject: 'Old A' }).expect(201)).body;
     const b = (await wo({ subject: 'Old B' }).expect(201)).body;
     const local = await makeCustomer({ customerName: 'No ERP', erpnextId: '' });
     await woFor(local, 'Old C');
+    const gone = await makeCustomer({ customerName: 'Renamed in ERPNext', erpnextId: 'CUST-GONE' });
+    const d = await woFor(gone, 'Old D');
     await new Promise((r) => setTimeout(r, 30));
     await enable();
-    erp.state.docs[MV]!['MAT-MVS-2025-00001'] = { custom_hdp_work_order: b.ticketNo, docstatus: 1, customer: 'CUST' };
-    erp.state.docs[MV]!['MAT-MVS-2025-00002'] = { custom_hdp_work_order: '', docstatus: 1, customer: 'CUST' }; // made in ERPNext (Phase 2)
+    erp.state.docs[MV]!['MAT-MVS-2025-00001'] = { custom_hdp_work_order: b.ticketNo, docstatus: 1, customer: customer.erpnextId };
+    erp.state.docs[MV]!['MAT-MVS-2025-00002'] = { custom_hdp_work_order: '', docstatus: 1, customer: customer.erpnextId }; // made in ERPNext (Phase 2)
+    erp.state.docs[MV]!['MAT-MVS-2025-00003'] = { custom_hdp_work_order: 'TKT-0000-9999', docstatus: 1, customer: customer.erpnextId }; // number unknown here
 
-    // Initial sync needs the sync on: it was switched on above
     const p = (await admin.get('/api/erp-wo-sync/initial/preview').expect(200)).body;
-    expect(p).toMatchObject({ total: 3, willCreate: 1, willLink: 1, noCustomer: 1, erpnextVisitsWithoutWorkOrder: 1, duplicates: [] });
-    expect(p.linkList).toEqual([{ workOrder: b.ticketNo, visit: 'MAT-MVS-2025-00001' }]);
-    expect(visits()).toHaveLength(2); // preview writes nothing
+    expect(p.metrics).toEqual({
+      totalWorkOrders: 4, alreadyLinked: 0, inScope: 4, existingErpRecords: 3, matching: 1, toCreate: 1, toUpdate: 1,
+      unmatchedErp: 2, duplicateCandidates: 0, missingCustomers: 1, invalidMappings: 1, validationErrors: 0, withWarnings: 4, // test contacts are not from ERPNext
+    });
+    expect(p.samples.link).toEqual([expect.objectContaining({ workOrder: b.ticketNo, visit: 'MAT-MVS-2025-00001', action: 'link' })]);
+    expect(p.samples.create).toEqual([expect.objectContaining({ workOrder: a.ticketNo, action: 'create' })]);
+    expect(p.samples.invalidMapping).toEqual([expect.objectContaining({ workOrder: d.ticketNo, note: expect.stringMatching(/no Customer "CUST-GONE"/) })]);
+    expect(p.erpnext.orphans).toEqual([{ workOrder: 'TKT-0000-9999', visits: ['MAT-MVS-2025-00003'] }]);
+    expect(p).not.toHaveProperty('plan');
+    // CSV: totals + one row per work order
+    const csv = (await admin.get('/api/erp-wo-sync/initial/preview.csv').expect(200)).text;
+    expect(csv).toContain('Records to create,1');
+    const lines = csv.split('\r\n');
+    for (const t of [a, b, d]) expect(lines.filter((l) => l.startsWith(`${t.ticketNo as string},`))).toHaveLength(1);
+    expect(lines.filter((l) => /,(create|link|skip|blocked),/.test(l))).toHaveLength(4);
+    // Preview writes nothing
+    expect(visits()).toHaveLength(3);
     expect((await run()).processed).toBe(0);
 
-    expect((await admin.post('/api/erp-wo-sync/initial/confirm', {}).expect(200)).body.approved).toBe(3);
+    expect((await admin.post('/api/erp-wo-sync/initial/confirm', {}).expect(200)).body.approved).toBe(4);
     const r = await run();
-    expect(r).toMatchObject({ created: 1, linked: 1, skipped: 1 });
+    expect(r).toMatchObject({ created: 1, linked: 1, skipped: 1, failed: 1 });
     expect(await info(a.id)).toMatchObject({ status: 'synced' });
     expect(await info(b.id)).toMatchObject({ status: 'synced', mvName: 'MAT-MVS-2025-00001' });
-    expect(visits().filter((d) => d.custom_hdp_work_order === b.ticketNo)).toHaveLength(1);
+    expect(await info(d.id)).toMatchObject({ status: 'failed', error: expect.stringMatching(/CUST-GONE/) });
+    expect(visits().filter((x) => x.custom_hdp_work_order === b.ticketNo)).toHaveLength(1);
     // Confirming again approves nothing new
     expect((await admin.post('/api/erp-wo-sync/initial/confirm', {}).expect(200)).body.approved).toBe(0);
     const rows = await db.execute(sql`select count(*)::int as n from erp_wo_sync_log where operation = 'initial'`);
     expect((rows.rows[0] as { n: number }).n).toBe(2);
+  });
+
+  it('Check ERPNext shows the API user and read access per DocType', async () => {
+    const { erp, admin } = await setup();
+    erp.state.forbidden.push('Sales Person');
+    const c = (await admin.get('/api/erp-wo-sync/prepare').expect(200)).body;
+    expect(c.connection).toMatchObject({ url: expect.stringMatching(/^https?:/), apiUser: expect.any(String) });
+    expect(c.checks.find((x: { doctype: string }) => x.doctype === 'Maintenance Visit')).toMatchObject({ ok: true });
+    expect(c.checks.find((x: { doctype: string }) => x.doctype === 'Sales Person')).toMatchObject({ ok: false });
+    expect(JSON.stringify(c)).not.toMatch(/api[_-]?secret|token /i);
   });
 });

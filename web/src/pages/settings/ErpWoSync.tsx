@@ -19,11 +19,17 @@ type Health = {
   configured: boolean;
   erpUrl: string;
 };
-type Prep = { fields: { fieldname: string; label: string; fieldtype: string; exists: boolean }[]; missing: number; canReadVisits: boolean; visitMessage: string; companies: string[]; salesPersons: { name: string; employee: string }[]; created?: string[] };
+type Prep = { connection?: { url: string; apiUser: string; checkedAt: string }; checks?: { doctype: string; need: string; ok: boolean; message: string }[]; fields: { fieldname: string; label: string; fieldtype: string; exists: boolean }[]; missing: number; canReadVisits: boolean; visitMessage: string; companies: string[]; salesPersons: { name: string; employee: string }[]; created?: string[] };
+type PlanRow = { ticketId: number; workOrder: string; created: string; status: string; customer: string; customerErpId: string; action: string; group: string; visit: string; note: string };
 type Preview = {
-  total: number; oldest: string | null; newest: string | null; byStatus: Record<string, number>; willCreate: number; willLink: number; noCustomer: number;
-  duplicates: { workOrder: string; visits: string[] }[]; linkList: { workOrder: string; visit: string }[]; noCustomerList: { workOrder: string; customer: string }[];
-  erpnextVisitsWithoutWorkOrder: number; erpError: string;
+  settings: { company: string; salesPerson: string; syncFrom: string | null; fieldsReady: boolean };
+  scope: { from: string | null; oldest: string | null; newest: string | null; byStatus: Record<string, number> };
+  metrics: {
+    totalWorkOrders: number; alreadyLinked: number; inScope: number; existingErpRecords: number | null; matching: number; toCreate: number; toUpdate: number;
+    unmatchedErp: number; duplicateCandidates: number; missingCustomers: number; invalidMappings: number; validationErrors: number; withWarnings: number;
+  };
+  samples: Record<'create' | 'link' | 'duplicate' | 'missingCustomer' | 'invalidMapping' | 'validationError', PlanRow[]>;
+  erpnext: { visitsWithoutWorkOrder: number; orphans: { workOrder: string; visits: string[] }[]; duplicates: { workOrder: string; visits: string[] }[]; fieldsMissing: boolean; errors: string[] };
 };
 type LogRow = {
   id: number; ticketId: number | null; customerId: number | null; customerName: string | null; direction: string; operation: string; status: string;
@@ -205,6 +211,11 @@ function Setup({ h, onDone, setMsg }: { h: Health; onDone: () => void; setMsg: (
             <button type="button" className="btn btn-secondary btn-small" disabled={!!busy} onClick={() => void check()}>
               {busy === 'check' ? 'Checking…' : 'Check ERPNext'}
             </button>
+            {prep?.connection && (
+              <span className="small">
+                Connected to <b>{prep.connection.url.replace(/^https?:\/\//, '')}</b> as <b>{prep.connection.apiUser}</b>
+              </span>
+            )}
             {prep && (
               <>
                 <span className="small">
@@ -230,6 +241,15 @@ function Setup({ h, onDone, setMsg }: { h: Health; onDone: () => void; setMsg: (
               </>
             )}
           </div>
+          {prep?.checks && (
+            <ul className="erpwo-checks">
+              {prep.checks.map((c) => (
+                <li key={c.doctype} className={c.ok ? 'ok' : 'bad'} title={c.message}>
+                  <span aria-hidden="true">{c.ok ? '✓' : '✗'}</span> <b>{c.doctype}</b> <span className="muted">— {c.ok ? c.need : c.message}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </li>
         <li className={s.company && s.salesPerson ? 'done' : ''}>
           <div>
@@ -337,70 +357,139 @@ function Initial({ onDone }: { onDone: () => void }) {
         </button>
       </div>
       {msg && <div className={`alert ${msg.ok ? 'alert-success' : 'alert-error'}`}>{msg.text}</div>}
-      {p && (
-        <div className="erpwo-preview">
-          {p.erpError && <div className="alert alert-warn">Could not read ERPNext visits ({p.erpError}). Links to existing visits can't be shown; the sync still checks each one before creating.</div>}
-          {!p.total ? (
-            <p className="muted">No older work orders waiting{from ? ' from that date' : ''}.</p>
-          ) : (
-            <>
-              <div className="erpwo-kpis">
-                {[
-                  ['Older work orders', p.total],
-                  ['Will be created', p.willCreate],
-                  ['Will be linked', p.willLink],
-                  ['Skipped (no ERPNext customer)', p.noCustomer],
-                  ['Duplicates in ERPNext', p.duplicates.length],
-                ].map(([l, n]) => (
-                  <div key={String(l)} className="erpwo-kpi">
-                    <b>{n}</b>
-                    <span>{l}</span>
-                  </div>
-                ))}
-              </div>
-              <p className="small muted">
-                Created {p.oldest ? formatDateTime(p.oldest) : '—'} to {p.newest ? formatDateTime(p.newest) : '—'} · {Object.entries(p.byStatus).map(([k, v]) => `${k} ${v}`).join(' · ')}
-                {p.erpnextVisitsWithoutWorkOrder > 0 && ` · ${p.erpnextVisitsWithoutWorkOrder} visits made directly in ERPNext (not touched now; Phase 2 brings them in)`}
-              </p>
-              {p.duplicates.length > 0 && (
-                <div className="alert alert-warn">
-                  Several ERPNext visits carry the same work order: {p.duplicates.map((d) => `${d.workOrder} (${d.visits.join(', ')})`).join('; ')}. These are not sent until only one remains.
-                </div>
-              )}
-              {p.linkList.length > 0 && (
-                <details>
-                  <summary className="small">Links to existing visits ({p.willLink})</summary>
-                  <ul className="small">
-                    {p.linkList.map((l) => (
-                      <li key={l.workOrder}>
-                        {l.workOrder} → {l.visit}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-              {p.noCustomerList.length > 0 && (
-                <details>
-                  <summary className="small">Customers without an ERPNext ID ({p.noCustomer})</summary>
-                  <ul className="small">
-                    {p.noCustomerList.map((l) => (
-                      <li key={l.workOrder}>
-                        {l.workOrder} — {l.customer}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-              <div className="form-actions">
-                <button type="button" className="btn" disabled={!!busy} onClick={() => void confirm()}>
-                  {busy === 'confirm' ? 'Approving…' : `Send ${p.total - p.noCustomer} work orders to ERPNext`}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
+      {p && <PreviewReport p={p} from={from} busy={busy} onConfirm={() => void confirm()} />}
     </section>
+  );
+}
+
+const GROUPS: { key: keyof Preview['samples']; title: string }[] = [
+  { key: 'create', title: 'Would be created' },
+  { key: 'link', title: 'Would be linked (matched)' },
+  { key: 'duplicate', title: 'Duplicate candidates' },
+  { key: 'missingCustomer', title: 'Missing customers' },
+  { key: 'invalidMapping', title: 'Invalid mappings' },
+  { key: 'validationError', title: 'Validation errors' },
+];
+
+function PreviewReport({ p, from, busy, onConfirm }: { p: Preview; from: string; busy: string; onConfirm: () => void }) {
+  const m = p.metrics;
+  const sendable = m.toCreate + m.toUpdate;
+  const rows: [string, number | string, string?][] = [
+    ['Total HelpDesk Pro work orders', m.totalWorkOrders],
+    ['Already linked to an ERPNext visit', m.alreadyLinked],
+    ['Older work orders in this preview', m.inScope],
+    ['Existing ERPNext Maintenance Visits', m.existingErpRecords ?? 'not read'],
+    ['Matching records', m.matching, 'linked now + would be linked'],
+    ['Records to create', m.toCreate],
+    ['Records to update (link)', m.toUpdate],
+    ['Unmatched ERPNext visits', m.unmatchedErp, 'made in ERPNext or with an unknown number — not touched'],
+    ['Duplicate candidates', m.duplicateCandidates],
+    ['Records with missing customers', m.missingCustomers],
+    ['Records with invalid mappings', m.invalidMappings],
+    ['Records with validation errors', m.validationErrors],
+    ['Rows with warnings (still sent)', m.withWarnings, 'e.g. project or contact not in ERPNext'],
+  ];
+  return (
+    <div className="erpwo-preview">
+      {p.erpnext.errors.length > 0 && <div className="alert alert-warn">Could not read everything from ERPNext: {p.erpnext.errors.join(' · ')}</div>}
+      {p.erpnext.fieldsMissing && <div className="alert alert-warn">ERPNext does not have the HelpDesk fields yet (Prepare ERPNext), so no visit can be matched by work order number.</div>}
+      <div className="table-wrap">
+        <table className="table compact erpwo-metrics">
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th className="num">Result</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([l, n, note]) => (
+              <tr key={l}>
+                <td>{l}</td>
+                <td className="num">
+                  <b>{n}</b>
+                </td>
+                <td className="small muted">{note ?? ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted">
+        Created {p.scope.oldest ? formatDateTime(p.scope.oldest) : '—'} to {p.scope.newest ? formatDateTime(p.scope.newest) : '—'}
+        {Object.keys(p.scope.byStatus).length > 0 && ` · ${Object.entries(p.scope.byStatus).map(([k, v]) => `${k} ${v}`).join(' · ')}`}
+      </p>
+      {GROUPS.filter((g) => p.samples[g.key].length).map((g) => (
+        <details key={g.key} className="erpwo-sample">
+          <summary className="small">
+            <b>{g.title}</b> — first {p.samples[g.key].length}
+          </summary>
+          <div className="table-wrap">
+            <table className="table compact">
+              <thead>
+                <tr>
+                  <th>Work order</th>
+                  <th>Created</th>
+                  <th>Status</th>
+                  <th>Customer</th>
+                  <th>ERPNext ID</th>
+                  <th>ERPNext visit</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {p.samples[g.key].map((r) => (
+                  <tr key={r.ticketId}>
+                    <td>
+                      <Link to={`/tickets/${r.ticketId}`} className="mono">
+                        {r.workOrder}
+                      </Link>
+                    </td>
+                    <td className="small nowrap">{r.created.slice(0, 10)}</td>
+                    <td className="small">{r.status}</td>
+                    <td className="small">{r.customer}</td>
+                    <td className="small mono">{r.customerErpId || '—'}</td>
+                    <td className="small mono">{r.visit || '—'}</td>
+                    <td className="small">{r.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ))}
+      {(p.erpnext.orphans.length > 0 || p.erpnext.duplicates.length > 0) && (
+        <details className="erpwo-sample">
+          <summary className="small">
+            <b>ERPNext visits to check</b> — numbers HelpDesk Pro doesn't have, or carried twice
+          </summary>
+          <ul className="small">
+            {p.erpnext.orphans.map((o) => (
+              <li key={`o${o.workOrder}`}>
+                {o.visits.join(', ')} → {o.workOrder} (no such work order here)
+              </li>
+            ))}
+            {p.erpnext.duplicates.map((o) => (
+              <li key={`d${o.workOrder}`}>
+                {o.workOrder} is on {o.visits.join(', ')}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="form-actions erpwo-preview-actions">
+        <a className="btn btn-secondary" href={`/api/erp-wo-sync/initial/preview.csv${from ? `?from=${from}` : ''}`} download>
+          Download full preview (CSV)
+        </a>
+        <button type="button" className="btn" disabled={!!busy || !sendable || p.erpnext.errors.length > 0} title={p.erpnext.errors.length ? 'ERPNext could not be read fully: fix the connection and preview again' : undefined} onClick={onConfirm}>
+          {busy === 'confirm' ? 'Approving…' : `Approve and send ${sendable} work orders`}
+        </button>
+      </div>
+      <p className="small muted">
+        Nothing has been sent.{' '}
+        {p.erpnext.errors.length ? 'Approval is locked until ERPNext can be read fully.' : 'Approving starts sending in batches; blocked and skipped rows stay as they are and appear in the log.'}
+      </p>
+    </div>
   );
 }
 
@@ -611,3 +700,4 @@ export function ErpSyncLine({ ticketId }: { ticketId: number }) {
     </div>
   );
 }
+
