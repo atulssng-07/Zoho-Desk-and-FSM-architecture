@@ -42,6 +42,9 @@ import { siteFloors,
   ticketActivities,
   ticketAssets,
   ticketEngineerRatings,
+  runoCallFollowUps,
+  runoCallLogs,
+  runoUserMappings,
   ticketCategories,
   tickets,
   TICKET_SOURCES,
@@ -55,7 +58,7 @@ import { siteFloors,
   type Ticket,
   type TicketStatus,
 } from '../db/schema.js';
-import { actionForMove, ACTION_LABELS, canOnTicket, canWorkOnTicket, ticketScope, type Access } from '../auth/permissions.js';
+import { actionForMove, ACTION_LABELS, can, canOnTicket, canWorkOnTicket, ticketScope, type Access } from '../auth/permissions.js';
 import { HttpError, invalid, notFound } from '../lib/errors.js';
 import { isValidMobile, normalizePhone } from '../lib/phone.js';
 import { addSlaHours, slaMinutesBetween, type Calendar } from '../sla/clock.js';
@@ -830,6 +833,20 @@ async function userName(db: Db | Tx, userId: number | null) {
 // ---- Create and edit ---------------------------------------------------------------
 
 export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
+  const rawObj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const hasRunoCallId = rawObj.runoCallId !== undefined && rawObj.runoCallId !== null && rawObj.runoCallId !== '';
+  let runoCallId: number | null = null;
+  if (hasRunoCallId) {
+    const parsedId = Number(rawObj.runoCallId);
+    if (!Number.isInteger(parsedId) || parsedId <= 0) {
+      throw invalid({ runoCallId: 'Invalid originating Runo call ID.' });
+    }
+    if (ctx.access && !ctx.access.isAdmin && !can(ctx.access, 'Call Management', 'write')) {
+      throw new HttpError(403, 'Not permitted: Write on Call Management is required to link a Runo call.');
+    }
+    runoCallId = parsedId;
+  }
+
   const { customer, values, assetIds, overrideNote, amcPolicy, confirmDuplicate, projectNote } = await validate(db, raw, ctx);
 
   // Duplicate warning (spec): open ticket at the same site and category in the last 48 hours
@@ -850,6 +867,35 @@ export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
   const due = await dueTimes(db, policy.id, values.priority, createdAt, 0, ctx.timezone);
 
   const created = await db.transaction(async (tx) => {
+    if (runoCallId !== null) {
+      // Lock the originating Runo call row so concurrent creation requests serialize cleanly.
+      const lockedCall = (await tx.execute(
+        sql`SELECT id, runo_user_id, customer_id FROM runo_call_logs WHERE id = ${runoCallId} FOR UPDATE`,
+      )).rows[0] as { id: number | string; runo_user_id: string | null; customer_id: number | string | null } | undefined;
+      if (!lockedCall) {
+        throw notFound('Originating Runo call');
+      }
+      if (ctx.access && !ctx.access.isAdmin) {
+        const mappedRows = await tx
+          .select({ runoUserId: runoUserMappings.runoUserId })
+          .from(runoUserMappings)
+          .where(eq(runoUserMappings.userId, ctx.userId));
+        const allowedIds = mappedRows.map((r) => r.runoUserId);
+        if (!lockedCall.runo_user_id || !allowedIds.includes(lockedCall.runo_user_id)) {
+          throw new HttpError(403, 'You do not have permission to create a Work Order from this Runo call.');
+        }
+      }
+      if (lockedCall.customer_id !== null && Number(lockedCall.customer_id) !== customer.id) {
+        throw new HttpError(409, 'Work Order customer does not match the originating Runo call customer.');
+      }
+      const existingFollowUp = (await tx.execute(
+        sql`SELECT linked_ticket_id FROM runo_call_follow_ups WHERE call_id = ${runoCallId} FOR UPDATE`,
+      )).rows[0] as { linked_ticket_id: number | string | null } | undefined;
+      if (existingFollowUp && existingFollowUp.linked_ticket_id !== null) {
+        throw new HttpError(409, 'This Runo call is already linked to a Work Order.');
+      }
+    }
+
     const [row] = await tx
       .insert(tickets)
       .values({
@@ -873,6 +919,29 @@ export async function createTicket(db: Db, raw: unknown, ctx: Ctx) {
     if (projectNote) await log(tx, t.id, 'System', projectNote, ctx.userId);
     if (values.agentId) await log(tx, t.id, 'Assignment', `Assigned to ${await userName(tx, values.agentId)}.`, ctx.userId);
     if (customer.status === 'Blocked') await log(tx, t.id, 'System', 'Note: this customer is Blocked in ERPNext.', ctx.userId);
+
+    if (runoCallId !== null) {
+      await tx
+        .insert(runoCallFollowUps)
+        .values({
+          callId: runoCallId,
+          followUpStatus: 'none',
+          note: '',
+          linkedTicketId: t.id,
+          updatedBy: ctx.userId,
+          updatedAt: createdAt,
+        })
+        .onConflictDoUpdate({
+          target: runoCallFollowUps.callId,
+          set: {
+            linkedTicketId: t.id,
+            updatedBy: ctx.userId,
+            updatedAt: createdAt,
+          },
+        });
+      await log(tx, t.id, 'System', `Linked atomically to originating Runo call #${runoCallId}.`, ctx.userId);
+    }
+
     return t;
   });
   if (created.agentId) await notifyTicketAgent(db, created, ctx.userId);

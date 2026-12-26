@@ -55,6 +55,7 @@ export const NOT_YET = { select: 'Coming with User Permissions', amend: 'No amen
 
 /** Document types, the actions that mean something for each, and whether "Only If Creator" applies. */
 export const DOCTYPES = {
+  'Call Management': { actions: ['read', 'write'], owner: false, note: 'Runo telephone-call integration. Read = view authorized calls and summaries. Write = update follow-ups, call notes, and Work Order links for authorized calls.' },
   Ticket: { actions: ['read', 'create', 'write', 'status', 'cancel', 'close', 'reopen', 'print', 'export', 'report'], owner: true, note: 'Own = logged by or assigned to the user. Write = edit fields, notes, feedback. Change status = the normal moves.' },
   Attachment: { actions: ['create', 'delete'], owner: true, note: 'Own = files the user added. Also needs the right to work on the record the file belongs to.' },
   'Service Call': {
@@ -79,6 +80,7 @@ export const DOCTYPES = {
     note: 'Feedback links sent after a work order is completed, and the answers. Send = open WhatsApp with the link. Resend = replace an unanswered link with a new one. Settings = Google Review link, link validity.',
   },
   'Live Location': { actions: ['read'], owner: false, note: 'Live map of engineers and their GPS trail.' },
+  Attendance: { actions: ['read'], owner: true, note: 'Attendance history and status. Independent of Live Map.' },
   'Service Report': {
     actions: ['read', 'write', 'submit', 'approve', 'print'],
     owner: true,
@@ -120,9 +122,10 @@ export const DOCTYPE_NAMES = Object.keys(DOCTYPES) as Doctype[];
 
 /** Module of each document type (filter in the permission manager). */
 export const MODULE_OF: Record<Doctype, string> = {
+  'Call Management': 'Service',
   Ticket: 'Service', 'Service Call': 'Service', 'Serial Number': 'Service', 'Service Report': 'Service', 'Customer Feedback': 'Service', Project: 'Service', Attachment: 'Service', Communication: 'Service', 'Rate Card': 'Service',
   Customer: 'Customers', Contact: 'Customers', Site: 'Customers', Asset: 'Customers', 'AMC Contract': 'Customers',
-  Engineer: 'Field', 'Engineer Performance': 'Field', 'Live Location': 'Field', 'Travel Allowance': 'Field', Skill: 'Field',
+  Engineer: 'Field', 'Engineer Performance': 'Field', 'Live Location': 'Field', Attendance: 'Field', 'Travel Allowance': 'Field', Skill: 'Field',
   Zone: 'Setup', 'Ticket Category': 'Setup', 'SLA Policy': 'Setup', Holiday: 'Setup', 'Dropdown Option': 'Setup', 'Sync Log': 'Setup',
   User: 'Administration', Role: 'Administration',
 };

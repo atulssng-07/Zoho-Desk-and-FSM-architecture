@@ -1,7 +1,7 @@
-/** Settings centre: every admin and master screen, grouped. A link shows when the user can read its doctype. */
-import type { Doctype } from '../../api';
+/** Settings centre: every admin and master screen, grouped. A link shows when the user is explicitly authorized. */
+import type { Action, Doctype } from '../../api';
 
-export type SettingsLink = { to: string; label: string; hint: string; doc?: Doctype; adminOnly?: boolean };
+export type SettingsLink = { to: string; label: string; hint: string; doc?: Doctype; action?: Action; adminOnly?: boolean };
 export type SettingsSection = { title: string; links: SettingsLink[] };
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
@@ -19,7 +19,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
       { to: '/ticket-categories', label: 'Work Order Categories', hint: 'Categories, sub-categories, default priority and skill', doc: 'Ticket Category' },
       { to: '/sla', label: 'SLA Policies', hint: 'Response and resolution times, business hours, holidays', doc: 'SLA Policy' },
       { to: '/settings/projects', label: 'Projects (ERPNext)', hint: 'Project required on work orders, other-customer projects', adminOnly: true },
-      { to: '/settings/feedback', label: 'Customer Feedback', hint: 'Google Review link, link validity, automatic links', doc: 'Customer Feedback' },
+      { to: '/settings/feedback', label: 'Customer Feedback', hint: 'Google Review link, link validity, automatic links', doc: 'Customer Feedback', action: 'settings' },
       { to: '/settings/report-photos', label: 'Service Report Photos', hint: 'Which photo categories engineers must add', adminOnly: true },
       { to: '/settings/recommendation', label: 'Engineer Recommendation', hint: 'Skill-based ranking weights and override rules', adminOnly: true },
       { to: '/settings/history', label: 'Repeat Complaint Rules', hint: 'When the work order history says “Repeated Complaint”', adminOnly: true },
@@ -32,7 +32,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     title: 'Engineers',
     links: [
       { to: '/skills', label: 'Skills', hint: 'Skills you can give engineers', doc: 'Skill' },
-      { to: '/performance-settings', label: 'Performance & Lystloc', hint: 'Visit check radius, check-in source, live tracking', doc: 'Engineer Performance' },
+      { to: '/performance-settings', label: 'Performance & Lystloc', hint: 'Visit check radius, check-in source, live tracking', adminOnly: true },
     ],
   },
   {

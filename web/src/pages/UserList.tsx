@@ -1,6 +1,7 @@
 /** 1.13 Users and roles (Admin only). */
 import { PageActions } from '../components/PageNav';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import { api, ApiError, formatDateTime } from '../api';
 import { useAuth, useCan } from '../App';
 import { RoleChecks } from './RolePermissions';
@@ -30,6 +31,7 @@ const EMPTY: Form = { fullName: '', email: '', mobile: '', telegramChatId: '', r
 
 export function UserList() {
   const { user: me } = useAuth();
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState<UserRow[] | null>(null);
   const [engineers, setEngineers] = useState<EngineerOption[]>([]);
   const [roles, setRoles] = useState<RoleOpt[]>([]);
@@ -62,6 +64,18 @@ export function UserList() {
     api<RoleOpt[]>('GET', '/roles').then(setRoles).catch(() => undefined);
     api<ProfileOpt[]>('GET', '/role-profiles').then(setProfiles).catch(() => undefined);
   }, [load]);
+
+  // Support explicit Onboard handoff from Call Management -> User Mapping
+  useEffect(() => {
+    const prefillName = searchParams.get('prefillName')?.trim() ?? '';
+    const prefillEmail = searchParams.get('prefillEmail')?.trim() ?? '';
+    if (canCreate && (prefillName || prefillEmail)) {
+      setEditing('new');
+      setFields({});
+      setMessage('');
+      setForm({ ...EMPTY, fullName: prefillName, email: prefillEmail });
+    }
+  }, [canCreate, searchParams]);
 
   const open = (u: UserRow | 'new') => {
     setEditing(u);

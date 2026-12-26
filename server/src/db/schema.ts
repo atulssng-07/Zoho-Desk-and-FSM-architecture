@@ -23,6 +23,7 @@ import {
   serial,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   varchar,
   type AnyPgColumn,
@@ -1311,6 +1312,165 @@ export const syncLogs = pgTable(
   },
   (t) => [index('sync_logs_lookup_idx').on(t.source, t.entity, t.status), index('sync_logs_retry_idx').on(t.retryOfId)],
 );
+
+/** Runo telephone calls are distinct from field-service visits in service_calls. */
+export const runoCallLogs = pgTable('runo_call_logs', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  externalCallId: varchar('external_call_id', { length: 140 }).notNull().unique(),
+  sourceFingerprint: varchar('source_fingerprint', { length: 64 }),
+  sourceDate: date('source_date', { mode: 'string' }).notNull(),
+  processName: varchar('process_name', { length: 140 }).notNull().default('all'),
+  runoUserId: varchar('runo_user_id', { length: 140 }),
+  runoCustomerId: varchar('runo_customer_id', { length: 140 }),
+  phoneNumber: varchar('phone_number', { length: 40 }).notNull(),
+  normalizedPhone: varchar('normalized_phone', { length: 20 }),
+  contactMatchStatus: varchar('contact_match_status', { length: 12 }).notNull().default('unmatched'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  durationSeconds: integer('duration_seconds').notNull(),
+  direction: varchar('direction', { length: 30 }).notNull(),
+  sourceStatus: varchar('source_status', { length: 140 }),
+  sourceTag: varchar('source_tag', { length: 140 }),
+  customerId: bigint('customer_id', { mode: 'number' }).references(() => customers.id, { onDelete: 'set null' }),
+  contactId: bigint('contact_id', { mode: 'number' }).references(() => contacts.id, { onDelete: 'set null' }),
+  engineerId: bigint('engineer_id', { mode: 'number' }).references(() => engineers.id, { onDelete: 'set null' }),
+  importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('runo_calls_date_idx').on(t.sourceDate, t.startedAt),
+  index('runo_calls_customer_idx').on(t.customerId, t.startedAt),
+  index('runo_calls_engineer_idx').on(t.engineerId, t.startedAt),
+  index('runo_calls_phone_idx').on(t.normalizedPhone),
+  index('runo_calls_direction_idx').on(t.direction, t.sourceDate),
+  check('runo_calls_duration_check', sql`${t.durationSeconds} >= 0`),
+]);
+
+export const runoSyncState = pgTable('runo_sync_state', {
+  id: serial('id').primaryKey(),
+  processName: varchar('process_name', { length: 140 }).notNull().unique(),
+  lastCompletedDate: date('last_completed_date', { mode: 'string' }),
+  currentDate: date('current_date', { mode: 'string' }),
+  currentPage: integer('current_page'),
+  lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+  lastErrorCode: varchar('last_error_code', { length: 40 }),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  leaseToken: varchar('lease_token', { length: 64 }),
+  ...timestamps,
+});
+
+/** One company account's shared cooldown; request reservations are serialized on this row. */
+export const runoApiBudget = pgTable('runo_api_budget', {
+  accountKey: varchar('account_key', { length: 140 }).primaryKey(),
+  cooldownUntil: timestamp('cooldown_until', { withTimezone: true }),
+});
+
+export const runoApiReservations = pgTable('runo_api_reservations', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  accountKey: varchar('account_key', { length: 140 }).notNull().references(() => runoApiBudget.accountKey, { onDelete: 'cascade' }),
+  reservedAt: timestamp('reserved_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('runo_api_reservations_window_idx').on(t.accountKey, t.reservedAt)]);
+
+/** Manual, reviewed cross-reference; never a second employee master. */
+export const runoUserMappings = pgTable('runo_user_mappings', {
+  runoUserId: varchar('runo_user_id', { length: 140 }).primaryKey(),
+  engineerId: bigint('engineer_id', { mode: 'number' }).references(() => engineers.id, { onDelete: 'restrict' }),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'restrict' }),
+  reviewedBy: integer('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }).notNull(),
+}, (t) => [uniqueIndex('runo_user_mapping_engineer_unique').on(t.engineerId).where(sql`${t.engineerId} is not null`)]);
+
+/** Cached local directory of Runo users; never auto-creates HelpDesk logins or permissions. */
+export const runoUserDirectory = pgTable('runo_user_directory', {
+  runoUserId: varchar('runo_user_id', { length: 140 }).primaryKey(),
+  displayName: varchar('display_name', { length: 140 }).notNull().default(''),
+  phoneNumber: varchar('phone_number', { length: 40 }).notNull().default(''),
+  email: varchar('email', { length: 140 }).notNull().default(''),
+  designation: varchar('designation', { length: 140 }).notNull().default(''),
+  processes: text('processes').array().notNull().default(sql`'{}'::text[]`),
+  syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Persistent local operational follow-up, note, and Work Order link for a Runo call. */
+export const runoCallFollowUps = pgTable('runo_call_follow_ups', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  callId: bigint('call_id', { mode: 'number' }).notNull().unique().references(() => runoCallLogs.id, { onDelete: 'cascade' }),
+  followUpStatus: varchar('follow_up_status', { length: 16 }).notNull().default('none'),
+  followUpAt: timestamp('follow_up_at', { withTimezone: true }),
+  note: text('note').notNull().default(''),
+  linkedTicketId: bigint('linked_ticket_id', { mode: 'number' }).references(() => tickets.id, { onDelete: 'set null' }),
+  updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  ...timestamps,
+}, (t) => [
+  index('runo_call_follow_ups_status_idx').on(t.followUpStatus),
+  index('runo_call_follow_ups_ticket_idx').on(t.linkedTicketId),
+  check('runo_call_follow_ups_status_check', sql`${t.followUpStatus} in ('none', 'pending', 'completed')`),
+]);
+
+/** Phase 9A — Local employee-scoped follow-ups for verified read-only historical snapshot calls.
+ *  Stores zero duplicated customer PII (phone/name enriched live from verified snapshot by fingerprint). */
+export const runoSnapshotFollowUps = pgTable('runo_snapshot_follow_ups', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  runoUserId: varchar('runo_user_id', { length: 140 }).notNull(),
+  snapshotFingerprint: varchar('snapshot_fingerprint', { length: 64 }).notNull(),
+  sourceDate: varchar('source_date', { length: 10 }).notNull(),
+  externalCallId: varchar('external_call_id', { length: 140 }).notNull(),
+  direction: varchar('direction', { length: 16 }).notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  followUpStatus: varchar('follow_up_status', { length: 16 }).notNull().default('pending'),
+  priority: varchar('priority', { length: 16 }).notNull().default('medium'),
+  followUpAt: timestamp('follow_up_at', { withTimezone: true }).notNull(),
+  note: text('note').notNull().default(''),
+  createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  ...timestamps,
+}, (t) => [
+  unique('runo_snap_fu_unique_record').on(t.userId, t.runoUserId, t.snapshotFingerprint),
+  index('runo_snap_fu_owner_status_idx').on(t.userId, t.runoUserId, t.followUpStatus),
+  index('runo_snap_fu_due_idx').on(t.followUpAt),
+  check('runo_snap_fu_direction_check', sql`${t.direction} in ('incoming', 'outgoing', 'missed')`),
+  check('runo_snap_fu_status_check', sql`${t.followUpStatus} in ('pending', 'completed')`),
+  check('runo_snap_fu_priority_check', sql`${t.priority} in ('low', 'medium', 'high', 'urgent')`),
+]);
+
+/** Phase 9B — Auditable per-record manual customer associations for read-only historical snapshots. */
+export const runoSnapshotCustomerLinks = pgTable('runo_snapshot_customer_links', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  runoUserId: varchar('runo_user_id', { length: 140 }).notNull(),
+  snapshotFingerprint: varchar('snapshot_fingerprint', { length: 64 }).notNull(),
+  customerId: integer('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  contactId: integer('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
+  reason: text('reason').notNull(),
+  linkedBy: integer('linked_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  ...timestamps,
+}, (t) => [
+  unique('runo_snap_cl_unique_record').on(t.userId, t.runoUserId, t.snapshotFingerprint),
+  index('runo_snap_cl_owner_idx').on(t.userId, t.runoUserId),
+  index('runo_snap_cl_customer_idx').on(t.customerId),
+  check('runo_snap_cl_reason_nonempty', sql`length(trim(${t.reason})) > 0`),
+]);
+
+/** Phase 9B — Append-only audit log for manual snapshot customer associations. */
+export const runoSnapshotCustomerLinkAudit = pgTable('runo_snapshot_customer_link_audit', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  runoUserId: varchar('runo_user_id', { length: 140 }).notNull(),
+  snapshotFingerprint: varchar('snapshot_fingerprint', { length: 64 }).notNull(),
+  action: varchar('action', { length: 16 }).notNull(),
+  prevCustomerId: integer('prev_customer_id'),
+  prevContactId: integer('prev_contact_id'),
+  newCustomerId: integer('new_customer_id'),
+  newContactId: integer('new_contact_id'),
+  reason: text('reason').notNull(),
+  actorUserId: integer('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('runo_snap_cl_audit_owner_idx').on(t.userId, t.runoUserId, t.snapshotFingerprint),
+  check('runo_snap_cl_audit_action_check', sql`${t.action} in ('link', 'update', 'unlink')`),
+  check('runo_snap_cl_audit_reason_nonempty', sql`length(trim(${t.reason})) > 0`),
+]);
 
 export type User = typeof users.$inferSelect;
 export type Customer = typeof customers.$inferSelect;

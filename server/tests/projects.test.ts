@@ -1,9 +1,12 @@
 /** ERPNext Projects: sync (no duplicates, no blanking), search, project on work orders (mismatch rules), list filter, Project 360°, permissions. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { upsertProject } from '../src/erpnext/sync.js';
 import { db, loggedIn, makeContact, makeCustomer, makeUser, testApp, ZONE } from './helpers.js';
 
-const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+// Deterministic working day (Monday 11:30 IST, >= PostgreSQL clock) and upcoming non-working day (Saturday).
+const WORKING_NOW = new Date('2026-12-28T06:00:00.000Z');
+const SCHEDULE_DATE = '2026-12-28';
+const NON_WORKING_DATE = '2027-01-02'; // Saturday
 
 async function setup() {
   const { app, erp } = testApp();
@@ -30,6 +33,8 @@ async function setup() {
 
 describe('ERPNext projects', () => {
   it('sync, search, project on work orders, mismatch rules, list filter, Project 360°', async () => {
+    vi.useFakeTimers({ now: WORKING_NOW, toFake: ['Date'] });
+    try {
     const { app, erp, coord, customer, rahul, wo } = await setup();
     // Sync (same ERPNext connection as the customer sync)
     const s = (await coord.post('/api/projects/sync').expect(200)).body;
@@ -72,9 +77,10 @@ describe('ERPNext projects', () => {
     const byName = (await coord.get('/api/tickets?q=Smart%20Classroom&status=all').expect(200)).body.items;
     expect(byName).toEqual([expect.objectContaining({ id: t1.id, projectName: 'Woodstock Smart Classroom' })]);
 
-    // A visit with an engineer, under PROJ-0001
+    // A visit with an engineer, under PROJ-0001 (non-working day still warns with 409; deterministic Monday succeeds)
     const call = (await coord.post('/api/calls', { ticketId: t1.id, callType: 'Complaint' }).expect(201)).body;
-    await coord.put(`/api/calls/${call.id}/schedule`, { scheduledDate: TODAY, slotStart: '10:00', slotEnd: '12:00', leadEngineerId: rahul.id, helperIds: [], skillOverrideReason: 'Only engineer', confirmWarnings: true }).expect(200);
+    await coord.put(`/api/calls/${call.id}/schedule`, { scheduledDate: NON_WORKING_DATE, slotStart: '10:00', slotEnd: '12:00', leadEngineerId: rahul.id, helperIds: [], skillOverrideReason: 'Only engineer' }).expect(409);
+    await coord.put(`/api/calls/${call.id}/schedule`, { scheduledDate: SCHEDULE_DATE, slotStart: '10:00', slotEnd: '12:00', leadEngineerId: rahul.id, helperIds: [], skillOverrideReason: 'Only engineer' }).expect(200);
     expect((await coord.get(`/api/calls/${call.id}`).expect(200)).body.ticket).toMatchObject({ projectId: 'PROJ-0001', projectName: 'Woodstock Smart Classroom' }); // visit shows the project
 
     // Project card on the work order
@@ -101,6 +107,9 @@ describe('ERPNext projects', () => {
     const cd = (await coord.get(`/api/customers/${customer.id}/dashboard?range=all`).expect(200)).body;
     expect(cd.connections.flatMap((g: { items: unknown[] }) => g.items)).toContainEqual(expect.objectContaining({ key: 'projects', count: 2 }));
     void app;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('permissions and the "project required" setting', async () => {

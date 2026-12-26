@@ -285,9 +285,15 @@ export function TicketForm() {
       projectId: canProject ? form.projectId || null : undefined,
       confirmDuplicate,
     };
+    const runoCallId = !editing && params.get('runoCallId') ? Number(params.get('runoCallId')) : undefined;
     try {
-      const t = editing ? await api<Ticket>('PUT', `/tickets/${ticketId}`, body) : await api<Ticket>('POST', '/tickets', body);
-      go(editing ? `/tickets/${t.id}` : canAssign ? `/tickets/${t.id}/assign?new=1` : `/tickets/${t.id}?wa=created`, { type: 'success', text: editing ? 'Work Order updated.' : `Work Order ${t.ticketNo} logged.` });
+      const t = editing
+        ? await api<Ticket>('PUT', `/tickets/${ticketId}`, body)
+        : await api<Ticket>('POST', '/tickets', runoCallId && runoCallId > 0 ? { ...body, runoCallId } : body);
+      go(editing ? `/tickets/${t.id}` : canAssign ? `/tickets/${t.id}/assign?new=1` : `/tickets/${t.id}?wa=created`, {
+        type: 'success',
+        text: editing ? 'Work Order updated.' : `Work Order ${t.ticketNo} logged${runoCallId && runoCallId > 0 ? ' and linked to Runo call.' : '.'}`,
+      });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && Array.isArray(err.data.duplicates)) {
         setDuplicates(err.data.duplicates as Duplicate[]);
@@ -319,7 +325,7 @@ export function TicketForm() {
     ) : null;
 
   const contactsHere = useMemo(() => customer?.contacts ?? [], [customer]);
-  const backUrl = editing ? `/tickets/${ticketId}` : customerId && params.get('customerId') ? `/customers/${customerId}/tickets` : '/tickets';
+  const backUrl = editing ? `/tickets/${ticketId}` : params.get('runoCallId') ? '/call-management/workspace' : customerId && params.get('customerId') ? `/customers/${customerId}/tickets` : '/tickets';
 
   const parentCat = cats.find((c) => String(c.id) === form.categoryId) ?? null;
   return (

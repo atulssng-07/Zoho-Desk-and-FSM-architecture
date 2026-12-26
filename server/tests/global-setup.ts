@@ -3,12 +3,13 @@
  * migrations, so tests always see exactly what production gets.
  */
 import { createDatabase, runMigrations } from '../src/db/client.js';
-import { TEST_DATABASE_URL, assertTestDatabase } from './test-db.js';
+import { TEST_DATABASE_URL, assertConnectedTestDatabase, assertTestDatabase } from './test-db.js';
 
 export default async function setup() {
   assertTestDatabase(TEST_DATABASE_URL);
   const { db, pool } = createDatabase(TEST_DATABASE_URL);
   try {
+    await assertConnectedTestDatabase(pool);
     await pool.query('drop schema if exists public cascade; drop schema if exists drizzle cascade; drop schema if exists seed cascade; create schema public;');
     await runMigrations(db);
     // Keep the starting roles and permissions, so every test can start from them

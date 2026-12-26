@@ -37,10 +37,18 @@ import { adminGuides, myGuides, navNames, resetPrefs, restoreGuide, saveGlobal, 
 import { createContact, makePrimary, removeContact, updateContact } from './customers/contacts.service.js';
 import { getCustomerWithContacts, listCustomers } from './customers/customers.service.js';
 import type { Db } from './db/client.js';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { appSettings, engineers, roles, selectOptions, userRoles, users } from './db/schema.js';
 import { AMC_CONTRACT_TYPES, ASSET_CATEGORIES, ASSET_STATUSES, CUSTOMER_STATUSES, ENGINEER_STATUSES, PRIORITIES, SITE_STATUSES } from './db/schema.js';
 import { syncHolidays } from './sla/holiday-sync.js';
+import { loadMultiDateSnapshots } from './runo/snapshots.js';
+import { createSnapshotFollowUp, listSnapshotFollowUps, updateSnapshotFollowUp } from './runo/snapshot-follow-ups.js';
+import {
+  enrichSnapshotWithMatchingAndLinks,
+  listSnapshotCustomerLinkAudit,
+  unlinkSnapshotCustomerLink,
+  upsertSnapshotCustomerLink,
+} from './runo/snapshot-customer-links.js';
 import {
   addHoliday,
   createPolicy,
@@ -120,6 +128,15 @@ import {
   updateContract,
 } from './amc/amc.service.js';
 import type { FetchFn } from './erpnext/client.js';
+import { runoStatus } from './runo/status.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getRunoSummary, listRunoCalls, listRunoMappings, upsertRunoCallWorkflow } from './runo/queries.js';
+import { getRunoDirectoryStats, listEligibleHelpdeskUsers, listRunoUserDirectory, syncRunoUserDirectory, upsertRunoUserMapping } from './runo/directory.js';
+import { createDatabase } from './db/client.js';
+import { SharedRunoBudget } from './runo/budget.js';
+import { assertConnectedLiveBudgetDatabase, assertLiveBudgetDatabase, CANONICAL_RUNO_ACCOUNT_KEY } from './runo/budget-db.js';
+import { createLiveRunoClient } from './runo/transport.js';
 import { latestSyncLog, runErpnextSync } from './erpnext/sync.js';
 import { listSyncLogs, syncSummary } from './erpnext/sync-log.js';
 import { retrySync, runSync } from './erpnext/sync-runner.js';
@@ -323,6 +340,7 @@ export function apiRoutes(
   // Ticket and file rules that depend on the record (own / assigned) are checked in the services.
   const W = { POST: 'create', PUT: 'write', DELETE: 'delete' } as const;
   const RULES: [RegExp, Doctype, Partial<Record<string, Action>>][] = [
+    [/^\/runo(\/|$)/, 'Call Management', { GET: 'read', PUT: 'write', POST: 'write', PATCH: 'write', DELETE: 'write' }],
     [/^\/sync\/(logs|summary|run)/, 'Sync Log', { GET: 'read', POST: 'sync' }],
     [/^\/erp-wo-sync(\/|$)/, 'Sync Log', { GET: 'read', POST: 'sync', PUT: 'sync' }],
     [/^\/serials/, 'Serial Number', { GET: 'read', POST: 'sync' }], // export / print / refresh: checked below
@@ -366,7 +384,8 @@ export function apiRoutes(
     [/^\/travel\/claims/, 'Travel Allowance', { GET: 'read', POST: 'write', PUT: 'write' }],
     [/^\/travel\/settings/, 'Travel Allowance', { GET: 'read' }], // PUT: Admin, checked below
     [/^\/live\//, 'Live Location', { GET: 'read' }],
-    [/^\/lystloc\/(attendance|live)/, 'Live Location', { GET: 'read', POST: 'read' }],
+    [/^\/lystloc\/attendance/, 'Attendance', { GET: 'read', POST: 'read' }],
+    [/^\/lystloc\/live/, 'Live Location', { GET: 'read', POST: 'read' }],
     [/^\/lystloc\/customers/, 'Customer', { GET: 'read' }], // link to site / refresh: checked below
     [/^\/lystloc\/staff/, 'Engineer', { GET: 'read', PUT: 'write' }],
     [/^\/users/, 'User', { GET: 'read', POST: 'write', PUT: 'write' }],
@@ -394,6 +413,348 @@ export function apiRoutes(
 
   // Activity log (form sidebar): every successful change to a record, field by field
   api.use(auditMiddleware(db));
+
+  api.get('/runo/status', async (req, res) => {
+    if (!req.access!.isAdmin) { res.status(403).json({ error: 'Administrator access required.' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    const base = runoStatus(config.runo);
+    const stats = await getRunoDirectoryStats(db);
+    const budgetDbUrl = (process.env.RUNO_BUDGET_DATABASE_URL ?? '').trim();
+    const budgetConfigured = Boolean(budgetDbUrl);
+    const reservedHeadroom = Math.max(config.runo.quotaHeadroom, Math.ceil(config.runo.dailyBudget * 0.1));
+    const usableDailyQuota = Math.max(0, config.runo.dailyBudget - reservedHeadroom);
+
+    let consumedLast24h: number | null = null;
+    let remainingUsable: number | null = null;
+    let activeCooldownUntil: string | null = null;
+    let budgetTelemetryAvailable = false;
+
+    if (budgetConfigured && config.runo.accountKey === CANONICAL_RUNO_ACCOUNT_KEY) {
+      let bPool: ReturnType<typeof createDatabase>['pool'] | undefined;
+      try {
+        assertLiveBudgetDatabase(budgetDbUrl);
+        bPool = createDatabase(budgetDbUrl).pool;
+        const bRes = await bPool.query(
+          `SELECT
+             (SELECT count(*)::int FROM public.runo_api_reservations WHERE account_key = $1 AND reserved_at > clock_timestamp() - interval '24 hours') AS daily_used,
+             (SELECT cooldown_until FROM public.runo_api_budget WHERE account_key = $1) AS cooldown_until,
+             clock_timestamp() AS db_now`,
+          [config.runo.accountKey],
+        );
+        const row = bRes.rows[0] as { daily_used?: number; cooldown_until?: Date | string | null; db_now?: Date | string } | undefined;
+        consumedLast24h = Number(row?.daily_used ?? 0);
+        remainingUsable = Math.max(0, usableDailyQuota - consumedLast24h);
+        if (row?.cooldown_until && row?.db_now && new Date(row.cooldown_until) > new Date(row.db_now)) {
+          activeCooldownUntil = new Date(row.cooldown_until).toISOString();
+        }
+        budgetTelemetryAvailable = true;
+      } catch {
+        budgetTelemetryAvailable = false;
+      } finally {
+        if (bPool) await bPool.end().catch(() => {});
+      }
+    }
+
+    res.json({
+      ...base,
+      directorySyncEnabled: config.runo.enabled && budgetConfigured && config.runo.dailyBudget > 0,
+      callLogImportEnabled: false,
+      budgetConfigured,
+      budgetTelemetryAvailable,
+      dailyBudget: config.runo.dailyBudget,
+      quotaHeadroom: config.runo.quotaHeadroom,
+      reservedHeadroom,
+      usableDailyQuota,
+      consumedLast24h,
+      remainingUsable,
+      activeCooldownUntil,
+      ...stats,
+    });
+  });
+
+  api.get('/runo/calls', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const q = req.query as Record<string, string | undefined>;
+    res.json(
+      await listRunoCalls(db, { id: req.user!.id, isAdmin: req.access!.isAdmin, access: req.access! }, {
+        search: q.search,
+        direction: q.direction,
+        matchStatus: q.matchStatus,
+        followUpStatus: q.followUpStatus,
+        runoUserId: q.runoUserId,
+        fromDate: q.fromDate,
+        toDate: q.toDate,
+        page: q.page ? Number(q.page) : undefined,
+        pageSize: q.pageSize ? Number(q.pageSize) : undefined,
+      }),
+    );
+  });
+
+  const runoWorkflowSchema = z.object({
+    followUpStatus: z.enum(['none', 'pending', 'completed']).optional(),
+    followUpAt: z.string().nullable().optional(),
+    note: z.string().max(2000).optional(),
+    linkedTicketId: z.number().int().positive().nullable().optional(),
+    replaceLink: z.boolean().optional(),
+  });
+
+  api.put('/runo/calls/:callId/workflow', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const callId = Number(req.params.callId);
+    const parsed = runoWorkflowSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid call workflow payload.');
+    }
+    if (parsed.data.linkedTicketId !== undefined && parsed.data.linkedTicketId !== null && !req.access!.isAdmin) {
+      if (!can(req.access!, 'Ticket', 'read') && !can(req.access!, 'Ticket', 'create')) {
+        throw new HttpError(403, 'You do not have permission to link Work Orders.');
+      }
+    }
+    res.json(await upsertRunoCallWorkflow(db, { id: req.user!.id, isAdmin: req.access!.isAdmin, access: req.access! }, callId, parsed.data));
+  });
+
+  api.get('/runo/summary', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await getRunoSummary(db, { id: req.user!.id, isAdmin: req.access!.isAdmin }));
+  });
+
+  /** Strictly read-only isolated multi-date historical snapshots for the authenticated employee (zero DB writes, zero WO/follow-up links). */
+  api.get('/runo/snapshot', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    // Verify current reviewed mapping exists in PostgreSQL (prevents stale snapshot access after revocation)
+    const mapRes = await db.execute(
+      sql`SELECT runo_user_id FROM runo_user_mappings WHERE user_id = ${req.user!.id} LIMIT 1`,
+    );
+    const mappedRow = mapRes.rows[0] as { runo_user_id?: string } | undefined;
+    if (!mappedRow?.runo_user_id) {
+      res.json({ available: false, isHistoricalSnapshot: true, items: [] });
+      return;
+    }
+
+    const fromDate = typeof req.query.fromDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.fromDate) ? req.query.fromDate : undefined;
+    const toDate = typeof req.query.toDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.toDate) ? req.query.toDate : undefined;
+    const employeeName = req.user!.fullName || req.user!.username;
+
+    const rawSnap = loadMultiDateSnapshots({
+      userId: req.user!.id,
+      runoUserId: mappedRow.runo_user_id,
+      employeeName,
+      fromDate,
+      toDate,
+    });
+    res.json(
+      await enrichSnapshotWithMatchingAndLinks(
+        db,
+        { id: req.user!.id, fullName: req.user!.fullName, username: req.user!.username },
+        mappedRow.runo_user_id,
+        rawSnap,
+        { canReadCustomers: req.access!.isAdmin || can(req.access!, 'Customer', 'read') },
+      ),
+    );
+  });
+
+  // ---- Phase 9B: Auditable per-record manual customer associations for snapshots ----
+  const snapshotLinkSchema = z.object({
+    snapshotFingerprint: z.string().regex(/^[a-f0-9]{16,64}$/, 'Invalid snapshot reference.'),
+    customerId: z.number().int().positive(),
+    contactId: z.number().int().positive().nullable().optional(),
+    reason: z.string().trim().min(1, 'Association reason is required.').max(500),
+  });
+
+  const snapshotUnlinkSchema = z.object({
+    reason: z.string().trim().min(1, 'Unlink reason is required.').max(500),
+  });
+
+  api.put('/runo/snapshot-customer-links', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!req.access!.isAdmin && !can(req.access!, 'Customer', 'read')) {
+      throw new HttpError(403, 'Customer read permission is required to link customers.');
+    }
+    const parsed = snapshotLinkSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid customer association payload.');
+    }
+    res.json(
+      await upsertSnapshotCustomerLink(
+        db,
+        { id: req.user!.id, fullName: req.user!.fullName, username: req.user!.username },
+        parsed.data,
+      ),
+    );
+  });
+
+  api.delete('/runo/snapshot-customer-links/:fingerprint', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const fp = String(req.params.fingerprint ?? '');
+    if (!/^[a-f0-9]{16,64}$/.test(fp)) {
+      throw new HttpError(400, 'Invalid snapshot reference.');
+    }
+    const parsed = snapshotUnlinkSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Unlink reason is required.');
+    }
+    res.json(
+      await unlinkSnapshotCustomerLink(
+        db,
+        { id: req.user!.id, fullName: req.user!.fullName, username: req.user!.username },
+        fp,
+        parsed.data.reason,
+      ),
+    );
+  });
+
+  api.get('/runo/snapshot-customer-links/audit', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const fp = typeof req.query.fingerprint === 'string' && /^[a-f0-9]{16,64}$/.test(req.query.fingerprint)
+      ? req.query.fingerprint
+      : undefined;
+    res.json(
+      await listSnapshotCustomerLinkAudit(
+        db,
+        { id: req.user!.id, fullName: req.user!.fullName, username: req.user!.username },
+        fp,
+      ),
+    );
+  });
+
+  // ---- Phase 9A: Employee-scoped follow-ups for verified read-only historical snapshots ----
+  const snapshotFollowUpCreateSchema = z.object({
+    snapshotFingerprint: z.string().regex(/^[a-f0-9]{16,64}$/, 'Invalid snapshot reference.'),
+    followUpAt: z.string().min(1),
+    priority: z.enum(['low', 'medium', 'high', 'urgent']).default('medium'),
+    note: z.string().max(2000).optional(),
+  });
+
+  const snapshotFollowUpPatchSchema = z.object({
+    followUpStatus: z.enum(['pending', 'completed']).optional(),
+    followUpAt: z.string().min(1).optional(),
+    priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+    note: z.string().max(2000).optional(),
+  });
+
+  api.get('/runo/snapshot-follow-ups', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await listSnapshotFollowUps(db, { id: req.user!.id, fullName: req.user!.fullName, username: req.user!.username }));
+  });
+
+  api.post('/runo/snapshot-follow-ups', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = snapshotFollowUpCreateSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid snapshot follow-up payload.');
+    }
+    const created = await createSnapshotFollowUp(
+      db,
+      { id: req.user!.id, fullName: req.user!.fullName, username: req.user!.username },
+      parsed.data,
+    );
+    res.status(201).json(created);
+  });
+
+  api.patch('/runo/snapshot-follow-ups/:id', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const followUpId = id(req, 'id', 'Follow-up');
+    const parsed = snapshotFollowUpPatchSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid follow-up update payload.');
+    }
+    res.json(
+      await updateSnapshotFollowUp(
+        db,
+        { id: req.user!.id, fullName: req.user!.fullName, username: req.user!.username },
+        followUpId,
+        parsed.data,
+      ),
+    );
+  });
+
+  api.get('/runo/mappings', async (req, res) => {
+    if (!req.access!.isAdmin) { res.status(403).json({ error: 'Administrator access required.' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ items: await listRunoMappings(db, { id: req.user!.id, isAdmin: req.access!.isAdmin }) });
+  });
+
+  api.get('/runo/directory', async (req, res) => {
+    if (!req.access!.isAdmin) { res.status(403).json({ error: 'Administrator access required.' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ items: await listRunoUserDirectory(db) });
+  });
+
+  api.get('/runo/directory/candidates', async (req, res) => {
+    if (!req.access!.isAdmin) { res.status(403).json({ error: 'Administrator access required.' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ items: await listEligibleHelpdeskUsers(db) });
+  });
+
+  let directorySyncInFlight = false;
+  api.post('/runo/directory/sync', async (req, res) => {
+    if (!req.access!.isAdmin) { res.status(403).json({ error: 'Administrator access required.' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    if (directorySyncInFlight) {
+      res.status(409).json({ error: 'Runo directory synchronization is already in progress.' });
+      return;
+    }
+    if (!config.runo.enabled) {
+      res.status(409).json({ error: 'Runo integration is disabled (RUNO_ENABLED=false). No external request was made.' });
+      return;
+    }
+    const budgetDbUrl = (process.env.RUNO_BUDGET_DATABASE_URL ?? '').trim();
+    if (!budgetDbUrl) {
+      res.status(503).json({ error: 'RUNO_BUDGET_DATABASE_URL is not configured for this session. No external request was made.' });
+      return;
+    }
+    directorySyncInFlight = true;
+    let budgetPool: ReturnType<typeof createDatabase>['pool'] | undefined;
+    try {
+      assertLiveBudgetDatabase(budgetDbUrl);
+      if (config.runo.accountKey !== CANONICAL_RUNO_ACCOUNT_KEY) {
+        res.status(400).json({ error: `RUNO_ACCOUNT_KEY must match "${CANONICAL_RUNO_ACCOUNT_KEY}".` });
+        return;
+      }
+      if (config.runo.dailyBudget <= 0) {
+        res.status(409).json({ error: 'RUNO_DAILY_REQUEST_BUDGET is 0; no external request was made.' });
+        return;
+      }
+      budgetPool = createDatabase(budgetDbUrl).pool;
+      await assertConnectedLiveBudgetDatabase(budgetPool, budgetDbUrl);
+      const budget = new SharedRunoBudget(
+        budgetPool,
+        config.runo.accountKey,
+        config.runo.dailyBudget,
+        config.runo.quotaHeadroom,
+        Math.min(config.runo.burstBudget, 10),
+      );
+      const client = createLiveRunoClient(
+        { ...config.runo, timeoutSeconds: Math.min(config.runo.timeoutSeconds, 15) },
+        budget,
+        { authHeaderName: 'Auth-Key', maxAttempts: 1 },
+      );
+      const directory = await client.users();
+      const result = await syncRunoUserDirectory(db, directory);
+      res.json({ ok: true, requestsUsed: 1, upserted: result.upserted, syncedAt: result.syncedAt });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Runo directory synchronization failed.' });
+    } finally {
+      if (budgetPool) await budgetPool.end().catch(() => {});
+      directorySyncInFlight = false;
+    }
+  });
+
+  const runoMappingSchema = z.object({
+    userId: z.number().int().positive().nullable().optional(),
+    engineerId: z.number().int().positive().nullable().optional(),
+    overwrite: z.boolean().optional(),
+  });
+
+  api.put('/runo/mappings/:runoUserId', async (req, res) => {
+    if (!req.access!.isAdmin) { res.status(403).json({ error: 'Administrator access required.' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = runoMappingSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid mapping payload.');
+    }
+    res.json(await upsertRunoUserMapping(db, String(req.params.runoUserId), parsed.data, req.user!.id));
+  });
 
   // Form sidebar on every record page: Assigned To, files, comments, activity
   const recKey = (req: Request) => {

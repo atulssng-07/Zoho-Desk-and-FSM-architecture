@@ -63,6 +63,17 @@ const schema = z.object({
   // If Lystloc gives a separate key for these APIs (blank = use LYSTLOC_API_KEY)
   LYSTLOC_LIVE_API_KEY: z.string().default(''),
   LYSTLOC_CUSTOMER_API_KEY: z.string().default(''),
+  RUNO_ENABLED: bool(false),
+  RUNO_API_BASE: z.string().default('https://api.runo.in/v1'),
+  RUNO_API_KEY: z.string().default(''),
+  RUNO_TIMEOUT_SECONDS: int(15),
+  RUNO_ACCOUNT_KEY: z.string().default(''),
+  RUNO_DAILY_REQUEST_BUDGET: int(0),
+  RUNO_QUOTA_HEADROOM: int(0),
+  RUNO_BURST_REQUEST_BUDGET: int(8),
+  RUNO_HISTORY_START_DATE: z.string().default(''),
+  RUNO_SYNC_OVERLAP_DAYS: int(2),
+  RUNO_AUTO_SYNC: bool(false),
   LOCATION_KEEP_DAYS: int(90),
 
   // Email from the customer page.
@@ -108,6 +119,7 @@ export type Config = {
   mail: { host: string; port: number; secure: boolean; user: string; pass: string; from: string[]; graph: { tenantId: string; clientId: string; clientSecret: string } | null };
   tiles: { url: string; attribution: string; maxZoom: number };
   lystloc: { base: string; apiKey: string; timezone: string; liveApiKey: string; customerApiKey: string };
+  runo: { enabled: boolean; base: string; apiKey: string; timeoutSeconds: number; accountKey: string; dailyBudget: number; quotaHeadroom: number; burstBudget: number; historyStartDate: string; overlapDays: number; autoSync: boolean };
   maps: { routingUrl: string; timeoutSeconds: number; roadFactor: number; publicUrl: string; locationApiKey: string; keepDays: number };
 };
 
@@ -149,6 +161,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     tiles: { url: e.MAP_TILE_URL.trim(), attribution: e.MAP_TILE_ATTRIBUTION, maxZoom: e.MAP_TILE_MAX_ZOOM },
     lystloc: { base: e.LYSTLOC_API_BASE.trim(), apiKey: e.LYSTLOC_API_KEY.trim(), timezone: e.APP_TIMEZONE, liveApiKey: e.LYSTLOC_LIVE_API_KEY.trim() || e.LYSTLOC_API_KEY.trim(), customerApiKey: e.LYSTLOC_CUSTOMER_API_KEY.trim() || e.LYSTLOC_API_KEY.trim() },
+    runo: { enabled: e.RUNO_ENABLED, base: e.RUNO_API_BASE.replace(/\/+$/, ''), apiKey: e.RUNO_API_KEY, timeoutSeconds: Math.max(1, Math.min(e.RUNO_TIMEOUT_SECONDS, 120)), accountKey: e.RUNO_ACCOUNT_KEY.trim(), dailyBudget: Math.max(0, Math.min(e.RUNO_DAILY_REQUEST_BUDGET, 5000)), quotaHeadroom: Math.max(0, Math.min(e.RUNO_QUOTA_HEADROOM, 5000)), burstBudget: Math.max(1, Math.min(e.RUNO_BURST_REQUEST_BUDGET, 10)), historyStartDate: e.RUNO_HISTORY_START_DATE, overlapDays: Math.max(0, Math.min(e.RUNO_SYNC_OVERLAP_DAYS, 30)), autoSync: e.RUNO_AUTO_SYNC },
     maps: {
       routingUrl: e.ROUTING_URL.replace(/\/+$/, ''),
       timeoutSeconds: Math.max(2, e.ROUTING_TIMEOUT_SECONDS),
