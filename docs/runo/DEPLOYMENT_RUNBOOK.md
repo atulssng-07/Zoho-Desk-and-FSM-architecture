@@ -92,7 +92,23 @@ Restrict `RUNO_SNAPSHOT_DIR` permissions (`chmod 700` on Linux, or `icacls /inhe
 - **Code rollback:** Revert deployment commit and restart; additive tables `runo_*` are inert when `RUNO_ENABLED=false` and do not affect existing HelpDesk Pro modules.
 - **Database recovery:** Restore the verified custom-format pre-migration `.dump` only under explicit administrator approval (`pg_restore --clean --if-exists --dbname=<target>`). Never drop tables or truncate data automatically.
 
-## 10. Known Limitations & Disabled Functionality
+## 10. Reconciling an Existing Pre-Renumbering Runo DB (`0041`–`0046` → `0043`–`0048`)
+Databases created before upstream integration already contain Runo migrations under `0041`–`0046` (`47` total rows). Do **not** blindly run `npm run db:migrate` against them. Instead:
+1. Take and verify a fresh custom-format backup (`pg_dump` + `pg_restore --list` + `sha256sum`).
+2. Rehearse against a disposable restored copy first (`helpdesk_runo_reconcile_<date>`).
+3. Run the transactional reconciliation script (`server/scripts/reconcile-runo-journal.ts`):
+   - Verifies exact pre-reconciliation migration count (`47`), old Runo SHA-256 hashes, and all `10` `runo_*` tables.
+   - Applies upstream `0041_erp_wo_sync.sql` and `0042_password_resets.sql` inside **one** PostgreSQL transaction.
+   - Replaces only the 6 tail journal rows with exact upstream + renumbered `0043`–`0048` entries.
+   - Verifies `migrate()` rerun is a clean idempotent no-op (`49` migrations, `10` Runo tables, zero data loss).
+```powershell
+$env:DATABASE_URL = '<target-db-url>'
+$env:RUNO_EXPECTED_DB = '<target-db-name>'
+$env:RECONCILE_RUNO_JOURNAL_CONFIRM = 'APPLY_RECONCILIATION'
+node --import tsx server/scripts/reconcile-runo-journal.ts
+```
+
+## 11. Known Limitations & Disabled Functionality
 - **Automatic Runo sync & persistent call-log import:** Disabled (`VerifiedIdentityPolicy` awaits provider guarantee of globally unique, immutable `callId`).
 - **Live calling, call recording playback, webhooks:** Not available in Runo OpenAPI v1.10.0.
 - **Manual customer-link audit immutability:** Append-only at the application layer (no `UPDATE`/`DELETE` routes); database-level immutability triggers are not yet installed.
